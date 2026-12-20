@@ -10,7 +10,6 @@ const PREP = 10;            // secondes de préparation avant le 1er exercice
 const STEP = 5;             // pas des réglages effort / repos
 const MIN_DUR = 5, MAX_DUR = 600;
 const KEY = 'chrono.workouts.v1';
-const KEY_MUTE = 'chrono.muted';
 
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
@@ -24,8 +23,6 @@ const ICON = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   grip: svg('<path d="M5 9h14M5 15h14"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
-  sound: svg('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
-  mute: svg('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
 };
 
 function fmtDur(s) {
@@ -53,15 +50,7 @@ function loadWorkouts() {
 }
 function saveWorkouts() { localStorage.setItem(KEY, JSON.stringify(workouts)); }
 
-let workouts = loadWorkouts();
-if (workouts === null) {
-  // Premier lancement : un entraînement d'exemple
-  workouts = [{
-    id: uid(), name: 'Circuit express', work: 40, rest: 20,
-    exercises: ['Jumping jacks', 'Push-ups', 'Squats', 'Plank', 'Lunges', 'Crunches'].map((name) => ({ id: uid(), name })),
-  }];
-  saveWorkouts();
-}
+let workouts = loadWorkouts() || [];
 
 const app = $('#app');
 let draft = null;
@@ -401,7 +390,6 @@ function enableDragReorder(list) {
    Son, vibration, écran allumé
    ========================================================= */
 let actx = null;
-let muted = localStorage.getItem(KEY_MUTE) === '1';
 
 function unlockAudio() {
   try {
@@ -414,7 +402,7 @@ function unlockAudio() {
   } catch { /* pas d'audio */ }
 }
 function tone(freq, dur, delay = 0, vol = 0.35) {
-  if (muted || !actx) return;
+  if (!actx) return;
   const t = actx.currentTime + delay;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine'; o.frequency.value = freq;
@@ -424,7 +412,7 @@ function tone(freq, dur, delay = 0, vol = 0.35) {
   o.connect(g).connect(actx.destination);
   o.start(t); o.stop(t + dur + 0.05);
 }
-const vibrate = (p) => { if (!muted) navigator.vibrate?.(p); };
+const vibrate = (p) => navigator.vibrate?.(p);
 const cue = {
   tick: () => { tone(880, 0.12); vibrate(40); },
   toWork: () => { tone(1320, 0.55); vibrate(250); },
@@ -465,11 +453,8 @@ function startWorkout(w) {
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="Stop">${ICON.close}</button>
-      <div class="p-phase" id="p-phase"></div>
-      <button class="icon-btn" data-mute aria-label="Sound">${muted ? ICON.mute : ICON.sound}</button>
     </div>
     <div class="p-main">
-      <div class="p-count" id="p-count"></div>
       <div class="p-name" id="p-name"></div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
@@ -510,7 +495,7 @@ function startWorkout(w) {
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
     ui: {
-      phase: $('#p-phase', el), count: $('#p-count', el), name: $('#p-name', el),
+      name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
       segs: [...el.querySelectorAll('.frieze .seg')], pp: $('[data-pp]', el),
     },
@@ -529,13 +514,7 @@ function onPlayerClick(e) {
   const t = e.target;
   if (t.closest('[data-restart]')) { const w = P.w; closePlayer(); startWorkout(w); return; }
   if (t.closest('[data-close]')) {
-    if (P.done || confirm('Stop the workout?')) closePlayer();
-    return;
-  }
-  if (t.closest('[data-mute]')) {
-    muted = !muted;
-    localStorage.setItem(KEY_MUTE, muted ? '1' : '0');
-    t.closest('[data-mute]').innerHTML = muted ? ICON.mute : ICON.sound;
+    closePlayer();
     return;
   }
   if (P.done) return;
@@ -550,7 +529,7 @@ function onPlayerKey(e) {
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
   else if (e.key === 'ArrowLeft') skip(-1);
-  else if (e.key === 'Escape' && !document.fullscreenElement) { if (confirm('Stop the workout?')) closePlayer(); }
+  else if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
 }
 
 function goSeg(i, ts) {
@@ -565,19 +544,13 @@ function goSeg(i, ts) {
   P.el.classList.add('phase-' + seg.type);
 
   if (seg.type === 'prep') {
-    u.phase.textContent = 'GET READY';
-    u.count.textContent = `${plural(n, 'exercise')} · ${fmtDur(totalSeconds(w))}`;
     u.name.textContent = 'Get ready';
     u.next.innerHTML = `First up: <b>${exName(0)}</b>`;
   } else if (seg.type === 'work') {
-    u.phase.textContent = 'WORK';
-    u.count.textContent = `Exercise ${seg.ex + 1} / ${n}`;
     u.name.innerHTML = exName(seg.ex);
     u.next.innerHTML = seg.ex + 1 < n ? `Next: ${exName(seg.ex + 1)}` : '<b>Last exercise 💪</b>';
   } else {
-    u.phase.textContent = 'REST';
-    u.count.textContent = `Up next: ${seg.ex + 1} / ${n}`;
-    u.name.textContent = 'Recover';
+    u.name.textContent = 'Rest';
     u.next.innerHTML = `Next: <b>${exName(seg.ex)}</b>`;
   }
 

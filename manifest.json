@@ -1,6 +1,6 @@
 {
-  "name": "Chrono Training",
-  "short_name": "Chrono",
+  "name": "Workout Timer",
+  "short_name": "Workout Timer",
   "description": "Interval workout timer",
   "lang": "en",
   "start_url": "./",

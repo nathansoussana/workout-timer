@@ -229,17 +229,10 @@ svg { display: block; }
 .player.warn::before { opacity: calc(var(--glow) * 1.7); }
 .player > * { position: relative; }
 
-.p-top { width: 100%; max-width: 640px; display: flex; align-items: center; justify-content: space-between; }
+.p-top { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 14px); left: 20px; }
 .p-top .icon-btn { background: var(--soft); }
-.p-phase {
-  font-size: 15px; font-weight: 800; letter-spacing: .22em;
-  color: var(--c); padding: 8px 16px; border-radius: 20px;
-  background: color-mix(in srgb, var(--c) 16%, transparent);
-  transition: color .3s, background .3s;
-}
 
 .p-main { flex: 1; width: 100%; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; min-height: 0; }
-.p-count { color: var(--muted); font-size: 15px; font-weight: 600; letter-spacing: .04em; min-height: 1.2em; }
 .p-name {
   font-size: clamp(30px, 9vw, 64px); font-weight: 900; letter-spacing: -0.02em;
   text-align: center; line-height: 1.05; max-width: 100%;
