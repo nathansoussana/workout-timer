@@ -19,6 +19,7 @@ const ICON = {
   next: svg('<path d="M5 5.5v13l9.5-6.5z"/><rect x="16.5" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
   prev: svg('<path d="M19 5.5v13L9.5 12z"/><rect x="4.9" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  user: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   grip: svg('<path d="M5 9h14M5 15h14"/>'),
@@ -51,6 +52,11 @@ function loadWorkouts() {
 function saveWorkouts() { localStorage.setItem(KEY, JSON.stringify(workouts)); }
 
 let workouts = loadWorkouts() || [];
+// Les entraînements créés avant la synchronisation n'ont pas de dates : on leur en donne, dans l'ordre actuel.
+workouts.forEach((w, i) => {
+  if (!w.createdAt) w.createdAt = Date.now() - i * 1000;
+  if (!w.updatedAt) w.updatedAt = w.createdAt;
+});
 
 const app = $('#app');
 let draft = null;
@@ -89,7 +95,7 @@ function renderHome() {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>Workouts</h1></header>
+      <header class="bar"><h1>Workouts</h1><button class="icon-btn acct-btn ${user ? 'on' : ''}" data-account aria-label="Account">${ICON.user}</button></header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -102,6 +108,7 @@ function renderHome() {
   app.onclick = (e) => {
     const play = e.target.closest('[data-play]');
     if (play) { startWorkout(workouts.find((w) => w.id === play.dataset.play)); return; }
+    if (e.target.closest('[data-account]')) { openAccount(); return; }
     if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
     const card = e.target.closest('.w-card');
     if (card) location.hash = '#/edit/' + card.dataset.id;
@@ -172,8 +179,10 @@ function renderEdit(id) {
     if (t.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
     if (t.closest('[data-delete]')) {
       if (confirm(`Delete “${draft.name || 'Untitled'}”?`)) {
+        markDeleted(draft);
         workouts = workouts.filter((x) => x.id !== draft.id);
         saveWorkouts();
+        scheduleSync();
         location.hash = '#/';
       }
       return;
@@ -217,13 +226,17 @@ function persist() {
     const empty = !draft.name.trim() && !draft.exercises.length;
     if (empty) { updateSummary(); return; }
     delete draft._new;
+    draft.createdAt = Date.now();
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
     const del = document.createElement('button');
     del.className = 'danger-link'; del.dataset.delete = ''; del.textContent = 'Delete workout';
     $('.screen').appendChild(del);
   }
+  draft.updatedAt = Date.now();
+  draft.dirty = true;
   saveWorkouts();
+  scheduleSync();
   updateSummary();
 }
 
@@ -426,6 +439,7 @@ async function requestWakeLock() {
 }
 function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') scheduleSync(0);
   if (P && document.visibilityState === 'visible') { requestWakeLock(); if (actx?.state === 'suspended') actx.resume(); }
 });
 
@@ -659,9 +673,238 @@ function closePlayer() {
 }
 
 /* =========================================================
+   Compte et synchronisation (Supabase)
+   La clé ci-dessous est la clé « publishable » de Supabase : elle est faite pour être publique.
+   Les données sont protégées par les règles de la table (chaque utilisateur ne voit que ses entraînements).
+   ========================================================= */
+const SUPABASE_URL = 'https://yskhgdskpqllcvpiwkhf.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_q23wRmCJeYqZVh3alN1ICw_8za-_BWY';
+const SUPABASE_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
+const KEY_DELETES = 'chrono.deleted.v1';
+
+let sb = null;          // client Supabase (null tant qu'il n'est pas chargé, ou hors ligne)
+let user = null;        // utilisateur connecté
+let syncState = 'idle'; // idle | syncing | ok | error
+let syncing = false, syncAgain = false, syncTimer = 0;
+
+const loadDeletes = () => { try { return JSON.parse(localStorage.getItem(KEY_DELETES)) || []; } catch { return []; } };
+const saveDeletes = (ids) => localStorage.setItem(KEY_DELETES, JSON.stringify(ids));
+function markDeleted(w) { if (w?.synced) saveDeletes([...new Set([...loadDeletes(), w.id])]); }
+
+const toRow = (w) => ({
+  id: w.id, name: w.name, work: w.work, rest: w.rest, exercises: w.exercises,
+  created_at: new Date(w.createdAt || Date.now()).toISOString(),
+  updated_at: new Date(w.updatedAt || Date.now()).toISOString(),
+});
+const fromRow = (r) => ({
+  id: r.id, name: r.name, work: r.work, rest: r.rest, exercises: r.exercises || [],
+  createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
+  synced: true, dirty: false,
+});
+
+async function initAuth() {
+  try {
+    const { createClient } = await import(SUPABASE_LIB);
+    sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    const { data } = await sb.auth.getSession();
+    user = data.session?.user ?? null;
+    sb.auth.onAuthStateChange((_event, session) => {
+      const before = user?.id;
+      user = session?.user ?? null;
+      refreshAccountUI();
+      if (user && user.id !== before) setTimeout(sync, 0);
+    });
+    refreshAccountUI();
+    if (user) sync();
+  } catch (e) {
+    console.warn('Supabase unavailable', e); // hors ligne : l'app fonctionne en local
+  }
+}
+
+function scheduleSync(delay = 800) {
+  if (!sb || !user) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, delay);
+}
+
+async function sync() {
+  if (!sb || !user || !navigator.onLine) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  setSyncState('syncing');
+  try {
+    // 1. suppressions en attente
+    const dels = loadDeletes();
+    if (dels.length) {
+      const { error } = await sb.from('workouts').delete().in('id', dels);
+      if (error) throw error;
+      saveDeletes(loadDeletes().filter((id) => !dels.includes(id)));
+    }
+    // 2. envoi des entraînements modifiés (et de ceux créés avant la connexion)
+    workouts.forEach((w) => { if (!w.synced) w.dirty = true; });
+    const dirty = workouts.filter((w) => w.dirty);
+    if (dirty.length) {
+      const stamps = new Map(dirty.map((w) => [w, w.updatedAt]));
+      const { error } = await sb.from('workouts').upsert(dirty.map(toRow));
+      if (error) throw error;
+      dirty.forEach((w) => { w.synced = true; if (w.updatedAt === stamps.get(w)) w.dirty = false; });
+    }
+    // 3. récupération de la version en ligne
+    const { data, error } = await sb.from('workouts').select('*');
+    if (error) throw error;
+    mergeRemote(data);
+    saveWorkouts();
+    setSyncState('ok');
+    if (!P && !location.hash.startsWith('#/edit/')) renderHome();
+  } catch (e) {
+    console.warn('Sync failed', e);
+    setSyncState('error');
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; sync(); }
+  }
+}
+
+function mergeRemote(rows) {
+  const remote = new Map(rows.map((r) => [r.id, r]));
+  const pending = new Set(loadDeletes());
+  workouts = workouts.filter((w) => {
+    const r = remote.get(w.id);
+    if (r) {
+      if (!w.dirty) Object.assign(w, fromRow(r)); // on modifie l'objet sur place (l'éditeur peut le tenir)
+      remote.delete(w.id);
+      return true;
+    }
+    return w.dirty || !w.synced; // déjà synchronisé mais absent en ligne : supprimé depuis un autre appareil
+  });
+  for (const r of remote.values()) if (!pending.has(r.id)) workouts.push(fromRow(r));
+  workouts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+function setSyncState(s) {
+  syncState = s;
+  const el = document.querySelector('.sync-line');
+  if (el) el.innerHTML = syncLabel();
+}
+function syncLabel() {
+  if (syncState === 'syncing') return '<i class="dot rest"></i> Syncing…';
+  if (syncState === 'error') return '<i class="dot err"></i> Couldn’t sync, will retry';
+  return '<i class="dot work"></i> All workouts saved to your account';
+}
+
+/* ---------- Feuille « compte » ---------- */
+let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
+
+function openAccount() {
+  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', busy: false };
+  acct.el.className = 'sheet-backdrop';
+  acct.el.addEventListener('click', onAccountClick);
+  acct.el.addEventListener('submit', onAccountSubmit);
+  document.body.appendChild(acct.el);
+  renderAccount();
+}
+function closeAccount() { acct?.el.remove(); acct = null; }
+
+function renderAccount() {
+  if (!acct) return;
+  const { mode, busy } = acct;
+  let body;
+  if (!sb) {
+    body = `<h2>Account</h2><p class="muted">You’re offline. Connect to the internet to sign in.</p>`;
+  } else if (user) {
+    body = `
+      <h2>Your account</h2>
+      <p class="muted">Signed in as <b>${esc(user.email)}</b></p>
+      <p class="sync-line">${syncLabel()}</p>
+      <button class="btn" data-signout ${busy ? 'disabled' : ''}>Sign out</button>`;
+  } else {
+    const up = mode === 'signup';
+    body = `
+      <h2>${up ? 'Create an account' : 'Sign in'}</h2>
+      <p class="muted">Save your workouts and find them on all your devices.</p>
+      <form novalidate>
+        <input type="email" name="email" placeholder="Email" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
+        <input type="password" name="password" placeholder="Password${up ? ' (6 characters min.)' : ''}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
+        <button class="btn primary" ${busy ? 'disabled' : ''}>${busy ? 'Please wait…' : up ? 'Create account' : 'Sign in'}</button>
+      </form>
+      <button class="link-btn" data-switch>${up ? 'Already have an account? <b>Sign in</b>' : 'No account yet? <b>Create one</b>'}</button>`;
+  }
+  acct.el.innerHTML = `
+    <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="Close">${ICON.close}</button>
+      ${body}
+      ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+    </div>`;
+  acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
+}
+
+function onAccountClick(e) {
+  if (e.target === acct.el || e.target.closest('[data-close-sheet]')) { closeAccount(); return; }
+  if (e.target.closest('[data-switch]')) {
+    acct.email = acct.el.querySelector('input[name=email]')?.value || acct.email;
+    acct.mode = acct.mode === 'signup' ? 'signin' : 'signup';
+    acct.error = '';
+    renderAccount();
+    return;
+  }
+  if (e.target.closest('[data-signout]')) signOut();
+}
+
+async function onAccountSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  const email = f.email.value.trim(), password = f.password.value;
+  acct.email = email;
+  if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = 'Enter a valid email address.'; renderAccount(); return; }
+  if (password.length < 6) { acct.error = 'Your password needs at least 6 characters.'; renderAccount(); return; }
+  acct.busy = true; acct.error = ''; renderAccount();
+  const { error } = acct.mode === 'signup'
+    ? await sb.auth.signUp({ email, password })
+    : await sb.auth.signInWithPassword({ email, password });
+  if (!acct) return;
+  acct.busy = false;
+  if (error) {
+    acct.error = authErrorMessage(error);
+    renderAccount();
+    return;
+  }
+  closeAccount();
+  showToast('Signed in. Your workouts are synced.');
+}
+
+function authErrorMessage(error) {
+  const m = (error.message || '').toLowerCase();
+  if (m.includes('invalid login')) return 'Wrong email or password.';
+  if (m.includes('already registered') || m.includes('already exists')) return 'An account already exists with this email. Sign in instead.';
+  if (m.includes('rate limit')) return 'Too many attempts. Please wait a moment and try again.';
+  if (!navigator.onLine) return 'You’re offline. Connect to the internet and try again.';
+  return error.message || 'Something went wrong. Please try again.';
+}
+
+async function signOut() {
+  acct.busy = true; renderAccount();
+  await sync();
+  await sb.auth.signOut();
+  // les entraînements restent dans le compte : on les retire de cet appareil
+  workouts = [];
+  saveWorkouts();
+  saveDeletes([]);
+  closeAccount();
+  route();
+}
+
+function refreshAccountUI() {
+  document.querySelector('.acct-btn')?.classList.toggle('on', !!user);
+  if (acct && !acct.busy) renderAccount();
+}
+
+window.addEventListener('online', () => scheduleSync(0));
+
+/* =========================================================
    Démarrage
    ========================================================= */
 route();
+initAuth();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Quand une nouvelle version est publiée, le nouveau service worker prend la main :

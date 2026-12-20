@@ -295,3 +295,50 @@ svg { display: block; }
 .p-end h2 { font-size: 40px; font-weight: 900; }
 .p-end .stats { color: var(--muted); font-size: 18px; margin-bottom: 18px; }
 .p-end .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 320px); }
+
+/* ---------- Compte ---------- */
+.acct-btn { position: relative; color: var(--muted); }
+.acct-btn.on { color: var(--text); }
+.acct-btn.on::after {
+  content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--work); box-shadow: 0 0 0 2px var(--card);
+}
+.dot.err { background: var(--danger); }
+
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0,0,0,.45);
+}
+.sheet-backdrop:has(.sheet.enter) { animation: fade-in .2s ease-out; }
+.sheet {
+  position: relative; width: 100%; max-width: 520px;
+  background: var(--card); color: var(--text);
+  border-radius: 24px 24px 0 0;
+  padding: 28px 20px calc(env(safe-area-inset-bottom) + 24px);
+  box-shadow: var(--shadow);
+}
+.sheet.enter { animation: sheet-up .28s cubic-bezier(.2,.8,.2,1); }
+@media (min-width: 600px) {
+  .sheet-backdrop { align-items: center; }
+  .sheet { border-radius: 24px; padding-bottom: 28px; }
+}
+.sheet h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 6px; padding-right: 52px; }
+.sheet .muted { color: var(--muted); line-height: 1.5; margin-bottom: 20px; }
+.sheet .muted b { color: var(--text); }
+.sheet form { display: flex; flex-direction: column; gap: 10px; }
+.sheet input {
+  height: 52px; padding: 0 16px; border-radius: 14px;
+  border: 2px solid var(--line); background: var(--bg); outline: 0;
+  font-size: 17px;
+}
+.sheet input:focus { border-color: var(--work); }
+.sheet .btn { width: 100%; margin-top: 4px; }
+.sheet-close { position: absolute; top: 18px; right: 16px; }
+.link-btn { display: block; margin: 16px auto 0; padding: 8px; color: var(--muted); font-size: 15px; }
+.link-btn b { color: var(--text); }
+.form-error { margin-top: 14px; color: var(--danger); font-weight: 600; text-align: center; }
+.sync-line { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 22px; }
+
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }

@@ -2,20 +2,36 @@
 
 A simple interval workout timer that runs in the browser and can be installed on a phone's home screen.
 
+**Live app:** https://nathansoussana.github.io/workout-timer/
+
 ## Features
 
 - Create workouts: set work and rest durations, add exercises, reorder them by drag and drop, rename or delete them
-- Workouts are saved on the device
+- Optional account (email + password) to save workouts and sync them across devices
+- Works without an account too: workouts are then saved on the device only
 - Full-screen timer with a progress ring and a timeline of the whole session
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
 - Pause by tapping anywhere, skip forward or back
 - Light and dark mode following the device settings
-- Works offline once installed
+- Works offline once loaded; changes sync when the connection is back
 
-## Use it
+## Install on a phone
 
-Open the GitHub Pages address of this repository, then on iPhone use **Share → Add to Home Screen** (or **Install app** on Android/Chrome).
+Open the live app, then:
+
+- **iPhone (Safari):** Share → Add to Home Screen
+- **Android (Chrome):** menu → Install app
+
+## How it works
+
+- Plain HTML, CSS and JavaScript, no build step. Hosted on GitHub Pages from the `main` branch.
+- `sw.js` is a service worker that caches the app for offline use (network first, cache as fallback). The page reloads itself once when a new version is published.
+- Accounts and sync use [Supabase](https://supabase.com):
+  - Auth: email + password, email confirmation disabled.
+  - Data: a `workouts` table protected by Row Level Security, so each user can only read and change their own workouts.
+  - The key in `app.js` is Supabase's *publishable* key, which is meant to be public; access is enforced by the table's policies.
+- Workouts are always kept in `localStorage` first, then synced to the account in the background.
 
 ## Run locally
 
@@ -24,3 +40,7 @@ python3 -m http.server 8765
 ```
 
 Then open http://localhost:8765.
+
+## Publishing a new version
+
+Commit and push to `main`. GitHub Pages updates the live app within a minute or two. When changing CSS or JS, bump the `?v=` number in `index.html` and the `CACHE` name in `sw.js` so browsers pick up the new files.
