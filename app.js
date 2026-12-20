@@ -32,7 +32,7 @@ function fmtDur(s) {
   const m = Math.floor(s / 60), r = s % 60;
   return m + ' min' + (r ? ' ' + r + 's' : '');
 }
-const plural = (n, w) => `${n} ${w}${n !== 1 ? 's' : ''}`;
+const exCount = (n) => t('exercises', { n });
 const totalSeconds = (w) => {
   const n = w.exercises.length;
   return n ? n * w.work + (n - 1) * w.rest : 0; // pas de repos après le dernier exercice
@@ -82,28 +82,28 @@ function renderHome() {
     return `
       <div class="w-card" data-id="${w.id}">
         <div class="info">
-          <h2>${esc(w.name || 'Untitled')}</h2>
+          <h2>${esc(w.name || t('untitled'))}</h2>
           <div class="meta">
-            <span>${plural(n, 'exercise')} · <b>${fmtDur(totalSeconds(w))}</b></span>
+            <span>${exCount(n)} · <b>${fmtDur(totalSeconds(w))}</b></span>
             <span class="chip"><i class="dot work"></i>${fmtDur(w.work)}</span>
             <span class="chip"><i class="dot rest"></i>${fmtDur(w.rest)}</span>
           </div>
         </div>
-        <button class="play-btn" data-play="${w.id}" aria-label="Start" ${n ? '' : 'disabled'}>${ICON.play}</button>
+        <button class="play-btn" data-play="${w.id}" aria-label="${t('start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
       </div>`;
   }).join('');
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>Workouts</h1><button class="icon-btn acct-btn ${user ? 'on' : ''}" data-account aria-label="Account">${ICON.user}</button></header>
+      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
-          <p>No workouts yet.<br>Create one to get started.</p>
-          <button class="btn primary" data-new>${ICON.plus} Create a workout</button>
+          <p>${t('noWorkouts')}</p>
+          <button class="btn primary" data-new>${ICON.plus} ${t('createWorkout')}</button>
         </div>`}
     </div>
-    <button class="fab" data-new aria-label="New workout">${ICON.plus}</button>`;
+    <button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>`;
 
   app.onclick = (e) => {
     const play = e.target.closest('[data-play]');
@@ -129,31 +129,31 @@ function renderEdit(id) {
   app.innerHTML = `
     <div class="screen">
       <header class="bar">
-        <button class="icon-btn" data-back aria-label="Back">${ICON.back}</button>
-        <div class="title-sm">${w._new ? 'New workout' : 'Edit workout'}</div>
+        <button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>
+        <div class="title-sm">${t(w._new ? 'newWorkout' : 'editWorkout')}</div>
         <div style="width:44px"></div>
       </header>
 
-      <input class="name-input" id="w-name" placeholder="Workout name" value="${esc(w.name)}" maxlength="60" autocomplete="off">
+      <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off">
 
       <div class="steppers">
-        ${stepperHTML('work', 'Work', 'var(--work)', w.work)}
-        ${stepperHTML('rest', 'Rest', 'var(--rest)', w.rest)}
+        ${stepperHTML('work', t('work'), 'var(--work)', w.work)}
+        ${stepperHTML('rest', t('rest'), 'var(--rest)', w.rest)}
       </div>
 
-      <div class="section-title"><h3>Exercises</h3><span id="ex-count"></span></div>
+      <div class="section-title"><h3>${t('exercisesTitle')}</h3><span id="ex-count"></span></div>
       <ul class="ex-list" id="ex-list"></ul>
       <form class="add-row" id="add-form">
-        <input id="add-input" placeholder="Add an exercise…" maxlength="60" autocomplete="off" enterkeyhint="done">
-        <button type="submit" aria-label="Add">${ICON.plus}</button>
+        <input id="add-input" placeholder="${t('addExercise')}" maxlength="60" autocomplete="off" enterkeyhint="done">
+        <button type="submit" aria-label="${t('add')}">${ICON.plus}</button>
       </form>
 
-      ${w._new ? '' : `<button class="danger-link" data-delete>Delete workout</button>`}
+      ${w._new ? '' : `<button class="danger-link" data-delete>${t('deleteWorkout')}</button>`}
     </div>
 
     <div class="bottom-bar"><div class="inner">
       <div class="sum"><b id="sum-total"></b><small id="sum-detail"></small></div>
-      <button class="btn primary" id="launch">${ICON.play} Start</button>
+      <button class="btn primary" id="launch">${ICON.play} ${t('start')}</button>
     </div></div>`;
 
   renderExList();
@@ -174,11 +174,11 @@ function renderEdit(id) {
   });
 
   app.onclick = (e) => {
-    const t = e.target;
-    if (t.closest('[data-back]')) { location.hash = '#/'; return; }
-    if (t.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
-    if (t.closest('[data-delete]')) {
-      if (confirm(`Delete “${draft.name || 'Untitled'}”?`)) {
+    const tgt = e.target;
+    if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
+    if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
+    if (tgt.closest('[data-delete]')) {
+      if (confirm(t('confirmDelete', { name: draft.name || t('untitled') }))) {
         markDeleted(draft);
         workouts = workouts.filter((x) => x.id !== draft.id);
         saveWorkouts();
@@ -187,7 +187,7 @@ function renderEdit(id) {
       }
       return;
     }
-    const step = t.closest('[data-step]');
+    const step = tgt.closest('[data-step]');
     if (step) {
       const key = step.dataset.step, dir = +step.dataset.dir;
       draft[key] = Math.min(MAX_DUR, Math.max(MIN_DUR, draft[key] + dir * STEP));
@@ -195,9 +195,9 @@ function renderEdit(id) {
       persist();
       return;
     }
-    const del = t.closest('.del');
+    const del = tgt.closest('.del');
     if (del) { removeExercise(del.closest('.ex-item').dataset.id); return; }
-    const nameEl = t.closest('div.ex-name');
+    const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
 
@@ -209,16 +209,16 @@ function stepperHTML(key, label, color, val) {
     <div class="stepper" style="--c:${color}">
       <div class="lbl">${label}</div>
       <div class="row">
-        <button data-step="${key}" data-dir="-1" aria-label="Decrease">−</button>
+        <button data-step="${key}" data-dir="-1" aria-label="${t('decrease')}">−</button>
         <span class="val" id="val-${key}">${fmtDur(val)}</span>
-        <button data-step="${key}" data-dir="1" aria-label="Increase">+</button>
+        <button data-step="${key}" data-dir="1" aria-label="${t('increase')}">+</button>
       </div>
     </div>`;
 }
 
 function defaultName() {
   let i = workouts.length + (draft && draft._new ? 1 : 0);
-  return 'Workout ' + Math.max(1, i);
+  return t('workoutN', { n: Math.max(1, i) });
 }
 
 function persist() {
@@ -230,7 +230,7 @@ function persist() {
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
     const del = document.createElement('button');
-    del.className = 'danger-link'; del.dataset.delete = ''; del.textContent = 'Delete workout';
+    del.className = 'danger-link'; del.dataset.delete = ''; del.textContent = t('deleteWorkout');
     $('.screen').appendChild(del);
   }
   draft.updatedAt = Date.now();
@@ -244,7 +244,7 @@ function updateSummary() {
   if (!$('#sum-total')) return;
   const n = draft.exercises.length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
-  $('#sum-detail').textContent = n ? plural(n, 'exercise') : 'Add some exercises';
+  $('#sum-detail').textContent = n ? exCount(n) : t('addSomeExercises');
   $('#ex-count').textContent = n || '';
   $('#launch').disabled = !n;
 }
@@ -257,10 +257,10 @@ function renderExList(animate = true) {
 
   list.innerHTML = draft.exercises.map((ex, i) => `
     <li class="ex-item" data-id="${ex.id}">
-      <span class="grip" aria-label="Reorder">${ICON.grip}</span>
+      <span class="grip" aria-label="${t('reorder')}">${ICON.grip}</span>
       <span class="num">${i + 1}</span>
       <div class="ex-name">${esc(ex.name)}</div>
-      <button class="del" aria-label="Delete">${ICON.trash}</button>
+      <button class="del" aria-label="${t('delete')}">${ICON.trash}</button>
     </li>`).join('');
   updateSummary();
 
@@ -312,7 +312,7 @@ function removeExercise(id) {
   const [removed] = draft.exercises.splice(idx, 1);
   persist();
   renderExList();
-  showToast(`“${removed.name}” deleted`, 'Undo', () => {
+  showToast(t('exerciseDeleted', { name: removed.name }), t('undo'), () => {
     draft.exercises.splice(idx, 0, removed);
     persist();
     renderExList();
@@ -322,12 +322,12 @@ function removeExercise(id) {
 function showToast(text, action, onAction) {
   document.querySelector('.toast')?.remove();
   clearTimeout(toastTimer);
-  const t = document.createElement('div');
-  t.className = 'toast';
-  t.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
-  document.body.appendChild(t);
-  t.querySelector('button')?.addEventListener('click', () => { t.remove(); onAction(); });
-  toastTimer = setTimeout(() => t.remove(), 4000);
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  document.body.appendChild(el);
+  el.querySelector('button')?.addEventListener('click', () => { el.remove(); onAction(); });
+  toastTimer = setTimeout(() => el.remove(), 4000);
 }
 window.addEventListener('hashchange', () => document.querySelector('.toast')?.remove());
 
@@ -416,14 +416,14 @@ function unlockAudio() {
 }
 function tone(freq, dur, delay = 0, vol = 0.35) {
   if (!actx) return;
-  const t = actx.currentTime + delay;
+  const at = actx.currentTime + delay;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine'; o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
   o.connect(g).connect(actx.destination);
-  o.start(t); o.stop(t + dur + 0.05);
+  o.start(at); o.stop(at + dur + 0.05);
 }
 const vibrate = (p) => navigator.vibrate?.(p);
 const cue = {
@@ -466,7 +466,7 @@ function startWorkout(w) {
   el.className = 'player phase-prep';
   el.innerHTML = `
     <div class="p-top">
-      <button class="icon-btn" data-close aria-label="Stop">${ICON.close}</button>
+      <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
     </div>
     <div class="p-main">
       <div class="p-name" id="p-name"></div>
@@ -484,18 +484,18 @@ function startWorkout(w) {
       ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}"><i></i></div>`).join('')}
     </div>
     <div class="p-ctrl">
-      <button class="icon-btn" data-prev aria-label="Previous">${ICON.prev}</button>
-      <button class="icon-btn pp" data-pp aria-label="Pause">${ICON.pause}</button>
-      <button class="icon-btn" data-next aria-label="Next">${ICON.next}</button>
+      <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
+      <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
+      <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
-    <div class="p-paused"><span>PAUSED</span></div>
+    <div class="p-paused"><span>${t('paused')}</span></div>
     <div class="p-end">
       <div class="trophy">🎉</div>
-      <h2>Well done!</h2>
+      <h2>${t('wellDone')}</h2>
       <p class="stats" id="p-stats"></p>
       <div class="actions">
-        <button class="btn primary" data-restart>Restart</button>
-        <button class="btn" data-close>Done</button>
+        <button class="btn primary" data-restart>${t('restart')}</button>
+        <button class="btn" data-close>${t('done')}</button>
       </div>
     </div>`;
   document.body.appendChild(el);
@@ -525,15 +525,15 @@ function startWorkout(w) {
 }
 
 function onPlayerClick(e) {
-  const t = e.target;
-  if (t.closest('[data-restart]')) { const w = P.w; closePlayer(); startWorkout(w); return; }
-  if (t.closest('[data-close]')) {
+  const tgt = e.target;
+  if (tgt.closest('[data-restart]')) { const w = P.w; closePlayer(); startWorkout(w); return; }
+  if (tgt.closest('[data-close]')) {
     closePlayer();
     return;
   }
   if (P.done) return;
-  if (t.closest('[data-next]')) { skip(1); return; }
-  if (t.closest('[data-prev]')) { skip(-1); return; }
+  if (tgt.closest('[data-next]')) { skip(1); return; }
+  if (tgt.closest('[data-prev]')) { skip(-1); return; }
   // bouton pause OU tap n'importe où ailleurs sur l'écran
   togglePause();
 }
@@ -558,14 +558,14 @@ function goSeg(i, ts) {
   P.el.classList.add('phase-' + seg.type);
 
   if (seg.type === 'prep') {
-    u.name.textContent = 'Get ready';
-    u.next.innerHTML = `First up: <b>${exName(0)}</b>`;
+    u.name.textContent = t('getReady');
+    u.next.innerHTML = t('firstUp', { name: exName(0) });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg.ex);
-    u.next.innerHTML = seg.ex + 1 < n ? `Next: ${exName(seg.ex + 1)}` : '<b>Last exercise 💪</b>';
+    u.next.innerHTML = seg.ex + 1 < n ? t('nextUp', { name: exName(seg.ex + 1) }) : `<b>${t('lastExercise')}</b>`;
   } else {
-    u.name.textContent = 'Rest';
-    u.next.innerHTML = `Next: <b>${exName(seg.ex)}</b>`;
+    u.name.textContent = t('rest');
+    u.next.innerHTML = t('nextUp', { name: `<b>${exName(seg.ex)}</b>` });
   }
 
   u.segs.forEach((s, k) => {
@@ -632,7 +632,7 @@ function togglePause() {
   }
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
-  P.ui.pp.setAttribute('aria-label', P.paused ? 'Resume' : 'Pause');
+  P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
 }
 
 function skip(dir) {
@@ -654,7 +654,7 @@ function finish(now) {
   P.ui.segs.forEach((s) => s.classList.add('done'));
   const active = (now - P.startTs - P.pausedTotal) / 1000;
   $('#p-stats', P.el).innerHTML =
-    `${esc(P.w.name || 'Workout')}<br>${plural(P.w.exercises.length, 'exercise')} · ${fmtDur(active)}`;
+    `${esc(P.w.name || t('workout'))}<br>${exCount(P.w.exercises.length)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
   cue.finish();
   releaseWakeLock();
@@ -681,6 +681,7 @@ const SUPABASE_URL = 'https://yskhgdskpqllcvpiwkhf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_q23wRmCJeYqZVh3alN1ICw_8za-_BWY';
 const SUPABASE_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
 const KEY_DELETES = 'chrono.deleted.v1';
+const KEY_LANG_PENDING = 'chrono.lang.pending'; // langue changée ici, pas encore enregistrée dans le compte
 
 let sb = null;          // client Supabase (null tant qu'il n'est pas chargé, ou hors ligne)
 let user = null;        // utilisateur connecté
@@ -711,6 +712,7 @@ async function initAuth() {
     sb.auth.onAuthStateChange((_event, session) => {
       const before = user?.id;
       user = session?.user ?? null;
+      if (!user) localStorage.removeItem(KEY_LANG_PENDING);
       refreshAccountUI();
       if (user && user.id !== before) setTimeout(sync, 0);
     });
@@ -732,6 +734,7 @@ async function sync() {
   if (syncing) { syncAgain = true; return; }
   syncing = true;
   setSyncState('syncing');
+  await syncLang();
   try {
     // 1. suppressions en attente
     const dels = loadDeletes();
@@ -787,9 +790,9 @@ function setSyncState(s) {
   if (el) el.innerHTML = syncLabel();
 }
 function syncLabel() {
-  if (syncState === 'syncing') return '<i class="dot rest"></i> Syncing…';
-  if (syncState === 'error') return '<i class="dot err"></i> Couldn’t sync, will retry';
-  return '<i class="dot work"></i> All workouts saved to your account';
+  if (syncState === 'syncing') return `<i class="dot rest"></i> ${t('syncing')}`;
+  if (syncState === 'error') return `<i class="dot err"></i> ${t('syncError')}`;
+  return `<i class="dot work"></i> ${t('syncOk')}`;
 }
 
 /* ---------- Feuille « compte » ---------- */
@@ -810,30 +813,31 @@ function renderAccount() {
   const { mode, busy } = acct;
   let body;
   if (!sb) {
-    body = `<h2>Account</h2><p class="muted">You’re offline. Connect to the internet to sign in.</p>`;
+    body = `<h2>${t('account')}</h2><p class="muted">${t('offlineAccount')}</p>`;
   } else if (user) {
     body = `
-      <h2>Your account</h2>
-      <p class="muted">Signed in as <b>${esc(user.email)}</b></p>
+      <h2>${t('yourAccount')}</h2>
+      <p class="muted">${t('signedInAs', { email: esc(user.email) })}</p>
       <p class="sync-line">${syncLabel()}</p>
-      <button class="btn" data-signout ${busy ? 'disabled' : ''}>Sign out</button>`;
+      <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>`;
   } else {
     const up = mode === 'signup';
     body = `
-      <h2>${up ? 'Create an account' : 'Sign in'}</h2>
-      <p class="muted">Save your workouts and find them on all your devices.</p>
+      <h2>${t(up ? 'createAccountTitle' : 'signIn')}</h2>
+      <p class="muted">${t('accountPitch')}</p>
       <form novalidate>
-        <input type="email" name="email" placeholder="Email" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
-        <input type="password" name="password" placeholder="Password${up ? ' (6 characters min.)' : ''}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
-        <button class="btn primary" ${busy ? 'disabled' : ''}>${busy ? 'Please wait…' : up ? 'Create account' : 'Sign in'}</button>
+        <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
+        <input type="password" name="password" placeholder="${t(up ? 'passwordMin' : 'password')}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
+        <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : up ? 'createAccount' : 'signIn')}</button>
       </form>
-      <button class="link-btn" data-switch>${up ? 'Already have an account? <b>Sign in</b>' : 'No account yet? <b>Create one</b>'}</button>`;
+      <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
   acct.el.innerHTML = `
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
-      <button class="icon-btn sheet-close" data-close-sheet aria-label="Close">${ICON.close}</button>
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       ${body}
       ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+      ${langPickerHTML()}
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
 }
@@ -847,6 +851,12 @@ function onAccountClick(e) {
     renderAccount();
     return;
   }
+  const pick = e.target.closest('[data-lang]');
+  if (pick) {
+    acct.email = acct.el.querySelector('input[name=email]')?.value ?? acct.email;
+    chooseLang(pick.dataset.lang);
+    return;
+  }
   if (e.target.closest('[data-signout]')) signOut();
 }
 
@@ -855,8 +865,8 @@ async function onAccountSubmit(e) {
   const f = e.target;
   const email = f.email.value.trim(), password = f.password.value;
   acct.email = email;
-  if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = 'Enter a valid email address.'; renderAccount(); return; }
-  if (password.length < 6) { acct.error = 'Your password needs at least 6 characters.'; renderAccount(); return; }
+  if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = t('invalidEmail'); renderAccount(); return; }
+  if (password.length < 6) { acct.error = t('shortPassword'); renderAccount(); return; }
   acct.busy = true; acct.error = ''; renderAccount();
   const { error } = acct.mode === 'signup'
     ? await sb.auth.signUp({ email, password })
@@ -869,22 +879,24 @@ async function onAccountSubmit(e) {
     return;
   }
   closeAccount();
-  showToast('Signed in. Your workouts are synced.');
+  showToast(t('signedIn'));
 }
 
 function authErrorMessage(error) {
   const m = (error.message || '').toLowerCase();
-  if (m.includes('invalid login')) return 'Wrong email or password.';
-  if (m.includes('already registered') || m.includes('already exists')) return 'An account already exists with this email. Sign in instead.';
-  if (m.includes('rate limit')) return 'Too many attempts. Please wait a moment and try again.';
-  if (!navigator.onLine) return 'You’re offline. Connect to the internet and try again.';
-  return error.message || 'Something went wrong. Please try again.';
+  if (m.includes('invalid login')) return t('errWrongLogin');
+  if (m.includes('already registered') || m.includes('already exists')) return t('errAccountExists');
+  if (m.includes('rate limit')) return t('errRateLimit');
+  if (!navigator.onLine) return t('errOffline');
+  // le message brut de Supabase est en anglais : on ne l'affiche qu'en anglais
+  return (lang === 'en' && error.message) || t('errGeneric');
 }
 
 async function signOut() {
   acct.busy = true; renderAccount();
   await sync();
   await sb.auth.signOut();
+  localStorage.removeItem(KEY_LANG_PENDING);
   // les entraînements restent dans le compte : on les retire de cet appareil
   workouts = [];
   saveWorkouts();
@@ -899,6 +911,69 @@ function refreshAccountUI() {
 }
 
 window.addEventListener('online', () => scheduleSync(0));
+
+/* ---------- Langue ----------
+   Gardée dans localStorage (affichage immédiat, hors ligne) et, si l'utilisateur est connecté,
+   dans les métadonnées de son compte Supabase (user_metadata.lang) pour la retrouver sur tous ses appareils. */
+function langPickerHTML() {
+  const btns = Object.entries(LANGS).map(([code, name]) =>
+    `<button type="button" data-lang="${code}" lang="${code}" aria-pressed="${code === lang}">${name}</button>`).join('');
+  return `<div class="lang-row"><span>${t('language')}</span><div class="seg-ctl" role="group" aria-label="${t('language')}">${btns}</div></div>`;
+}
+
+// Choix fait par l'utilisateur sur cet appareil
+function chooseLang(l) {
+  if (l === lang || !applyLang(l)) return;
+  if (user) {
+    localStorage.setItem(KEY_LANG_PENDING, '1');
+    syncLang();
+  }
+  rerenderForLang();
+}
+
+// Langue reçue du compte (choisie sur un autre appareil)
+function setLangFromAccount(l) {
+  if (l === lang || !applyLang(l)) return;
+  rerenderForLang();
+}
+
+function rerenderForLang() {
+  // l'éditeur et le chrono gardent leur langue jusqu'au prochain affichage, pour ne pas interrompre l'utilisateur
+  if (!P && !location.hash.startsWith('#/edit/')) renderHome();
+  if (acct) renderAccount();
+}
+
+let langSyncing = false;
+async function syncLang() {
+  if (!sb || !user || !navigator.onLine || langSyncing) return;
+  langSyncing = true;
+  try {
+    if (localStorage.getItem(KEY_LANG_PENDING)) {
+      // changée ici (éventuellement hors ligne) : ce choix est le plus récent, on l'envoie
+      await pushLang();
+    } else {
+      // sinon on relit le compte : la langue a pu être changée sur un autre appareil
+      const { data, error } = await sb.auth.getUser();
+      if (error) throw error;
+      const remote = data.user?.user_metadata?.lang;
+      if (localStorage.getItem(KEY_LANG_PENDING)) await pushLang(); // choisie pendant la lecture
+      else if (isLang(remote)) setLangFromAccount(remote);
+      else await pushLang(); // compte sans langue : on y enregistre celle de cet appareil
+    }
+  } catch (e) {
+    console.warn('Language sync failed', e);
+  } finally {
+    langSyncing = false;
+  }
+}
+
+async function pushLang() {
+  const sent = lang;
+  const { error } = await sb.auth.updateUser({ data: { lang: sent } });
+  if (error) throw error;
+  if (lang === sent) localStorage.removeItem(KEY_LANG_PENDING);
+  else await pushLang(); // la langue a encore changé pendant l'envoi
+}
 
 /* =========================================================
    Démarrage

@@ -13,6 +13,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
 - Pause by tapping anywhere, skip forward or back
+- English, French or German, chosen in the account sheet; the choice is saved in the account and follows the user to all their devices
 - Light and dark mode following the device settings
 - Works offline once loaded; changes sync when the connection is back
 
@@ -32,6 +33,7 @@ Open the live app, then:
   - Data: a `workouts` table protected by Row Level Security, so each user can only read and change their own workouts.
   - The key in `app.js` is Supabase's *publishable* key, which is meant to be public; access is enforced by the table's policies.
 - Workouts are always kept in `localStorage` first, then synced to the account in the background.
+- Languages: all interface texts live in `i18n.js` (one dictionary per language, plurals with `Intl.PluralRules`). The first time, the app uses the phone's language if it is offered, otherwise English. The choice is kept in `localStorage` and, when signed in, in the account's `user_metadata.lang` (no table needed). When signing in on a device, the account's language wins; a change made while offline is sent when the connection is back.
 
 ## Run locally
 
