@@ -1,0 +1,695 @@
+'use strict';
+
+/* =========================================================
+   Utilitaires
+   ========================================================= */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const PREP = 10;            // secondes de préparation avant le 1er exercice
+const STEP = 5;             // pas des réglages effort / repos
+const MIN_DUR = 5, MAX_DUR = 600;
+const KEY = 'chrono.workouts.v1';
+const KEY_MUTE = 'chrono.muted';
+
+const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const ICON = {
+  // triangle centré optiquement (centre de gravité légèrement à droite du centre géométrique)
+  play: svg('<path d="M7 5.6v12.8a1.2 1.2 0 0 0 1.84 1.02l10.3-6.4a1.2 1.2 0 0 0 0-2.04l-10.3-6.4A1.2 1.2 0 0 0 7 5.6z"/>', 'fill'),
+  pause: svg('<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>', 'fill'),
+  next: svg('<path d="M5 5.5v13l9.5-6.5z"/><rect x="16.5" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
+  prev: svg('<path d="M19 5.5v13L9.5 12z"/><rect x="4.9" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  grip: svg('<path d="M5 9h14M5 15h14"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
+  sound: svg('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
+  mute: svg('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
+};
+
+function fmtDur(s) {
+  s = Math.round(s);
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + ' min' + (r ? ' ' + r + 's' : '');
+}
+const plural = (n, w) => `${n} ${w}${n !== 1 ? 's' : ''}`;
+const totalSeconds = (w) => {
+  const n = w.exercises.length;
+  return n ? n * w.work + (n - 1) * w.rest : 0; // pas de repos après le dernier exercice
+};
+
+/* =========================================================
+   Stockage (localStorage)
+   ========================================================= */
+function loadWorkouts() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw === null) return null;
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+function saveWorkouts() { localStorage.setItem(KEY, JSON.stringify(workouts)); }
+
+let workouts = loadWorkouts();
+if (workouts === null) {
+  // Premier lancement : un entraînement d'exemple
+  workouts = [{
+    id: uid(), name: 'Circuit express', work: 40, rest: 20,
+    exercises: ['Jumping jacks', 'Push-ups', 'Squats', 'Plank', 'Lunges', 'Crunches'].map((name) => ({ id: uid(), name })),
+  }];
+  saveWorkouts();
+}
+
+const app = $('#app');
+let draft = null;
+
+/* =========================================================
+   Navigation (hash)
+   ========================================================= */
+function route() {
+  const m = location.hash.match(/^#\/edit\/(.+)$/);
+  if (m) renderEdit(decodeURIComponent(m[1]));
+  else renderHome();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+
+/* =========================================================
+   Accueil
+   ========================================================= */
+function renderHome() {
+  draft = null;
+  const cards = workouts.map((w) => {
+    const n = w.exercises.length;
+    return `
+      <div class="w-card" data-id="${w.id}">
+        <div class="info">
+          <h2>${esc(w.name || 'Untitled')}</h2>
+          <div class="meta">
+            <span>${plural(n, 'exercise')} · <b>${fmtDur(totalSeconds(w))}</b></span>
+            <span class="chip"><i class="dot work"></i>${fmtDur(w.work)}</span>
+            <span class="chip"><i class="dot rest"></i>${fmtDur(w.rest)}</span>
+          </div>
+        </div>
+        <button class="play-btn" data-play="${w.id}" aria-label="Start" ${n ? '' : 'disabled'}>${ICON.play}</button>
+      </div>`;
+  }).join('');
+
+  app.innerHTML = `
+    <div class="screen">
+      <header class="bar"><h1>Workouts</h1></header>
+      ${workouts.length ? `<div class="list">${cards}</div>` : `
+        <div class="empty">
+          <div class="big">⏱️</div>
+          <p>No workouts yet.<br>Create one to get started.</p>
+          <button class="btn primary" data-new>${ICON.plus} Create a workout</button>
+        </div>`}
+    </div>
+    <button class="fab" data-new aria-label="New workout">${ICON.plus}</button>`;
+
+  app.onclick = (e) => {
+    const play = e.target.closest('[data-play]');
+    if (play) { startWorkout(workouts.find((w) => w.id === play.dataset.play)); return; }
+    if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
+    const card = e.target.closest('.w-card');
+    if (card) location.hash = '#/edit/' + card.dataset.id;
+  };
+}
+
+/* =========================================================
+   Éditeur
+   ========================================================= */
+function renderEdit(id) {
+  let w = workouts.find((x) => x.id === id);
+  if (!w) {
+    if (id !== 'new') { location.hash = '#/'; return; }
+    w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, exercises: [], _new: true };
+  }
+  draft = w;
+
+  app.innerHTML = `
+    <div class="screen">
+      <header class="bar">
+        <button class="icon-btn" data-back aria-label="Back">${ICON.back}</button>
+        <div class="title-sm">${w._new ? 'New workout' : 'Edit workout'}</div>
+        <div style="width:44px"></div>
+      </header>
+
+      <input class="name-input" id="w-name" placeholder="Workout name" value="${esc(w.name)}" maxlength="60" autocomplete="off">
+
+      <div class="steppers">
+        ${stepperHTML('work', 'Work', 'var(--work)', w.work)}
+        ${stepperHTML('rest', 'Rest', 'var(--rest)', w.rest)}
+      </div>
+
+      <div class="section-title"><h3>Exercises</h3><span id="ex-count"></span></div>
+      <ul class="ex-list" id="ex-list"></ul>
+      <form class="add-row" id="add-form">
+        <input id="add-input" placeholder="Add an exercise…" maxlength="60" autocomplete="off" enterkeyhint="done">
+        <button type="submit" aria-label="Add">${ICON.plus}</button>
+      </form>
+
+      ${w._new ? '' : `<button class="danger-link" data-delete>Delete workout</button>`}
+    </div>
+
+    <div class="bottom-bar"><div class="inner">
+      <div class="sum"><b id="sum-total"></b><small id="sum-detail"></small></div>
+      <button class="btn primary" id="launch">${ICON.play} Start</button>
+    </div></div>`;
+
+  renderExList();
+  updateSummary();
+
+  $('#w-name').addEventListener('input', (e) => { draft.name = e.target.value; persist(); });
+  $('#add-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('#add-input');
+    const name = inp.value.trim();
+    if (!name) return;
+    draft.exercises.push({ id: uid(), name });
+    inp.value = '';
+    persist();
+    renderExList();
+    inp.focus();
+    inp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  app.onclick = (e) => {
+    const t = e.target;
+    if (t.closest('[data-back]')) { location.hash = '#/'; return; }
+    if (t.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
+    if (t.closest('[data-delete]')) {
+      if (confirm(`Delete “${draft.name || 'Untitled'}”?`)) {
+        workouts = workouts.filter((x) => x.id !== draft.id);
+        saveWorkouts();
+        location.hash = '#/';
+      }
+      return;
+    }
+    const step = t.closest('[data-step]');
+    if (step) {
+      const key = step.dataset.step, dir = +step.dataset.dir;
+      draft[key] = Math.min(MAX_DUR, Math.max(MIN_DUR, draft[key] + dir * STEP));
+      $(`#val-${key}`).textContent = fmtDur(draft[key]);
+      persist();
+      return;
+    }
+    const del = t.closest('.del');
+    if (del) { removeExercise(del.closest('.ex-item').dataset.id); return; }
+    const nameEl = t.closest('div.ex-name');
+    if (nameEl) editExerciseName(nameEl);
+  };
+
+  enableDragReorder($('#ex-list'));
+}
+
+function stepperHTML(key, label, color, val) {
+  return `
+    <div class="stepper" style="--c:${color}">
+      <div class="lbl">${label}</div>
+      <div class="row">
+        <button data-step="${key}" data-dir="-1" aria-label="Decrease">−</button>
+        <span class="val" id="val-${key}">${fmtDur(val)}</span>
+        <button data-step="${key}" data-dir="1" aria-label="Increase">+</button>
+      </div>
+    </div>`;
+}
+
+function defaultName() {
+  let i = workouts.length + (draft && draft._new ? 1 : 0);
+  return 'Workout ' + Math.max(1, i);
+}
+
+function persist() {
+  if (draft._new) {
+    const empty = !draft.name.trim() && !draft.exercises.length;
+    if (empty) { updateSummary(); return; }
+    delete draft._new;
+    workouts.unshift(draft);
+    history.replaceState(null, '', '#/edit/' + draft.id);
+    const del = document.createElement('button');
+    del.className = 'danger-link'; del.dataset.delete = ''; del.textContent = 'Delete workout';
+    $('.screen').appendChild(del);
+  }
+  saveWorkouts();
+  updateSummary();
+}
+
+function updateSummary() {
+  if (!$('#sum-total')) return;
+  const n = draft.exercises.length;
+  $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
+  $('#sum-detail').textContent = n ? plural(n, 'exercise') : 'Add some exercises';
+  $('#ex-count').textContent = n || '';
+  $('#launch').disabled = !n;
+}
+
+function renderExList(animate = true) {
+  const list = $('#ex-list');
+  // FLIP : on mémorise la position de chaque exercice avant de redessiner la liste
+  const before = new Map();
+  if (animate) for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top);
+
+  list.innerHTML = draft.exercises.map((ex, i) => `
+    <li class="ex-item" data-id="${ex.id}">
+      <span class="grip" aria-label="Reorder">${ICON.grip}</span>
+      <span class="num">${i + 1}</span>
+      <div class="ex-name">${esc(ex.name)}</div>
+      <button class="del" aria-label="Delete">${ICON.trash}</button>
+    </li>`).join('');
+  updateSummary();
+
+  if (!animate || !before.size) return;
+  for (const li of list.children) {
+    const old = before.get(li.dataset.id);
+    if (old === undefined) {
+      li.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+      continue;
+    }
+    const delta = old - li.getBoundingClientRect().top;
+    if (delta) li.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+}
+
+function editExerciseName(div) {
+  const id = div.closest('.ex-item').dataset.id;
+  const ex = draft.exercises.find((x) => x.id === id);
+  const inp = document.createElement('input');
+  inp.className = 'ex-name'; inp.value = ex.name; inp.maxLength = 60; inp.enterKeyHint = 'done';
+  div.replaceWith(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const commit = (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    if (save && v) { ex.name = v; persist(); }
+    renderExList();
+  };
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+    if (e.key === 'Escape') commit(false);
+  });
+  inp.addEventListener('blur', () => commit(true));
+}
+
+let toastTimer;
+function removeExercise(id) {
+  const idx = draft.exercises.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  const li = $(`.ex-item[data-id="${id}"]`);
+  if (li && !li.dataset.leaving) {
+    // petite sortie animée avant la suppression
+    li.dataset.leaving = '1';
+    li.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], { duration: 160, easing: 'ease-in' })
+      .onfinish = () => { li.style.opacity = '0'; removeExercise(id); };
+    return;
+  }
+  const [removed] = draft.exercises.splice(idx, 1);
+  persist();
+  renderExList();
+  showToast(`“${removed.name}” deleted`, 'Undo', () => {
+    draft.exercises.splice(idx, 0, removed);
+    persist();
+    renderExList();
+  });
+}
+
+function showToast(text, action, onAction) {
+  document.querySelector('.toast')?.remove();
+  clearTimeout(toastTimer);
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  document.body.appendChild(t);
+  t.querySelector('button')?.addEventListener('click', () => { t.remove(); onAction(); });
+  toastTimer = setTimeout(() => t.remove(), 4000);
+}
+window.addEventListener('hashchange', () => document.querySelector('.toast')?.remove());
+
+/* Réordonner par glisser la poignée ≡ (souris et tactile), avec animation.
+   L'élément saisi suit le pointeur ; les autres glissent pour lui laisser la place.
+   Le DOM n'est modifié qu'au lâcher, ce qui permet de traverser plusieurs places d'un coup. */
+const EASE = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+function enableDragReorder(list) {
+  list.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.grip');
+    if (!grip || e.button > 0) return;
+    e.preventDefault();
+    document.activeElement?.blur?.();
+    const item = grip.closest('.ex-item');
+    const items = [...list.children];
+    const from = items.indexOf(item);
+    const rects = items.map((li) => li.getBoundingClientRect());
+    const slot = items.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
+    const startY = e.clientY, startScroll = window.scrollY;
+    let to = from, lastY = e.clientY, scrollRaf = 0;
+
+    item.classList.add('dragging');
+    items.forEach((li) => { li.style.transition = li === item ? 'none' : EASE; });
+    navigator.vibrate?.(15);
+
+    const update = () => {
+      const dy = lastY - startY + (window.scrollY - startScroll);
+      const d = Math.max(-from * slot, Math.min((items.length - 1 - from) * slot, dy));
+      item.style.transform = `translateY(${d}px) scale(1.02)`;
+      to = Math.round(from + d / slot);
+      items.forEach((li, i) => {
+        if (li === item) return;
+        let shift = 0;
+        if (from < to && i > from && i <= to) shift = -slot;
+        else if (from > to && i < from && i >= to) shift = slot;
+        li.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    // défilement automatique quand on approche des bords de l'écran
+    const autoScroll = () => {
+      const edge = lastY < 90 ? -1 : lastY > innerHeight - 150 ? 1 : 0;
+      if (edge) { window.scrollBy(0, edge * 10); update(); }
+      scrollRaf = requestAnimationFrame(autoScroll);
+    };
+    scrollRaf = requestAnimationFrame(autoScroll);
+
+    const move = (ev) => { lastY = ev.clientY; update(); };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      cancelAnimationFrame(scrollRaf);
+      // l'élément se pose en douceur dans sa nouvelle place
+      item.style.transition = EASE;
+      item.style.transform = `translateY(${(to - from) * slot}px)`;
+      setTimeout(() => {
+        if (to !== from) {
+          const [moved] = draft.exercises.splice(from, 1);
+          draft.exercises.splice(to, 0, moved);
+          persist();
+          navigator.vibrate?.(10);
+        }
+        renderExList(false);
+      }, 220);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+}
+
+/* =========================================================
+   Son, vibration, écran allumé
+   ========================================================= */
+let actx = null;
+let muted = localStorage.getItem(KEY_MUTE) === '1';
+
+function unlockAudio() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    // son silencieux pour débloquer l'audio sur iOS
+    const o = actx.createOscillator(), g = actx.createGain();
+    g.gain.value = 0; o.connect(g).connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + 0.01);
+  } catch { /* pas d'audio */ }
+}
+function tone(freq, dur, delay = 0, vol = 0.35) {
+  if (muted || !actx) return;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+const vibrate = (p) => { if (!muted) navigator.vibrate?.(p); };
+const cue = {
+  tick: () => { tone(880, 0.12); vibrate(40); },
+  toWork: () => { tone(1320, 0.55); vibrate(250); },
+  toRest: () => { tone(660, 0.25); tone(660, 0.3, 0.3); vibrate([120, 60, 120]); },
+  finish: () => { tone(880, 0.18); tone(1100, 0.18, 0.2); tone(1320, 0.6, 0.4); vibrate([150, 80, 150, 80, 300]); },
+};
+
+let wakeLock = null;
+async function requestWakeLock() {
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* non supporté */ }
+}
+function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
+document.addEventListener('visibilitychange', () => {
+  if (P && document.visibilityState === 'visible') { requestWakeLock(); if (actx?.state === 'suspended') actx.resume(); }
+});
+
+/* =========================================================
+   Chrono plein écran
+   ========================================================= */
+let P = null;
+const R = 92, C = 2 * Math.PI * R;
+
+function buildSegments(w) {
+  const segs = [{ type: 'prep', dur: PREP, ex: 0 }];
+  w.exercises.forEach((_, i) => {
+    segs.push({ type: 'work', dur: w.work, ex: i });
+    if (i < w.exercises.length - 1) segs.push({ type: 'rest', dur: w.rest, ex: i + 1 });
+  });
+  return segs;
+}
+
+function startWorkout(w) {
+  if (!w || !w.exercises.length) return;
+  unlockAudio();
+  const segs = buildSegments(w);
+  const el = document.createElement('div');
+  el.className = 'player phase-prep';
+  el.innerHTML = `
+    <div class="p-top">
+      <button class="icon-btn" data-close aria-label="Stop">${ICON.close}</button>
+      <div class="p-phase" id="p-phase"></div>
+      <button class="icon-btn" data-mute aria-label="Sound">${muted ? ICON.mute : ICON.sound}</button>
+    </div>
+    <div class="p-main">
+      <div class="p-count" id="p-count"></div>
+      <div class="p-name" id="p-name"></div>
+      <div class="ring-wrap">
+        <svg viewBox="0 0 200 200">
+          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="10"/>
+          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="${C}" stroke-dashoffset="0"/>
+        </svg>
+        <div class="p-time" id="p-time"></div>
+      </div>
+      <div class="p-next" id="p-next"></div>
+    </div>
+    <div class="frieze" id="p-frieze">
+      ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}"><i></i></div>`).join('')}
+    </div>
+    <div class="p-ctrl">
+      <button class="icon-btn" data-prev aria-label="Previous">${ICON.prev}</button>
+      <button class="icon-btn pp" data-pp aria-label="Pause">${ICON.pause}</button>
+      <button class="icon-btn" data-next aria-label="Next">${ICON.next}</button>
+    </div>
+    <div class="p-paused"><span>PAUSED</span></div>
+    <div class="p-end">
+      <div class="trophy">🎉</div>
+      <h2>Well done!</h2>
+      <p class="stats" id="p-stats"></p>
+      <div class="actions">
+        <button class="btn primary" data-restart>Restart</button>
+        <button class="btn" data-close>Done</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  document.body.style.overflow = 'hidden';
+
+  const now = performance.now();
+  P = {
+    w, segs, el,
+    idx: 0, segStart: now,
+    paused: false, pausedAt: 0,
+    startTs: now, pausedTotal: 0,
+    lastSec: null, raf: 0, done: false,
+    ui: {
+      phase: $('#p-phase', el), count: $('#p-count', el), name: $('#p-name', el),
+      ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
+      segs: [...el.querySelectorAll('.frieze .seg')], pp: $('[data-pp]', el),
+    },
+  };
+
+  el.addEventListener('click', onPlayerClick);
+  document.addEventListener('keydown', onPlayerKey);
+  requestWakeLock();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+
+  goSeg(0, now);
+  loop();
+}
+
+function onPlayerClick(e) {
+  const t = e.target;
+  if (t.closest('[data-restart]')) { const w = P.w; closePlayer(); startWorkout(w); return; }
+  if (t.closest('[data-close]')) {
+    if (P.done || confirm('Stop the workout?')) closePlayer();
+    return;
+  }
+  if (t.closest('[data-mute]')) {
+    muted = !muted;
+    localStorage.setItem(KEY_MUTE, muted ? '1' : '0');
+    t.closest('[data-mute]').innerHTML = muted ? ICON.mute : ICON.sound;
+    return;
+  }
+  if (P.done) return;
+  if (t.closest('[data-next]')) { skip(1); return; }
+  if (t.closest('[data-prev]')) { skip(-1); return; }
+  // bouton pause OU tap n'importe où ailleurs sur l'écran
+  togglePause();
+}
+
+function onPlayerKey(e) {
+  if (!P || P.done) return;
+  if (e.key === ' ') { e.preventDefault(); togglePause(); }
+  else if (e.key === 'ArrowRight') skip(1);
+  else if (e.key === 'ArrowLeft') skip(-1);
+  else if (e.key === 'Escape' && !document.fullscreenElement) { if (confirm('Stop the workout?')) closePlayer(); }
+}
+
+function goSeg(i, ts) {
+  P.idx = i;
+  P.segStart = ts;
+  if (P.paused) P.pausedAt = ts;
+  P.lastSec = null;
+  const seg = P.segs[i], w = P.w, n = w.exercises.length, u = P.ui;
+  const exName = (k) => esc(w.exercises[k]?.name ?? '');
+
+  P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
+  P.el.classList.add('phase-' + seg.type);
+
+  if (seg.type === 'prep') {
+    u.phase.textContent = 'GET READY';
+    u.count.textContent = `${plural(n, 'exercise')} · ${fmtDur(totalSeconds(w))}`;
+    u.name.textContent = 'Get ready';
+    u.next.innerHTML = `First up: <b>${exName(0)}</b>`;
+  } else if (seg.type === 'work') {
+    u.phase.textContent = 'WORK';
+    u.count.textContent = `Exercise ${seg.ex + 1} / ${n}`;
+    u.name.innerHTML = exName(seg.ex);
+    u.next.innerHTML = seg.ex + 1 < n ? `Next: ${exName(seg.ex + 1)}` : '<b>Last exercise 💪</b>';
+  } else {
+    u.phase.textContent = 'REST';
+    u.count.textContent = `Up next: ${seg.ex + 1} / ${n}`;
+    u.name.textContent = 'Recover';
+    u.next.innerHTML = `Next: <b>${exName(seg.ex)}</b>`;
+  }
+
+  u.segs.forEach((s, k) => {
+    s.classList.toggle('done', k < i);
+    s.firstElementChild.style.width = k < i ? '' : '0';
+  });
+}
+
+function loop() {
+  if (!P) return;
+  P.raf = requestAnimationFrame(loop);
+  tick(performance.now());
+}
+
+function tick(now) {
+  if (!P.paused && !P.done) {
+    // avance d'une ou plusieurs phases si besoin (ex. retour d'arrière-plan)
+    let seg = P.segs[P.idx];
+    while ((now - P.segStart) / 1000 >= seg.dur) {
+      if (P.idx >= P.segs.length - 1) { finish(now); return; }
+      goSeg(P.idx + 1, P.segStart + seg.dur * 1000);
+      seg = P.segs[P.idx];
+      if ((now - P.segStart) / 1000 < seg.dur) {
+        if (seg.type === 'work') cue.toWork(); else cue.toRest();
+      }
+    }
+  }
+  draw(now);
+}
+
+function draw(now) {
+  const seg = P.segs[P.idx], u = P.ui;
+  const ref = P.paused ? P.pausedAt : now;
+  const el = Math.min(seg.dur, Math.max(0, (ref - P.segStart) / 1000));
+  const rem = seg.dur - el;
+  const sec = Math.max(1, Math.ceil(rem - 1e-6));
+
+  if (sec !== P.lastSec) {
+    const first = P.lastSec === null;
+    P.lastSec = sec;
+    u.time.textContent = sec;
+    const warn = sec <= 3;
+    P.el.classList.toggle('warn', warn);
+    if (warn && !first && !P.paused) {
+      u.time.classList.remove('pulse'); void u.time.offsetWidth; u.time.classList.add('pulse');
+      cue.tick();
+    }
+  }
+  u.ring.style.strokeDashoffset = (C * (el / seg.dur)).toFixed(2);
+  u.segs[P.idx].firstElementChild.style.width = (el / seg.dur * 100).toFixed(2) + '%';
+}
+
+function togglePause() {
+  const now = performance.now();
+  if (P.paused) {
+    const d = now - P.pausedAt;
+    P.segStart += d;
+    P.pausedTotal += d;
+    P.paused = false;
+    if (actx?.state === 'suspended') actx.resume();
+  } else {
+    P.paused = true;
+    P.pausedAt = now;
+  }
+  P.el.classList.toggle('paused', P.paused);
+  P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
+  P.ui.pp.setAttribute('aria-label', P.paused ? 'Resume' : 'Pause');
+}
+
+function skip(dir) {
+  const now = performance.now();
+  const elapsed = ((P.paused ? P.pausedAt : now) - P.segStart) / 1000;
+  if (dir > 0) {
+    if (P.idx >= P.segs.length - 1) { finish(now); return; }
+    goSeg(P.idx + 1, now);
+  } else {
+    // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
+    goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
+  }
+  draw(now);
+}
+
+function finish(now) {
+  P.done = true;
+  P.el.classList.remove('warn', 'paused');
+  P.ui.segs.forEach((s) => s.classList.add('done'));
+  const active = (now - P.startTs - P.pausedTotal) / 1000;
+  $('#p-stats', P.el).innerHTML =
+    `${esc(P.w.name || 'Workout')}<br>${plural(P.w.exercises.length, 'exercise')} · ${fmtDur(active)}`;
+  P.el.classList.add('done');
+  cue.finish();
+  releaseWakeLock();
+}
+
+function closePlayer() {
+  if (!P) return;
+  cancelAnimationFrame(P.raf);
+  P.el.remove();
+  document.removeEventListener('keydown', onPlayerKey);
+  document.body.style.overflow = '';
+  releaseWakeLock();
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  P = null;
+  route();
+}
+
+/* =========================================================
+   Démarrage
+   ========================================================= */
+route();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
