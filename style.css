@@ -45,6 +45,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+/* Pas de zoom au double-tap (taps rapides sur +/−, ⏭…) ; le zoom à deux doigts reste possible */
+* { touch-action: manipulation; }
 html, body {
   height: 100%;
   background: var(--bg);
