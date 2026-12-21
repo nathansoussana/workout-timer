@@ -6,18 +6,22 @@ A simple interval workout timer that runs in the browser and can be installed on
 
 ## Features
 
-- Create workouts: set work and rest durations, add exercises, reorder them by drag and drop, rename or delete them
+- Create workouts: set work and rest durations, add exercises, reorder them by drag and drop, rename or delete them. While adding exercises, the input field and the add-break button stay in view, even with a long list
 - Breaks: insert a break anywhere in the list (15 s to 10 min). It replaces the usual rest at that point; breaks next to each other add up; a break before the first or after the last exercise has no effect and is greyed out
 - Optional account (email + password) to save workouts and sync them across devices
 - Works without an account too: workouts are then saved on the device only
-- Full-screen timer with a progress ring and a timeline of the whole session
+- Full-screen timer, kept deliberately simple:
+  - a title (the exercise, Rest, Break or Get ready) above a progress ring that never moves between phases
+  - during get-ready, rest and breaks, a subtitle announces what comes next; during an exercise there is no subtitle
+  - a progress bar with elapsed and remaining time for the whole session, with a small notch at the start of each phase (like video chapters). Get-ready countdowns are not counted, so the times match the duration shown on the workout card
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
-- Pause by tapping anywhere, skip forward or back
-- Closing the timer mid-session remembers where you were (on this device, for 12 hours, as long as the workout is not changed): the card shows a progress bar and Play resumes after a 10-second get-ready countdown. Restart is offered during that countdown and on the pause screen
+- Pause by tapping anywhere. ⏭ skips to the next phase; ⏮ restarts the current phase, or goes back to the previous one if it has just started
+- Closing the timer mid-session remembers where you were (on this device, for 12 hours, as long as the workout is not changed): the card shows a progress bar and Play resumes after a 10-second get-ready countdown. Restart is offered during that countdown, and "Restart workout" on the pause screen
 - Deleting an exercise, a break or a workout shows a short message with Undo; the account icon's dot turns red when syncing fails
 - English, French or German, chosen in the account sheet; the choice is saved in the account and follows the user to all their devices
 - Light and dark mode following the device settings
+- No double-tap zoom on phones, so quick taps on buttons (like + and −) register as taps
 - Works offline once loaded; changes sync when the connection is back
 
 ## Install on a phone

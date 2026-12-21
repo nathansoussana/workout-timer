@@ -618,15 +618,9 @@ function startWorkout(w) {
       <div class="p-times"><span id="p-elapsed"></span><span id="p-remaining"></span></div>
     </div>
     <div class="p-ctrl">
-      <div class="p-skip" data-prev>
-        <button class="icon-btn" aria-label="${t('previous')}">${ICON.prev}</button>
-        <span class="p-skip-label" id="p-prev-label"></span>
-      </div>
+      <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
-      <div class="p-skip" data-next>
-        <button class="icon-btn" aria-label="${t('next')}">${ICON.next}</button>
-        <span class="p-skip-label" id="p-next-label"></span>
-      </div>
+      <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
     <div class="p-paused"><div>
       <span>${t('paused')}</span>
@@ -656,7 +650,6 @@ function startWorkout(w) {
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
-      prevLabel: $('#p-prev-label', el), nextLabel: $('#p-next-label', el),
       bar: $('#p-bar', el), elapsed: $('#p-elapsed', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
   };
@@ -761,28 +754,12 @@ function goSeg(i, ts) {
     u.next.innerHTML = t('nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    const nx = nextWork(i);
-    u.next.innerHTML = pauseNext ? pauseLabel() : nx ? t('nextUp', { name: `<b>${exName(nx)}</b>` }) : t('lastExercise');
+    // pendant l'effort, pas de sous-titre : toute l'attention va à l'exercice
+    u.next.innerHTML = '';
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
-}
-
-/* ---------- Étiquettes sous ⏮ et ⏭ : ce que fera le bouton ----------
-   Chacune nomme la phase où l'on arrivera : ⏭ la suivante (ou la fin) ; ⏮ la précédente,
-   ou « ↺ phase en cours » si elle est entamée depuis plus de 2 s (elle repart alors du début, cf. skip()). */
-function segLabel(sg) {
-  if (sg.type === 'work') return sg.item.name;
-  if (sg.type === 'prep') return t('getReady');
-  return t(sg.pause ? 'pauseItem' : 'rest');
-}
-function drawSkipLabels(el) {
-  const u = P.ui, i = P.idx;
-  const prev = el > 2 || i === 0 ? '↺ ' + segLabel(P.segs[i]) : segLabel(P.segs[i - 1]);
-  const next = i >= P.segs.length - 1 ? t('done') : segLabel(P.segs[i + 1]);
-  if (u.prevLabel.textContent !== prev) u.prevLabel.textContent = prev;
-  if (u.nextLabel.textContent !== next) u.nextLabel.textContent = next;
 }
 
 /* ---------- Barre de progression : temps écoulé / restant ----------
@@ -866,7 +843,6 @@ function draw(now) {
   }
   u.ring.style.strokeDashoffset = (C * (el / seg.dur)).toFixed(2);
   drawProgress(progressPos(el));
-  drawSkipLabels(el);
 }
 
 function togglePause() {
