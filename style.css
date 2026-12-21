@@ -126,11 +126,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 .w-card .info { flex: 1; min-width: 0; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.w-card .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
-.chip { display: inline-flex; align-items: center; gap: 5px; }
+.w-card .meta { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot.work { background: var(--work); }
-.dot.rest { background: var(--rest); }
 .play-btn {
   width: 56px; height: 56px; border-radius: 50%;
   background: var(--work); color: var(--on-accent);
@@ -323,6 +320,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   font-variant-numeric: tabular-nums; letter-spacing: -0.04em;
 }
 .player.warn .p-time { color: var(--warn); }
+.p-time[data-len="4"] { font-size: min(20vw, 12vh, 125px); }
+.p-time[data-len="5"] { font-size: min(16.5vw, 10vh, 105px); }
 .p-time.pulse { animation: pulse .9s cubic-bezier(.2,.8,.2,1); }
 @keyframes pulse {
   0% { transform: scale(1.45); opacity: .3; }

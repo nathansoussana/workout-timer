@@ -148,11 +148,7 @@ function renderHome() {
         ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
-          <div class="meta">
-            <span>${exCount(n)} · <b>${fmtDur(totalSeconds(w))}</b></span>
-            <span class="chip"><i class="dot work"></i>${fmtDur(w.work)}</span>
-            <span class="chip"><i class="dot rest"></i>${fmtDur(w.rest)}</span>
-          </div>
+          <div class="meta">${exCount(n)} · <b>${fmtDur(totalSeconds(w))}</b></div>
         </div>
         <button class="icon-btn hover-trash" data-delete-workout="${w.id}" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
         <button class="play-btn" data-play="${w.id}" aria-label="${t(pr ? 'resume' : 'start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
@@ -170,7 +166,7 @@ function renderHome() {
           <button class="btn primary" data-new>${ICON.plus} ${t('createWorkout')}</button>
         </div>`}
     </div>
-    <button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>`;
+    ${workouts.length ? `<button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>` : ''}`;
 
   if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: renderHome });
 
@@ -214,7 +210,7 @@ function renderEdit(id) {
         ${stepperHTML('rest', t('rest'), 'var(--rest)', w.rest)}
       </div>
 
-      <div class="section-title"><h3>${t('exercisesTitle')}</h3><span id="ex-count"></span></div>
+      <div class="section-title"><h3>${t('exercisesTitle')}</h3></div>
       <ul class="ex-list" id="ex-list"></ul>
       <form class="add-row" id="add-form">
         <input id="add-input" placeholder="${t('addExercise')}" maxlength="60" autocomplete="off" enterkeyhint="done">
@@ -368,7 +364,6 @@ function updateSummary() {
   const n = exercisesOf(draft).length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
   $('#sum-detail').textContent = n ? exCount(n) : t('addSomeExercises');
-  $('#ex-count').textContent = n || '';
   $('#launch').disabled = !n;
   $('#launch').innerHTML = `${ICON.play} ${t(n && getProgress(draft) ? 'resume' : 'start')}`;
 }
@@ -801,8 +796,8 @@ function startWorkout(w) {
       <h2>${t('wellDone')}</h2>
       <p class="stats" id="p-stats"></p>
       <div class="actions">
-        <button class="btn primary" data-restart>${t('restart')}</button>
-        <button class="btn" data-close>${t('done')}</button>
+        <button class="btn primary" data-close>${t('done')}</button>
+        <button class="btn" data-restart>${t('restart')}</button>
       </div>
     </div>`;
   document.body.appendChild(el);
@@ -1005,7 +1000,10 @@ function draw(now) {
     const first = P.lastSec === null;
     P.lastSec = sec;
     saveProgress();
-    u.time.textContent = sec;
+    // au-delà d'une minute : « 1:30 » plutôt que « 90 », en plus petit pour tenir dans l'anneau
+    const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
+    u.time.textContent = txt;
+    u.time.dataset.len = txt.length;
     const warn = sec <= 3;
     P.el.classList.toggle('warn', warn);
     if (warn && !first && !P.paused) {
