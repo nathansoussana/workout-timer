@@ -236,7 +236,7 @@ function deleteWorkout(w) {
   scheduleSync();
   // la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours)
   window.addEventListener('hashchange', () => {
-    showToast(t('deleted', { name: w.name || t('untitled') }), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
+    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
   }, { once: true });
   location.hash = '#/';
 }
@@ -277,7 +277,9 @@ function persist() {
     draft.createdAt = Date.now();
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
-    $('.del-workout')?.classList.remove('is-hidden'); // la corbeille apparaît dès que l'entraînement existe
+    // l'entraînement existe désormais : titre « Modifier » et corbeille visible
+    $('.title-sm').textContent = t('editWorkout');
+    $('.del-workout')?.classList.remove('is-hidden');
   }
   draft.updatedAt = Date.now();
   draft.dirty = true;
@@ -376,7 +378,7 @@ function removeExercise(id) {
   const [removed] = draft.exercises.splice(idx, 1);
   persist();
   renderExList();
-  const msg = isPause(removed) ? t('pauseDeleted') : t('deleted', { name: removed.name });
+  const msg = t(isPause(removed) ? 'pauseDeleted' : 'exerciseDeleted');
   showToast(msg, { action: t('undo'), onAction: () => {
     draft.exercises.splice(idx, 0, removed);
     persist();
