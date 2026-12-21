@@ -789,17 +789,16 @@ function setSyncState(s) {
   const el = document.querySelector('.sync-line');
   if (el) el.innerHTML = syncLabel();
 }
+// Rien n'est affiché quand tout va bien : seul un échec de synchronisation est signalé.
 function syncLabel() {
-  if (syncState === 'syncing') return `<i class="dot rest"></i> ${t('syncing')}`;
-  if (syncState === 'error') return `<i class="dot err"></i> ${t('syncError')}`;
-  return `<i class="dot work"></i> ${t('syncOk')}`;
+  return syncState === 'error' ? `<i class="dot err"></i> ${t('syncError')}` : '';
 }
 
 /* ---------- Feuille « compte » ---------- */
-let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
+let acct = null; // { el, mode: 'signin' | 'signup' | 'verify', email, error, info, busy }
 
 function openAccount() {
-  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', busy: false };
+  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', info: '', busy: false };
   acct.el.className = 'sheet-backdrop';
   acct.el.addEventListener('click', onAccountClick);
   acct.el.addEventListener('submit', onAccountSubmit);
@@ -820,6 +819,17 @@ function renderAccount() {
       <p class="muted">${t('signedInAs', { email: esc(user.email) })}</p>
       <p class="sync-line">${syncLabel()}</p>
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>`;
+  } else if (mode === 'verify') {
+    // compte créé : on attend le code envoyé par e-mail
+    body = `
+      <h2>${t('verifyTitle')}</h2>
+      <p class="muted">${t('verifyText', { email: esc(acct.email) })}</p>
+      <form novalidate>
+        <input type="text" name="code" class="code-input" placeholder="${t('code')}" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+        <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'verify')}</button>
+      </form>
+      <button class="link-btn" data-resend ${busy ? 'disabled' : ''}>${t('resendCode')}</button>
+      <button class="link-btn tight" data-change-email>${t('changeEmail')}</button>`;
   } else {
     const up = mode === 'signup';
     body = `
@@ -832,13 +842,17 @@ function renderAccount() {
       </form>
       <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
+  const code = acct.el.querySelector('input[name=code]')?.value || '';
   acct.el.innerHTML = `
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       ${body}
       ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+      ${acct.info ? `<p class="form-info">${esc(acct.info)}</p>` : ''}
       ${langPickerHTML()}
     </div>`;
+  const codeInput = acct.el.querySelector('input[name=code]');
+  if (codeInput) codeInput.value = code; // garde le code tapé si la fiche est redessinée
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
 }
 
@@ -847,10 +861,16 @@ function onAccountClick(e) {
   if (e.target.closest('[data-switch]')) {
     acct.email = acct.el.querySelector('input[name=email]')?.value || acct.email;
     acct.mode = acct.mode === 'signup' ? 'signin' : 'signup';
-    acct.error = '';
+    acct.error = ''; acct.info = '';
     renderAccount();
     return;
   }
+  if (e.target.closest('[data-change-email]')) {
+    acct.mode = 'signup'; acct.error = ''; acct.info = '';
+    renderAccount();
+    return;
+  }
+  if (e.target.closest('[data-resend]')) { resendCode(); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
     acct.email = acct.el.querySelector('input[name=email]')?.value ?? acct.email;
@@ -862,31 +882,76 @@ function onAccountClick(e) {
 
 async function onAccountSubmit(e) {
   e.preventDefault();
+  if (acct.mode === 'verify') { verifyCode(e.target.code.value); return; }
   const f = e.target;
   const email = f.email.value.trim(), password = f.password.value;
   acct.email = email;
   if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = t('invalidEmail'); renderAccount(); return; }
   if (password.length < 6) { acct.error = t('shortPassword'); renderAccount(); return; }
-  acct.busy = true; acct.error = ''; renderAccount();
-  const { error } = acct.mode === 'signup'
-    ? await sb.auth.signUp({ email, password })
+  acct.busy = true; acct.error = ''; acct.info = ''; renderAccount();
+  const signup = acct.mode === 'signup';
+  // la langue est enregistrée dès la création : l'e-mail de confirmation peut être écrit dans cette langue
+  const { data, error } = signup
+    ? await sb.auth.signUp({ email, password, options: { data: { lang } } })
     : await sb.auth.signInWithPassword({ email, password });
   if (!acct) return;
   acct.busy = false;
   if (error) {
+    if (/not confirmed/i.test(error.message || '')) {
+      // compte créé mais jamais confirmé : on renvoie un code
+      acct.mode = 'verify';
+      renderAccount();
+      resendCode();
+      return;
+    }
     acct.error = authErrorMessage(error);
     renderAccount();
+    return;
+  }
+  if (signup && !data.session) {
+    // Supabase ne révèle pas qu'une adresse est déjà utilisée : il renvoie alors un utilisateur sans identité
+    if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
+      acct.mode = 'signin';
+      acct.error = t('errAccountExists');
+    } else {
+      acct.mode = 'verify'; // confirmation d'e-mail activée : un code a été envoyé
+    }
+    renderAccount();
+    acct.el.querySelector('input[name=code]')?.focus();
     return;
   }
   closeAccount();
   showToast(t('signedIn'));
 }
 
+async function verifyCode(raw) {
+  const token = String(raw).replace(/\s/g, '');
+  if (!/^\d{6,10}$/.test(token)) { acct.error = t('invalidCode'); renderAccount(); return; }
+  acct.busy = true; acct.error = ''; acct.info = ''; renderAccount();
+  const { error } = await sb.auth.verifyOtp({ email: acct.email, token, type: 'signup' });
+  if (!acct) return;
+  acct.busy = false;
+  if (error) { acct.error = authErrorMessage(error); renderAccount(); return; }
+  closeAccount();
+  showToast(t('signedIn'));
+}
+
+async function resendCode() {
+  acct.busy = true; acct.error = ''; acct.info = ''; renderAccount();
+  const { error } = await sb.auth.resend({ type: 'signup', email: acct.email });
+  if (!acct) return;
+  acct.busy = false;
+  if (error) acct.error = authErrorMessage(error);
+  else acct.info = t('codeSent');
+  renderAccount();
+}
+
 function authErrorMessage(error) {
   const m = (error.message || '').toLowerCase();
   if (m.includes('invalid login')) return t('errWrongLogin');
   if (m.includes('already registered') || m.includes('already exists')) return t('errAccountExists');
-  if (m.includes('rate limit')) return t('errRateLimit');
+  if (m.includes('rate limit') || m.includes('security purposes')) return t('errRateLimit');
+  if (m.includes('expired') || (m.includes('invalid') && m.includes('token')) || m.includes('otp')) return t('errBadCode');
   if (!navigator.onLine) return t('errOffline');
   // le message brut de Supabase est en anglais : on ne l'affiche qu'en anglais
   return (lang === 'en' && error.message) || t('errGeneric');
@@ -903,6 +968,7 @@ async function signOut() {
   saveDeletes([]);
   closeAccount();
   route();
+  showToast(t('signedOut'));
 }
 
 function refreshAccountUI() {

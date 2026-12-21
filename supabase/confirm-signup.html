@@ -1,0 +1,18 @@
+<!-- Modèle « Confirm signup » à coller dans Supabase : Authentication → Email Templates → Confirm signup.
+     {{ .Token }} est le code à saisir dans l'app ; {{ .Data.lang }} est la langue choisie à la création du compte. -->
+{{ if eq .Data.lang "fr" }}
+<h2>Confirme ton compte Workout Timer</h2>
+<p>Saisis ce code dans l’app pour terminer la création de ton compte :</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>Si tu n’as pas créé de compte, ignore simplement cet e-mail.</p>
+{{ else if eq .Data.lang "de" }}
+<h2>Bestätige dein Workout-Timer-Konto</h2>
+<p>Gib diesen Code in der App ein, um dein Konto fertig einzurichten:</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>Wenn du kein Konto erstellt hast, kannst du diese E-Mail einfach ignorieren.</p>
+{{ else }}
+<h2>Confirm your Workout Timer account</h2>
+<p>Enter this code in the app to finish creating your account:</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>If you didn’t create an account, you can ignore this email.</p>
+{{ end }}
