@@ -165,7 +165,7 @@ function renderEdit(id) {
         <input id="add-input" placeholder="${t('addExercise')}" maxlength="60" autocomplete="off" enterkeyhint="done">
         <button type="submit" aria-label="${t('add')}">${ICON.plus}</button>
       </form>
-      <button class="add-pause" data-add-pause>${ICON.pause} ${t('addPause')}</button>
+      <button class="add-pause" data-add-pause>${ICON.plus} ${t('addPause')}</button>
 
       ${w._new ? '' : `<button class="danger-link" data-delete>${t('deleteWorkout')}</button>`}
     </div>
