@@ -29,8 +29,7 @@ Open the live app, then:
 - Plain HTML, CSS and JavaScript, no build step. Hosted on GitHub Pages from the `main` branch.
 - `sw.js` is a service worker that caches the app for offline use (network first, cache as fallback). The page reloads itself once when a new version is published.
 - Accounts and sync use [Supabase](https://supabase.com):
-  - Auth: email + password. When *Confirm email* is turned on in Supabase, a new account must enter a code sent by email before it can sign in. The code is typed in the app rather than a link being clicked, because on iPhone a link opens Safari, not the app installed on the home screen.
-  - The confirmation email is `supabase/confirm-signup.html`: paste it into Authentication → Email Templates → Confirm signup. It is written in the language chosen when the account was created.
+  - Auth: email + password, email confirmation disabled. The email address is only checked for a valid format (regular expression in `app.js`); no email is sent.
   - Data: a `workouts` table protected by Row Level Security, so each user can only read and change their own workouts.
   - The key in `app.js` is Supabase's *publishable* key, which is meant to be public; access is enforced by the table's policies.
 - Workouts are always kept in `localStorage` first, then synced to the account in the background.
