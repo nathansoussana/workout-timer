@@ -304,6 +304,7 @@ function renderExList(animate = true) {
     return `
       <li class="ex-item pause-item ${unused ? 'unused' : ''}" data-id="${ex.id}">
         ${grip}
+        <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}${unused ? `<small>${t('pauseUnused')}</small>` : ''}</div>
         <div class="pause-step">
           <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>−</button>
