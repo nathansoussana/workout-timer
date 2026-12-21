@@ -689,7 +689,8 @@ function saveProgress() {
 function restartWorkout() {
   const w = P.w;
   clearProgress(w);
-  closePlayer(false);
+  // on reste en plein écran : seules la croix et « Terminer » le quittent
+  closePlayer({ keepProgress: false, exitFullscreen: false });
   startWorkout(w);
 }
 
@@ -891,7 +892,7 @@ function finish(now) {
   releaseWakeLock();
 }
 
-function closePlayer(keepProgress = true) {
+function closePlayer({ keepProgress = true, exitFullscreen = true } = {}) {
   if (!P) return;
   if (keepProgress) saveProgress();
   cancelAnimationFrame(P.raf);
@@ -899,7 +900,7 @@ function closePlayer(keepProgress = true) {
   document.removeEventListener('keydown', onPlayerKey);
   document.body.style.overflow = '';
   releaseWakeLock();
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (exitFullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   P = null;
   route();
 }
