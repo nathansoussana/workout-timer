@@ -113,7 +113,7 @@ function renderHome() {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
+      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -196,14 +196,7 @@ function renderEdit(id) {
     const tgt = e.target;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
-    if (tgt.closest('[data-delete]')) {
-      markDeleted(draft);
-      workouts = workouts.filter((x) => x.id !== draft.id);
-      saveWorkouts();
-      scheduleSync();
-      location.hash = '#/';
-      return;
-    }
+    if (tgt.closest('[data-delete]')) { deleteWorkout(draft); return; }
     if (tgt.closest('[data-add-pause]')) {
       draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
       persist();
@@ -234,6 +227,30 @@ function renderEdit(id) {
   };
 
   enableDragReorder($('#ex-list'));
+}
+
+function deleteWorkout(w) {
+  const idx = workouts.indexOf(w);
+  markDeleted(w);
+  workouts = workouts.filter((x) => x !== w);
+  saveWorkouts();
+  scheduleSync();
+  // la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours)
+  window.addEventListener('hashchange', () => {
+    showToast(t('deleted', { name: w.name || t('untitled') }), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
+  }, { once: true });
+  location.hash = '#/';
+}
+
+function restoreWorkout(w, idx) {
+  if (workouts.includes(w)) return;
+  saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
+  w.updatedAt = Date.now();
+  w.dirty = true; // déjà supprimé en ligne : il sera renvoyé
+  workouts.splice(Math.min(idx, workouts.length), 0, w);
+  saveWorkouts();
+  scheduleSync();
+  if (!P && !location.hash.startsWith('#/edit/')) renderHome();
 }
 
 function stepperHTML(key, label, color, val) {
@@ -359,19 +376,26 @@ function removeExercise(id) {
       .onfinish = () => { li.style.opacity = '0'; removeExercise(id); };
     return;
   }
-  draft.exercises.splice(idx, 1);
+  const [removed] = draft.exercises.splice(idx, 1);
   persist();
   renderExList();
+  const msg = isPause(removed) ? t('pauseDeleted') : t('deleted', { name: removed.name });
+  showToast(msg, { action: t('undo'), onAction: () => {
+    draft.exercises.splice(idx, 0, removed);
+    persist();
+    renderExList();
+  } });
 }
 
-// petite notification en bas de l'écran (connexion, déconnexion)
-function showToast(text, duration = 1800) {
+// Petite notification en bas de l'écran. Avec un bouton (« Annuler »), elle reste plus longtemps.
+function showToast(text, { action, onAction, duration = action ? 4000 : 1800 } = {}) {
   document.querySelector('.toast')?.remove();
   clearTimeout(toastTimer);
   const el = document.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `<span>${esc(text)}</span>`;
+  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   document.body.appendChild(el);
+  el.querySelector('button')?.addEventListener('click', () => { hideToast(el); onAction(); });
   toastTimer = setTimeout(() => hideToast(el), duration);
 }
 // sortie animée : l'inverse de l'apparition (fondu en descendant)
@@ -836,6 +860,7 @@ function mergeRemote(rows) {
 
 function setSyncState(s) {
   syncState = s;
+  document.querySelector('.acct-btn')?.classList.toggle('err', s === 'error');
   const el = document.querySelector('.sync-line');
   if (el) el.innerHTML = syncLabel();
 }

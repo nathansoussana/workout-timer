@@ -216,10 +216,12 @@ svg { display: block; }
   position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px); transform: translateX(-50%);
   background: var(--text); color: var(--bg); padding: 12px 14px 12px 18px; border-radius: 26px;
   display: flex; align-items: center; gap: 14px; font-weight: 600; z-index: 50;
+  width: max-content; max-width: calc(100vw - 32px);
   box-shadow: var(--shadow);
   animation: toast-in .2s ease-out;
 }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.toast button { color: var(--rest); font-weight: 800; padding: 4px 6px; }
 .toast.leaving { animation: toast-out .18s ease-in forwards; pointer-events: none; }
 @keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
 @media (prefers-reduced-motion: reduce) { .toast, .toast.leaving { animation-duration: .01s; } }
@@ -320,6 +322,7 @@ svg { display: block; }
   content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--work); box-shadow: 0 0 0 2px var(--card);
 }
+.acct-btn.on.err::after { background: var(--danger); }
 .dot.err { background: var(--danger); }
 
 .sheet-backdrop {
