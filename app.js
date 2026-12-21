@@ -579,13 +579,31 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del et une face .swipe-face qui se décale.
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
 let swiped = null; // rangée dont la corbeille est visible
-const DEL_W = 84;
+const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui la sépare de la carte
 function setSwipe(row, x, animate) {
   const face = row.querySelector('.swipe-face');
   face.style.transition = animate ? EASE : 'none';
   face.style.transform = x ? `translateX(${x}px)` : '';
+  // la corbeille grossit à mesure qu'elle se découvre
+  const del = row.querySelector('.swipe-del');
+  const k = Math.min(1, -x / DEL_W);
+  del.style.transition = animate ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none';
+  del.style.transform = `translateY(-50%) scale(${0.5 + 0.5 * k})`;
+  del.style.opacity = k;
   row.classList.toggle('open', x < 0);
 }
+let swallowClick = false;
+document.addEventListener('pointerdown', (e) => {
+  if (!swiped || e.target.closest('.swipe-del')) return;
+  closeSwiped();
+  swallowClick = true;
+  setTimeout(() => { swallowClick = false; }, 700);
+}, true);
+document.addEventListener('click', (e) => {
+  if (!swallowClick) return;
+  swallowClick = false;
+  e.stopPropagation(); e.preventDefault();
+}, true);
 function closeSwiped() {
   if (!swiped) return false;
   if (swiped.isConnected) setSwipe(swiped, 0, true);
@@ -601,10 +619,9 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
     const canDrag = list.children.length > 1;
-    const startX = swiped === row ? -DEL_W : 0;
+    const startX = 0; // une carte ouverte a déjà été refermée par le toucher
     let lastY = y0, swiping = false, swipeX = startX, timer = 0;
     // une autre carte est balayée : ce toucher sert seulement à la refermer
-    if (swiped && swiped !== row) { closeSwiped(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 600); }
 
     const begin = () => {
       cancel();
@@ -654,7 +671,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
     };
     // la poignée : on glisse tout de suite, sans appui long
     if (e.target.closest('.grip')) { e.preventDefault(); begin(); return; }
-    timer = setTimeout(begin, 450);
+    timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
