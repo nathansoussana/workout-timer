@@ -177,8 +177,22 @@ svg { display: block; }
 .ex-item .del { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); flex: none; }
 .ex-item .del:hover, .ex-item .del:active { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .ex-item .del .ico { width: 19px; height: 19px; }
+.pause-item { background: color-mix(in srgb, var(--rest) 12%, var(--card)); }
+.pause-label { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; color: var(--rest); padding: 4px 4px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pause-label small { display: block; font-size: 12.5px; line-height: 1.2; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.pause-step { display: flex; align-items: center; gap: 4px; flex: none; }
+.pause-step span { width: 68px; text-align: center; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pause-step button { width: 32px; height: 32px; border-radius: 50%; background: var(--card); font-size: 19px; font-weight: 600; display: grid; place-items: center; }
+.pause-step button:disabled { opacity: .35; }
+.pause-item.unused { opacity: .55; }
 
-.add-row { display: flex; gap: 8px; margin-bottom: 26px; }
+.add-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.add-pause {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; margin-bottom: 26px;
+  border-radius: 14px; color: var(--rest); font-weight: 700; font-size: 16px;
+  background: color-mix(in srgb, var(--rest) 10%, transparent);
+}
+.add-pause .ico { width: 18px; height: 18px; }
 .add-row input {
   flex: 1; min-width: 0; height: 52px; padding: 0 16px;
   background: transparent; border: 2px dashed var(--line); border-radius: 14px; outline: 0;

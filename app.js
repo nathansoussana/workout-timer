@@ -33,10 +33,28 @@ function fmtDur(s) {
   return m + ' min' + (r ? ' ' + r + 's' : '');
 }
 const exCount = (n) => t('exercises', { n });
-const totalSeconds = (w) => {
-  const n = w.exercises.length;
-  return n ? n * w.work + (n - 1) * w.rest : 0; // pas de repos après le dernier exercice
-};
+/* La liste « exercises » d'un entraînement contient des exercices { id, name }
+   et des pauses { id, type: 'pause', dur } placées librement par l'utilisateur. */
+const isPause = (x) => x?.type === 'pause';
+const PAUSE_DEFAULT = 60, PAUSE_STEP = 15, PAUSE_MIN = 15, PAUSE_MAX = 600;
+const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
+
+// Enchaînement réel de la séance (sans la préparation) :
+// entre deux exercices, le repos normal, ou les pauses placées à cet endroit (qui le remplacent et s'additionnent).
+// Une pause avant le premier exercice ou après le dernier n'a pas d'effet.
+function plan(w) {
+  const segs = [];
+  let pause = 0, started = false;
+  for (const it of w.exercises) {
+    if (isPause(it)) { if (started) pause += it.dur; continue; }
+    if (started) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 });
+    segs.push({ type: 'work', dur: w.work, item: it });
+    started = true;
+    pause = 0;
+  }
+  return segs;
+}
+const totalSeconds = (w) => plan(w).reduce((sum, seg) => sum + seg.dur, 0);
 
 /* =========================================================
    Stockage (localStorage)
@@ -78,7 +96,7 @@ window.addEventListener('hashchange', route);
 function renderHome() {
   draft = null;
   const cards = workouts.map((w) => {
-    const n = w.exercises.length;
+    const n = exercisesOf(w).length;
     return `
       <div class="w-card" data-id="${w.id}">
         <div class="info">
@@ -147,6 +165,7 @@ function renderEdit(id) {
         <input id="add-input" placeholder="${t('addExercise')}" maxlength="60" autocomplete="off" enterkeyhint="done">
         <button type="submit" aria-label="${t('add')}">${ICON.plus}</button>
       </form>
+      <button class="add-pause" data-add-pause>${ICON.pause} ${t('addPause')}</button>
 
       ${w._new ? '' : `<button class="danger-link" data-delete>${t('deleteWorkout')}</button>`}
     </div>
@@ -185,6 +204,21 @@ function renderEdit(id) {
         scheduleSync();
         location.hash = '#/';
       }
+      return;
+    }
+    if (tgt.closest('[data-add-pause]')) {
+      draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
+      persist();
+      renderExList();
+      $('.add-pause').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return;
+    }
+    const pstep = tgt.closest('[data-pstep]');
+    if (pstep) {
+      const p = draft.exercises.find((x) => x.id === pstep.closest('.ex-item').dataset.id);
+      p.dur = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, p.dur + +pstep.dataset.pstep * PAUSE_STEP));
+      persist();
+      renderExList(false);
       return;
     }
     const step = tgt.closest('[data-step]');
@@ -242,7 +276,7 @@ function persist() {
 
 function updateSummary() {
   if (!$('#sum-total')) return;
-  const n = draft.exercises.length;
+  const n = exercisesOf(draft).length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
   $('#sum-detail').textContent = n ? exCount(n) : t('addSomeExercises');
   $('#ex-count').textContent = n || '';
@@ -255,13 +289,30 @@ function renderExList(animate = true) {
   const before = new Map();
   if (animate) for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top);
 
-  list.innerHTML = draft.exercises.map((ex, i) => `
-    <li class="ex-item" data-id="${ex.id}">
-      <span class="grip" aria-label="${t('reorder')}">${ICON.grip}</span>
-      <span class="num">${i + 1}</span>
-      <div class="ex-name">${esc(ex.name)}</div>
-      <button class="del" aria-label="${t('delete')}">${ICON.trash}</button>
-    </li>`).join('');
+  // une pause avant le premier exercice ou après le dernier n'a pas d'effet : on l'affiche en retrait
+  const items = draft.exercises;
+  const first = items.findIndex((x) => !isPause(x));
+  const last = items.length - 1 - [...items].reverse().findIndex((x) => !isPause(x));
+  let num = 0;
+  list.innerHTML = items.map((ex, i) => {
+    const grip = `<span class="grip" aria-label="${t('reorder')}">${ICON.grip}</span>`;
+    const del = `<button class="del" aria-label="${t('delete')}">${ICON.trash}</button>`;
+    if (!isPause(ex)) {
+      return `<li class="ex-item" data-id="${ex.id}">${grip}<span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</li>`;
+    }
+    const unused = first < 0 || i < first || i > last;
+    return `
+      <li class="ex-item pause-item ${unused ? 'unused' : ''}" data-id="${ex.id}">
+        ${grip}
+        <div class="pause-label">${t('pauseItem')}${unused ? `<small>${t('pauseUnused')}</small>` : ''}</div>
+        <div class="pause-step">
+          <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>−</button>
+          <span>${fmtDur(ex.dur)}</span>
+          <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>+</button>
+        </div>
+        ${del}
+      </li>`;
+  }).join('');
   updateSummary();
 
   if (!animate || !before.size) return;
@@ -313,7 +364,8 @@ function removeExercise(id) {
   const [removed] = draft.exercises.splice(idx, 1);
   persist();
   renderExList();
-  showToast(t('exerciseDeleted', { name: removed.name }), t('undo'), () => {
+  const msg = isPause(removed) ? t('pauseDeleted') : t('exerciseDeleted', { name: removed.name });
+  showToast(msg, t('undo'), () => {
     draft.exercises.splice(idx, 0, removed);
     persist();
     renderExList();
@@ -458,16 +510,11 @@ let P = null;
 const R = 92, C = 2 * Math.PI * R;
 
 function buildSegments(w) {
-  const segs = [{ type: 'prep', dur: PREP, ex: 0 }];
-  w.exercises.forEach((_, i) => {
-    segs.push({ type: 'work', dur: w.work, ex: i });
-    if (i < w.exercises.length - 1) segs.push({ type: 'rest', dur: w.rest, ex: i + 1 });
-  });
-  return segs;
+  return [{ type: 'prep', dur: PREP }, ...plan(w)];
 }
 
 function startWorkout(w) {
-  if (!w || !w.exercises.length) return;
+  if (!w || !exercisesOf(w).length) return;
   unlockAudio();
   const segs = buildSegments(w);
   const el = document.createElement('div');
@@ -559,21 +606,24 @@ function goSeg(i, ts) {
   P.segStart = ts;
   if (P.paused) P.pausedAt = ts;
   P.lastSec = null;
-  const seg = P.segs[i], w = P.w, n = w.exercises.length, u = P.ui;
-  const exName = (k) => esc(w.exercises[k]?.name ?? '');
+  const seg = P.segs[i], u = P.ui;
+  // prochain exercice après la phase k (null s'il n'y en a plus)
+  const nextWork = (k) => P.segs.slice(k + 1).find((x) => x.type === 'work');
+  const exName = (sg) => esc(sg?.item.name ?? '');
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
 
   if (seg.type === 'prep') {
     u.name.textContent = t('getReady');
-    u.next.innerHTML = t('firstUp', { name: exName(0) });
+    u.next.innerHTML = t('firstUp', { name: exName(nextWork(i)) });
   } else if (seg.type === 'work') {
-    u.name.innerHTML = exName(seg.ex);
-    u.next.innerHTML = seg.ex + 1 < n ? t('nextUp', { name: exName(seg.ex + 1) }) : `<b>${t('lastExercise')}</b>`;
+    u.name.innerHTML = exName(seg);
+    const nx = nextWork(i);
+    u.next.innerHTML = nx ? t('nextUp', { name: exName(nx) }) : `<b>${t('lastExercise')}</b>`;
   } else {
-    u.name.textContent = t('rest');
-    u.next.innerHTML = t('nextUp', { name: `<b>${exName(seg.ex)}</b>` });
+    u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
+    u.next.innerHTML = t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
 
   u.segs.forEach((s, k) => {
@@ -662,7 +712,7 @@ function finish(now) {
   P.ui.segs.forEach((s) => s.classList.add('done'));
   const active = (now - P.startTs - P.pausedTotal) / 1000;
   $('#p-stats', P.el).innerHTML =
-    `${esc(P.w.name || t('workout'))}<br>${exCount(P.w.exercises.length)} · ${fmtDur(active)}`;
+    `${esc(P.w.name || t('workout'))}<br>${exCount(exercisesOf(P.w).length)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
   cue.finish();
   releaseWakeLock();
