@@ -216,8 +216,12 @@ function renderEdit(id) {
     persist();
     renderExList();
     inp.focus();
-    inp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    keepAddVisible();
   });
+  // pendant la saisie : le champ reste visible au-dessus du clavier et de la barre du bas
+  $('#add-input').addEventListener('focus', () => setTimeout(() => keepAddVisible(true), 50));
+  // toucher « + » ne doit pas fermer le clavier entre deux exercices
+  $('#add-form button').addEventListener('pointerdown', (e) => e.preventDefault());
 
   app.onclick = (e) => {
     const tgt = e.target;
@@ -228,7 +232,7 @@ function renderEdit(id) {
       draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
       persist();
       renderExList();
-      $('.add-pause').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      keepAddVisible();
       return;
     }
     const pstep = tgt.closest('[data-pstep]');
@@ -325,6 +329,25 @@ function updateSummary() {
   $('#launch').disabled = !n;
   $('#launch').innerHTML = `${ICON.play} ${t(n && getProgress(draft) ? 'resume' : 'start')}`;
 }
+
+// garde le champ d'ajout ET le bouton « Ajouter une pause » visibles,
+// au-dessus du clavier (visualViewport) et de la barre du bas quand elle est affichée
+function keepAddVisible(smooth = false) {
+  requestAnimationFrame(() => {
+    const target = $('.add-pause');
+    if (!target) return;
+    const vv = window.visualViewport;
+    let limit = vv ? vv.offsetTop + vv.height : innerHeight;
+    const bar = $('.bottom-bar');
+    if (bar) limit = Math.min(limit, bar.getBoundingClientRect().top);
+    const over = target.getBoundingClientRect().bottom + 12 - limit;
+    if (over > 0) window.scrollBy({ top: over, behavior: smooth ? 'smooth' : 'auto' });
+  });
+}
+// à l'ouverture du clavier, la zone visible rétrécit : on recale si on est en train de saisir
+window.visualViewport?.addEventListener('resize', () => {
+  if (document.activeElement?.id === 'add-input') keepAddVisible(true);
+});
 
 function renderExList(animate = true) {
   const list = $('#ex-list');
