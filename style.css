@@ -200,7 +200,10 @@ svg { display: block; }
 .add-row input:focus { border-style: solid; border-color: var(--muted); }
 .add-row button { width: 52px; height: 52px; border-radius: 14px; background: var(--card2); display: grid; place-items: center; }
 
-.danger-link { display: block; margin: 10px auto 0; color: var(--danger); font-weight: 600; padding: 12px; }
+/* corbeille en haut à droite de l'éditeur, grise comme celles des exercices ; cachée tant que l'entraînement n'existe pas */
+.del-workout { color: var(--muted); }
+.del-workout .ico { width: 21px; height: 21px; }
+.del-workout.is-hidden { visibility: hidden; }
 
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0;

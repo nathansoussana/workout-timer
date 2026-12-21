@@ -149,7 +149,7 @@ function renderEdit(id) {
       <header class="bar">
         <button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>
         <div class="title-sm">${t(w._new ? 'newWorkout' : 'editWorkout')}</div>
-        <div style="width:44px"></div>
+        <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-delete aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       </header>
 
       <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off">
@@ -167,7 +167,6 @@ function renderEdit(id) {
       </form>
       <button class="add-pause" data-add-pause>${ICON.plus} ${t('addPause')}</button>
 
-      ${w._new ? '' : `<button class="danger-link" data-delete>${t('deleteWorkout')}</button>`}
     </div>
 
     <div class="bottom-bar"><div class="inner">
@@ -278,9 +277,7 @@ function persist() {
     draft.createdAt = Date.now();
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
-    const del = document.createElement('button');
-    del.className = 'danger-link'; del.dataset.delete = ''; del.textContent = t('deleteWorkout');
-    $('.screen').appendChild(del);
+    $('.del-workout')?.classList.remove('is-hidden'); // la corbeille apparaît dès que l'entraînement existe
   }
   draft.updatedAt = Date.now();
   draft.dirty = true;
