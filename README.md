@@ -39,7 +39,7 @@ Open the live app, then:
   - Auth: email + password, email confirmation disabled.
   - Data: a `workouts` table protected by Row Level Security, so each user can only read and change their own workouts.
   - The key in `app.js` is Supabase's *publishable* key, which is meant to be public; access is enforced by the table's policies.
-- Workouts are always kept in `localStorage` first, then synced to the account in the background.
+- Workouts are always kept in `localStorage` first, then synced to the account in the background. Changes made on another device show up live (about a second) through Supabase Realtime: the `workouts` table is in the `supabase_realtime` publication with `replica identity full`, and the app subscribes to its own rows (`user_id=eq.<id>`) and resyncs on any change. It also resyncs when the window gets focus, comes back to the foreground or goes back online.
 - Languages: all interface texts live in `i18n.js` (one dictionary per language, plurals with `Intl.PluralRules`). The first time, the app uses the phone's language if it is offered, otherwise English. The choice is kept in `localStorage` and, when signed in, in the account's `user_metadata.lang` (no table needed). When signing in on a device, the account's language wins; a change made while offline is sent when the connection is back.
 
 ## Run locally

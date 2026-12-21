@@ -947,13 +947,29 @@ async function initAuth() {
       user = session?.user ?? null;
       if (!user) localStorage.removeItem(KEY_LANG_PENDING);
       refreshAccountUI();
+      if (user?.id !== before) startRealtime();
       if (user && user.id !== before) setTimeout(sync, 0);
     });
     refreshAccountUI();
-    if (user) sync();
+    if (user) { sync(); startRealtime(); }
   } catch (e) {
     console.warn('Supabase unavailable', e); // hors ligne : l'app fonctionne en local
   }
+}
+
+/* Mise à jour en direct : un changement fait sur un autre appareil (création, modification,
+   suppression) déclenche une synchronisation ici, en une seconde environ.
+   Les insertions et modifications ne parviennent qu'au propriétaire (règles RLS) ; le filtre
+   sur user_id (avec « replica identity full » côté base) limite aussi les suppressions aux siennes. */
+let rtChannel = null;
+function startRealtime() {
+  if (rtChannel) { sb.removeChannel(rtChannel); rtChannel = null; }
+  if (!sb || !user) return;
+  rtChannel = sb.channel('workouts-' + user.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'workouts', filter: `user_id=eq.${user.id}` },
+      () => scheduleSync(400))
+    // à chaque (re)connexion, on rattrape ce qui a pu changer pendant la coupure
+    .subscribe((status) => { if (status === 'SUBSCRIBED') scheduleSync(0); });
 }
 
 function scheduleSync(delay = 800) {
@@ -1148,6 +1164,8 @@ function refreshAccountUI() {
 }
 
 window.addEventListener('online', () => scheduleSync(0));
+// sur ordinateur, revenir sur la fenêtre (sans qu'elle ait été cachée) resynchronise aussi
+window.addEventListener('focus', () => scheduleSync(0));
 
 /* ---------- Langue ----------
    Gardée dans localStorage (affichage immédiat, hors ligne) et, si l'utilisateur est connecté,
