@@ -40,19 +40,36 @@ const exCount = (n) => t('exercises', { n });
 const isPause = (x) => x?.type === 'pause';
 const PAUSE_DEFAULT = 60, PAUSE_STEP = 15, PAUSE_MIN = 15, PAUSE_MAX = 600;
 const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
+// Tours : le circuit est enchaîné w.rounds fois
+const ROUNDS_MAX = 20;
+const roundsOf = (w) => Math.max(1, w.rounds || 1);
+// « 6 exercices », ou « 6 exercices × 3 » quand il y a plusieurs tours
+const exMeta = (w) => exCount(exercisesOf(w).length) + (roundsOf(w) > 1 ? ` × ${roundsOf(w)}` : '');
 
 // Enchaînement réel de la séance (sans la préparation) :
 // entre deux exercices, le repos normal, ou les pauses placées à cet endroit (qui le remplacent et s'additionnent).
-// Une pause avant le premier exercice ou après le dernier n'a pas d'effet.
+// Une pause avant le premier exercice n'a pas d'effet ; une pause après le dernier non plus,
+// sauf s'il y a plusieurs tours : c'est alors la pause entre deux tours (sinon, le repos habituel).
 function plan(w) {
-  const segs = [];
+  // un tour
+  const one = [];
   let pause = 0, started = false;
   for (const it of w.exercises) {
     if (isPause(it)) { if (started) pause += it.dur; continue; }
-    if (started) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 });
-    segs.push({ type: 'work', dur: w.work, item: it });
+    if (started) one.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 });
+    one.push({ type: 'work', dur: w.work, item: it });
     started = true;
     pause = 0;
+  }
+  // rang de chaque exercice dans son tour
+  const count = one.filter((x) => x.type === 'work').length;
+  let rank = 0;
+  for (const x of one) if (x.type === 'work') { x.rank = ++rank; x.count = count; }
+  // les tours ; chaque phase sait à quel tour elle appartient
+  const segs = [];
+  for (let r = 1; r <= roundsOf(w) && one.length; r++) {
+    if (r > 1) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0, roundBreak: true, round: r });
+    for (const x of one) segs.push({ ...x, round: r });
   }
   return segs;
 }
@@ -65,7 +82,9 @@ const PROGRESS_TTL = 12 * 3600 * 1000;
 const loadProgress = () => { try { return JSON.parse(localStorage.getItem(KEY_PROGRESS)) || {}; } catch { return {}; } };
 const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify(m));
 // empreinte de ce qui détermine l'enchaînement : si elle change, la position ne correspond plus à rien
-const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id))]);
+// (le nombre de tours ne s'y ajoute qu'à partir de 2, pour qu'une séance en cours avant leur arrivée reste reprenable)
+const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id)),
+  ...(roundsOf(w) > 1 ? [roundsOf(w)] : [])]);
 function getProgress(w) {
   const m = loadProgress(), pr = m[w.id];
   if (!pr) return null;
@@ -104,6 +123,7 @@ workouts.forEach((w, i) => {
   if (!w.updatedAt) w.updatedAt = w.createdAt;
   // ordre de l'accueil (croissant) ; par défaut, du plus récent au plus ancien
   if (w.position == null) w.position = -w.createdAt;
+  if (!w.rounds) w.rounds = 1;
 });
 workouts.sort((a, b) => a.position - b.position);
 // position d'un nouvel entraînement : tout en haut de la liste
@@ -150,7 +170,7 @@ function renderHome() {
         ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
-          <div class="meta">${exCount(n)} · <b>${fmtDur(totalSeconds(w))}</b></div>
+          <div class="meta">${exMeta(w)} · <b>${fmtDur(totalSeconds(w))}</b></div>
         </div>
         <button class="icon-btn hover-trash" data-delete-workout="${w.id}" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
         <button class="play-btn" data-play="${w.id}" aria-label="${t(pr ? 'resume' : 'start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
@@ -193,7 +213,7 @@ function renderEdit(id) {
   let w = workouts.find((x) => x.id === id);
   if (!w) {
     if (id !== 'new') { location.hash = '#/'; return; }
-    w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, exercises: [], _new: true };
+    w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, exercises: [], _new: true };
   }
   draft = w;
 
@@ -210,6 +230,15 @@ function renderEdit(id) {
       <div class="steppers">
         ${stepperHTML('work', t('work'), 'var(--work)', w.work)}
         ${stepperHTML('rest', t('rest'), 'var(--rest)', w.rest)}
+      </div>
+
+      <div class="rounds-row">
+        <span class="rc-lbl">${t('rounds')}</span>
+        <div class="rc-step">
+          <button data-rounds="-1" aria-label="${t('decrease')}">−</button>
+          <span id="val-rounds"></span>
+          <button data-rounds="1" aria-label="${t('increase')}">+</button>
+        </div>
       </div>
 
       <div class="section-title"><h3>${t('exercisesTitle')}</h3></div>
@@ -266,6 +295,13 @@ function renderEdit(id) {
       p.dur = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, p.dur + +pstep.dataset.pstep * PAUSE_STEP));
       persist();
       renderExList(false);
+      return;
+    }
+    const rd = tgt.closest('[data-rounds]');
+    if (rd) {
+      draft.rounds = Math.min(ROUNDS_MAX, Math.max(1, roundsOf(draft) + +rd.dataset.rounds));
+      persist();
+      renderExList(false); // la pause de fin de liste s'active (ou se grise) selon le nombre de tours
       return;
     }
     const step = tgt.closest('[data-step]');
@@ -365,8 +401,12 @@ function updateSummary() {
   if (!$('#sum-total')) return;
   const n = exercisesOf(draft).length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
-  $('#sum-detail').textContent = n ? exCount(n) : t('addSomeExercises');
+  $('#sum-detail').textContent = n ? exMeta(draft) : t('addSomeExercises');
   $('#launch').disabled = !n;
+  const R = roundsOf(draft);
+  $('#val-rounds').textContent = R;
+  $('[data-rounds="-1"]').disabled = R <= 1;
+  $('[data-rounds="1"]').disabled = R >= ROUNDS_MAX;
   $('#launch').innerHTML = `${ICON.play} ${t(n && getProgress(draft) ? 'resume' : 'start')}`;
 }
 
@@ -408,7 +448,8 @@ function renderExList(animate = true) {
     if (!isPause(ex)) {
       return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face">${grip}<span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
-    const unused = first < 0 || i < first || i > last;
+    // après le dernier exercice, une pause sert de pause entre les tours (s'il y en a plusieurs)
+    const unused = first < 0 || i < first || (i > last && roundsOf(draft) < 2);
     return `
       <li class="ex-row" data-id="${ex.id}">${swipeDel}
       <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
@@ -758,13 +799,14 @@ function startWorkout(w) {
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
   if (resume) segs.splice(pr.idx, 0, { type: 'prep', dur: PREP, resume: true });
   const el = document.createElement('div');
-  el.className = 'player phase-prep';
+  el.className = 'player phase-prep' + (roundsOf(w) > 1 ? ' has-rounds' : '');
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
     </div>
     <div class="p-main">
       <div class="p-head">
+        <div class="p-round" id="p-round"></div>
         <div class="p-name" id="p-name"></div>
         <div class="p-next" id="p-next"></div>
       </div>
@@ -815,7 +857,7 @@ function startWorkout(w) {
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
     ui: {
-      name: $('#p-name', el),
+      name: $('#p-name', el), round: $('#p-round', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
       bar: $('#p-bar', el), elapsed: $('#p-elapsed', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
@@ -911,6 +953,9 @@ function goSeg(i, ts) {
   // « Recommencer » est proposé pendant la préparation d'une reprise
   $('.p-resume-restart', P.el).hidden = !seg.resume;
 
+  // au-dessus du titre : le tour en cours (ou celui qui arrive, pendant la préparation et la pause entre deux tours)
+  if (roundsOf(P.w) > 1) u.round.textContent = t('roundN', { n: seg.round ?? P.segs[i + 1]?.round ?? 1, total: roundsOf(P.w) });
+
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
 
@@ -922,9 +967,11 @@ function goSeg(i, ts) {
     u.next.innerHTML = t('nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // pendant l'effort, juste le rang de l'exercice (« 3 / 30 ») : où on en est, sans annoncer la suite
-    const works = P.segs.filter((x) => x.type === 'work');
-    u.next.textContent = `${works.indexOf(seg) + 1} / ${works.length}`;
+    // pendant l'effort, juste le rang de l'exercice : « 3 / 30 », ou « Exercice 1 / 3 » dans son tour
+    // quand il y a plusieurs tours (le tour est indiqué au-dessus du titre)
+    u.next.textContent = roundsOf(P.w) > 1
+      ? t('exerciseN', { n: seg.rank, total: seg.count })
+      : `${seg.rank} / ${seg.count}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
@@ -1056,7 +1103,7 @@ function finish(now) {
   drawProgress(P.total);
   const active = (now - P.startTs - P.pausedTotal) / 1000;
   $('#p-stats', P.el).innerHTML =
-    `${esc(P.w.name || t('workout'))}<br>${exCount(exercisesOf(P.w).length)} · ${fmtDur(active)}`;
+    `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
   cue.finish();
   releaseWakeLock();
@@ -1100,11 +1147,13 @@ const toRow = (w) => ({
   created_at: new Date(w.createdAt || Date.now()).toISOString(),
   updated_at: new Date(w.updatedAt || Date.now()).toISOString(),
   position: w.position,
+  rounds: roundsOf(w),
 });
 const fromRow = (r) => ({
   id: r.id, name: r.name, work: r.work, rest: r.rest, exercises: r.exercises || [],
   createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
   position: r.position ?? -Date.parse(r.created_at),
+  rounds: r.rounds || 1,
   synced: true, dirty: false,
 });
 

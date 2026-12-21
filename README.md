@@ -12,12 +12,14 @@ A simple interval workout timer that runs in the browser and can be installed on
   - Delete: on a phone, swipe the card to the left and tap the trash icon; on a computer, hover the card and click the trash icon. An « Undo » message appears for a few seconds
 - The order of workouts is saved in the account (a `position` column) and follows you to all your devices
 - In the editor, durations of a minute or more are shown as "1:15" (Work, Rest and breaks)
-- Breaks: insert a break anywhere in the list (15 s to 10 min). It replaces the usual rest at that point; breaks next to each other add up; a break before the first or after the last exercise has no effect and is greyed out
+- Breaks: insert a break anywhere in the list (15 s to 10 min). It replaces the usual rest at that point; breaks next to each other add up; a break before the first exercise has no effect and is greyed out; so is a break after the last one, unless the workout has several rounds
+- Rounds: repeat the whole circuit up to 20 times (a "Rounds" row under Work and Rest). A break at the end of the list becomes the break between rounds; without one, rounds are separated by the usual rest. The card shows "6 exercises × 3"
 - Optional account (email + password) to save workouts and sync them across devices
 - Works without an account too: workouts are then saved on the device only
 - Full-screen timer, kept deliberately simple:
   - a title (the exercise, Rest, Break or Get ready) above a progress ring that never moves between phases
-  - during get-ready, rest and breaks, a subtitle announces what comes next; during an exercise it only shows its rank ("3 / 30"), breaks not counted
+  - during get-ready, rest and breaks, a subtitle announces what comes next; during an exercise it only shows its rank ("3 / 30"), breaks not counted; with several rounds, its rank in the round ("Exercise 1 / 3")
+  - with several rounds, a small "Round 2 / 3" label above the title (during the break between rounds, it already shows the round that comes next)
   - a progress bar with elapsed and remaining time for the whole session, with a small notch at the start of each phase (like video chapters). Get-ready countdowns are not counted, so the times match the duration shown on the workout card
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
