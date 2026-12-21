@@ -12,7 +12,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - Works without an account too: workouts are then saved on the device only
 - Full-screen timer, kept deliberately simple:
   - a title (the exercise, Rest, Break or Get ready) above a progress ring that never moves between phases
-  - during get-ready, rest and breaks, a subtitle announces what comes next; during an exercise there is no subtitle
+  - during get-ready, rest and breaks, a subtitle announces what comes next; during an exercise it only shows its rank ("3 / 30"), breaks not counted
   - a progress bar with elapsed and remaining time for the whole session, with a small notch at the start of each phase (like video chapters). Get-ready countdowns are not counted, so the times match the duration shown on the workout card
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase

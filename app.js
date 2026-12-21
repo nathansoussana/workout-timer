@@ -754,8 +754,9 @@ function goSeg(i, ts) {
     u.next.innerHTML = t('nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // pendant l'effort, pas de sous-titre : toute l'attention va à l'exercice
-    u.next.innerHTML = '';
+    // pendant l'effort, juste le rang de l'exercice (« 3 / 30 ») : où on en est, sans annoncer la suite
+    const works = P.segs.filter((x) => x.type === 'work');
+    u.next.textContent = `${works.indexOf(seg) + 1} / ${works.length}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
