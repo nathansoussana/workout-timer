@@ -56,6 +56,32 @@ function plan(w) {
 }
 const totalSeconds = (w) => plan(w).reduce((sum, seg) => sum + seg.dur, 0);
 
+/* Séance interrompue : on mémorise sur cet appareil où l'on en était, pour la reprendre.
+   La position est oubliée à la fin de la séance, avec « Recommencer », si l'entraînement est modifié, ou après 12 h. */
+const KEY_PROGRESS = 'chrono.progress.v1';
+const PROGRESS_TTL = 12 * 3600 * 1000;
+const loadProgress = () => { try { return JSON.parse(localStorage.getItem(KEY_PROGRESS)) || {}; } catch { return {}; } };
+const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify(m));
+// empreinte de ce qui détermine l'enchaînement : si elle change, la position ne correspond plus à rien
+const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id))]);
+function getProgress(w) {
+  const m = loadProgress(), pr = m[w.id];
+  if (!pr) return null;
+  if (pr.sig !== planSig(w) || Date.now() - pr.at > PROGRESS_TTL) { delete m[w.id]; saveProgressMap(m); return null; }
+  return pr;
+}
+function clearProgress(w) {
+  const m = loadProgress();
+  if (m[w.id]) { delete m[w.id]; saveProgressMap(m); }
+}
+// part de la séance déjà faite (préparation comprise), entre 0 et 1
+function progressRatio(w, pr) {
+  const segs = buildSegments(w);
+  const total = segs.reduce((sum, x) => sum + x.dur, 0);
+  const done = segs.slice(0, pr.idx).reduce((sum, x) => sum + x.dur, 0) + pr.el;
+  return Math.min(1, done / total);
+}
+
 /* =========================================================
    Stockage (localStorage)
    ========================================================= */
@@ -97,8 +123,10 @@ function renderHome() {
   draft = null;
   const cards = workouts.map((w) => {
     const n = exercisesOf(w).length;
+    const pr = n ? getProgress(w) : null;
     return `
       <div class="w-card" data-id="${w.id}">
+        ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
           <div class="meta">
@@ -107,7 +135,7 @@ function renderHome() {
             <span class="chip"><i class="dot rest"></i>${fmtDur(w.rest)}</span>
           </div>
         </div>
-        <button class="play-btn" data-play="${w.id}" aria-label="${t('start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
+        <button class="play-btn" data-play="${w.id}" aria-label="${t(pr ? 'resume' : 'start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
       </div>`;
   }).join('');
 
@@ -171,7 +199,7 @@ function renderEdit(id) {
 
     <div class="bottom-bar"><div class="inner">
       <div class="sum"><b id="sum-total"></b><small id="sum-detail"></small></div>
-      <button class="btn primary" id="launch">${ICON.play} ${t('start')}</button>
+      <button class="btn primary" id="launch"></button>
     </div></div>`;
 
   renderExList();
@@ -295,6 +323,7 @@ function updateSummary() {
   $('#sum-detail').textContent = n ? exCount(n) : t('addSomeExercises');
   $('#ex-count').textContent = n || '';
   $('#launch').disabled = !n;
+  $('#launch').innerHTML = `${ICON.play} ${t(n && getProgress(draft) ? 'resume' : 'start')}`;
 }
 
 function renderExList(animate = true) {
@@ -515,6 +544,7 @@ async function requestWakeLock() {
 function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') scheduleSync(0);
+  else saveProgress();
   if (P && document.visibilityState === 'visible') { requestWakeLock(); if (actx?.state === 'suspended') actx.resume(); }
 });
 
@@ -558,7 +588,10 @@ function startWorkout(w) {
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
       <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
-    <div class="p-paused"><span>${t('paused')}</span></div>
+    <div class="p-paused"><div>
+      <span>${t('paused')}</span>
+      <button class="p-restart" data-restart>${t('restart')}</button>
+    </div></div>
     <div class="p-end">
       <div class="trophy">🎉</div>
       <h2>${t('wellDone')}</h2>
@@ -590,13 +623,42 @@ function startWorkout(w) {
   requestWakeLock();
   document.documentElement.requestFullscreen?.().catch(() => {});
 
-  goSeg(0, now);
+  const pr = getProgress(w);
+  if (pr && pr.idx < segs.length) {
+    // reprise : même phase, même seconde, en pause (on touche l'écran pour repartir)
+    P.startTs = now - pr.active * 1000;
+    goSeg(pr.idx, now - pr.el * 1000);
+    togglePause();
+  } else {
+    goSeg(0, now);
+  }
   loop();
+}
+
+// mémorise la position (appelé chaque seconde, à la pause, en sautant une phase et en fermant)
+function saveProgress() {
+  if (!P || P.done) return;
+  const ref = P.paused ? P.pausedAt : performance.now();
+  if (P.idx === 0) { clearProgress(P.w); return; } // encore dans la préparation : rien à reprendre
+  const m = loadProgress();
+  m[P.w.id] = {
+    sig: planSig(P.w), at: Date.now(), idx: P.idx,
+    el: Math.max(0, (ref - P.segStart) / 1000),
+    active: Math.max(0, (ref - P.startTs - P.pausedTotal) / 1000),
+  };
+  saveProgressMap(m);
+}
+
+function restartWorkout() {
+  const w = P.w;
+  clearProgress(w);
+  closePlayer(false);
+  startWorkout(w);
 }
 
 function onPlayerClick(e) {
   const tgt = e.target;
-  if (tgt.closest('[data-restart]')) { const w = P.w; closePlayer(); startWorkout(w); return; }
+  if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
     return;
@@ -679,6 +741,7 @@ function draw(now) {
   if (sec !== P.lastSec) {
     const first = P.lastSec === null;
     P.lastSec = sec;
+    saveProgress();
     u.time.textContent = sec;
     const warn = sec <= 3;
     P.el.classList.toggle('warn', warn);
@@ -706,6 +769,7 @@ function togglePause() {
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
+  saveProgress();
 }
 
 function skip(dir) {
@@ -719,10 +783,12 @@ function skip(dir) {
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
   draw(now);
+  saveProgress();
 }
 
 function finish(now) {
   P.done = true;
+  clearProgress(P.w);
   P.el.classList.remove('warn', 'paused');
   P.ui.segs.forEach((s) => s.classList.add('done'));
   const active = (now - P.startTs - P.pausedTotal) / 1000;
@@ -733,8 +799,9 @@ function finish(now) {
   releaseWakeLock();
 }
 
-function closePlayer() {
+function closePlayer(keepProgress = true) {
   if (!P) return;
+  if (keepProgress) saveProgress();
   cancelAnimationFrame(P.raf);
   P.el.remove();
   document.removeEventListener('keydown', onPlayerKey);
@@ -975,6 +1042,7 @@ async function signOut() {
   // les entraînements restent dans le compte : on les retire de cet appareil
   workouts = [];
   saveWorkouts();
+  localStorage.removeItem(KEY_PROGRESS);
   saveDeletes([]);
   closeAccount();
   route();

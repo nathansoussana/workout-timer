@@ -83,6 +83,7 @@ svg { display: block; }
 /* ---------- Home ---------- */
 .list { display: flex; flex-direction: column; gap: 12px; }
 .w-card {
+  position: relative; overflow: hidden;
   box-shadow: var(--shadow-card, none);
   display: flex; align-items: center; gap: 14px;
   background: var(--card);
@@ -299,10 +300,12 @@ svg { display: block; }
 
 .p-paused {
   position: absolute; inset: 0; display: none; place-items: end center;
-  padding-bottom: calc(env(safe-area-inset-bottom) + 140px);
+  padding-bottom: calc(env(safe-area-inset-bottom) + 162px);
   background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
   pointer-events: none; z-index: 1;
 }
+.p-paused > div { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.p-restart { pointer-events: auto; color: var(--text); font-weight: 700; font-size: 16px; padding: 10px 18px; border-radius: 22px; text-decoration: underline; text-underline-offset: 3px; }
 .p-paused span { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
 .player.paused .p-paused { display: grid; }
 .player.paused .p-ctrl, .player.paused .p-top { z-index: 2; }
@@ -374,3 +377,7 @@ svg { display: block; }
 
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
+
+/* séance interrompue : fine barre de progression en bas de la carte */
+.w-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--work) 18%, transparent); }
+.w-progress i { display: block; height: 100%; background: var(--work); border-radius: 0 2px 2px 0; }
