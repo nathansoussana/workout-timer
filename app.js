@@ -114,6 +114,7 @@ let draft = null;
    Navigation (hash)
    ========================================================= */
 function route() {
+  dropIfEmpty(draft);
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) renderEdit(decodeURIComponent(m[1]));
   else renderHome();
@@ -121,16 +122,29 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+// En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
+function dropIfEmpty(w) {
+  if (!w || w._new || !workouts.includes(w) || location.hash === '#/edit/' + w.id) return;
+  if (w.name.trim() || w.exercises.length) return;
+  markDeleted(w);
+  workouts = workouts.filter((x) => x !== w);
+  saveWorkouts();
+  scheduleSync();
+}
+
 /* =========================================================
    Accueil
    ========================================================= */
 function renderHome() {
   draft = null;
+  swiped = null;
   const cards = workouts.map((w) => {
     const n = exercisesOf(w).length;
     const pr = n ? getProgress(w) : null;
     return `
-      <div class="w-card" data-id="${w.id}">
+      <div class="w-row" data-id="${w.id}">
+      <button class="swipe-del" data-delete-workout="${w.id}" tabindex="-1" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
+      <div class="w-card swipe-face" data-id="${w.id}">
         ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
@@ -140,7 +154,9 @@ function renderHome() {
             <span class="chip"><i class="dot rest"></i>${fmtDur(w.rest)}</span>
           </div>
         </div>
+        <button class="icon-btn hover-trash" data-delete-workout="${w.id}" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
         <button class="play-btn" data-play="${w.id}" aria-label="${t(pr ? 'resume' : 'start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
+      </div>
       </div>`;
   }).join('');
 
@@ -156,9 +172,13 @@ function renderHome() {
     </div>
     <button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>`;
 
-  if (workouts.length) enableHomeReorder($('.list'));
+  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: renderHome });
 
   app.onclick = (e) => {
+    const del = e.target.closest('[data-delete-workout]');
+    if (del) { deleteWorkout(workouts.find((w) => w.id === del.dataset.deleteWorkout), { fromHome: true }); return; }
+    // une carte balayée (bouton Supprimer visible) : toucher ailleurs la referme, sans rien ouvrir
+    if (closeSwiped()) return;
     const play = e.target.closest('[data-play]');
     if (play) { startWorkout(workouts.find((w) => w.id === play.dataset.play)); return; }
     if (e.target.closest('[data-account]')) { openAccount(); return; }
@@ -244,7 +264,7 @@ function renderEdit(id) {
     }
     const pstep = tgt.closest('[data-pstep]');
     if (pstep) {
-      const p = draft.exercises.find((x) => x.id === pstep.closest('.ex-item').dataset.id);
+      const p = draft.exercises.find((x) => x.id === pstep.closest('.ex-row').dataset.id);
       p.dur = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, p.dur + +pstep.dataset.pstep * PAUSE_STEP));
       persist();
       renderExList(false);
@@ -258,21 +278,36 @@ function renderEdit(id) {
       persist();
       return;
     }
-    const del = tgt.closest('.del');
-    if (del) { removeExercise(del.closest('.ex-item').dataset.id); return; }
+    const del = tgt.closest('[data-del-ex]');
+    if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
+    // une carte balayée : toucher ailleurs la referme
+    closeSwiped();
     const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
 
-  enableDragReorder($('#ex-list'));
+  enableRowGestures($('#ex-list'), {
+    onMove: (from, to) => {
+      const [moved] = draft.exercises.splice(from, 1);
+      draft.exercises.splice(to, 0, moved);
+      persist();
+    },
+    afterDrop: () => renderExList(false),
+  });
 }
 
-function deleteWorkout(w) {
+function deleteWorkout(w, { fromHome = false } = {}) {
+  if (!w) return;
   const idx = workouts.indexOf(w);
   markDeleted(w);
   workouts = workouts.filter((x) => x !== w);
   saveWorkouts();
   scheduleSync();
+  if (fromHome) {
+    renderHome();
+    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
+    return;
+  }
   // la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours)
   window.addEventListener('hashchange', () => {
     showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
@@ -359,6 +394,7 @@ window.visualViewport?.addEventListener('resize', () => {
 
 function renderExList(animate = true) {
   const list = $('#ex-list');
+  swiped = null;
   // FLIP : on mémorise la position de chaque exercice avant de redessiner la liste
   const before = new Map();
   if (animate) for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top);
@@ -370,13 +406,15 @@ function renderExList(animate = true) {
   let num = 0;
   list.innerHTML = items.map((ex, i) => {
     const grip = `<span class="grip" aria-label="${t('reorder')}">${ICON.grip}</span>`;
-    const del = `<button class="del" aria-label="${t('delete')}">${ICON.trash}</button>`;
+    const del = `<button class="del hover-trash" data-del-ex aria-label="${t('delete')}">${ICON.trash}</button>`;
+    const swipeDel = `<button class="swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-item" data-id="${ex.id}">${grip}<span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</li>`;
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face">${grip}<span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
     const unused = first < 0 || i < first || i > last;
     return `
-      <li class="ex-item pause-item ${unused ? 'unused' : ''}" data-id="${ex.id}">
+      <li class="ex-row" data-id="${ex.id}">${swipeDel}
+      <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
         ${grip}
         <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}</div>
@@ -386,7 +424,7 @@ function renderExList(animate = true) {
           <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>+</button>
         </div>
         ${del}
-      </li>`;
+      </div></li>`;
   }).join('');
   updateSummary();
 
@@ -403,7 +441,7 @@ function renderExList(animate = true) {
 }
 
 function editExerciseName(div) {
-  const id = div.closest('.ex-item').dataset.id;
+  const id = div.closest('.ex-row').dataset.id;
   const ex = draft.exercises.find((x) => x.id === id);
   const inp = document.createElement('input');
   inp.className = 'ex-name'; inp.value = ex.name; inp.maxLength = 60; inp.enterKeyHint = 'done';
@@ -427,7 +465,7 @@ let toastTimer;
 function removeExercise(id) {
   const idx = draft.exercises.findIndex((x) => x.id === id);
   if (idx < 0) return;
-  const li = $(`.ex-item[data-id="${id}"]`);
+  const li = $(`.ex-row[data-id="${id}"]`);
   if (li && !li.dataset.leaving) {
     // petite sortie animée avant la suppression
     li.dataset.leaving = '1';
@@ -481,6 +519,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
   let to = from, lastY = currentY, scrollRaf = 0;
 
   item.classList.add('dragging');
+  document.documentElement.classList.add('grabbing'); // curseur « main qui attrape » partout pendant le glisser
   items.forEach((li) => { li.style.transition = li === item ? 'none' : EASE; });
   navigator.vibrate?.(15);
 
@@ -517,6 +556,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
     window.removeEventListener('pointercancel', up);
     window.removeEventListener('touchmove', noScroll);
     cancelAnimationFrame(scrollRaf);
+    document.documentElement.classList.remove('grabbing');
     // l'élément se pose en douceur dans sa nouvelle place
     item.style.transition = EASE;
     item.style.transform = `translateY(${(to - from) * slot}px)`;
@@ -531,62 +571,93 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
   window.addEventListener('touchmove', noScroll, { passive: false });
 }
 
-// Éditeur : on attrape un exercice par sa poignée
-function enableDragReorder(list) {
-  list.addEventListener('pointerdown', (e) => {
-    const grip = e.target.closest('.grip');
-    if (!grip || e.button > 0) return;
-    e.preventDefault();
-    document.activeElement?.blur?.();
-    startDragSort(list, grip.closest('.ex-item'), e.clientY, (from, to) => {
-      if (to !== from) {
-        const [moved] = draft.exercises.splice(from, 1);
-        draft.exercises.splice(to, 0, moved);
-        persist();
-      }
-      renderExList(false);
-    });
-  });
+// Gestes communs aux listes de cartes (accueil et éditeur) :
+// - réordonner : au doigt, appui long (sans bouger) puis glisser ; à la souris, on attrape et on tire directement ;
+//   une poignée (.grip), si la carte en a une, permet de glisser tout de suite, même au doigt
+// - supprimer : au doigt, balayer vers la gauche fait apparaître la corbeille, qu'on touche pour confirmer ;
+//   à la souris, une corbeille apparaît au survol de la carte
+// Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del et une face .swipe-face qui se décale.
+let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
+let swiped = null; // rangée dont la corbeille est visible
+const DEL_W = 84;
+function setSwipe(row, x, animate) {
+  const face = row.querySelector('.swipe-face');
+  face.style.transition = animate ? EASE : 'none';
+  face.style.transform = x ? `translateX(${x}px)` : '';
+  row.classList.toggle('open', x < 0);
 }
-
-// Accueil : au doigt, appui long sur une carte (sans bouger) puis on la fait glisser ;
-// à la souris ou au trackpad, on attrape la carte et on la tire directement
-let homeDragging = false;
-function enableHomeReorder(list) {
+function closeSwiped() {
+  if (!swiped) return false;
+  if (swiped.isConnected) setSwipe(swiped, 0, true);
+  swiped = null;
+  return true;
+}
+function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }) {
   let suppressClick = false;
+  const muteClick = (ms = 50) => { suppressClick = true; setTimeout(() => { suppressClick = false; }, ms); };
   list.addEventListener('pointerdown', (e) => {
-    const card = e.target.closest('.w-card');
-    if (!card || e.button > 0 || e.target.closest('[data-play]') || list.children.length < 2) return;
+    const row = e.target.closest('.swipe-face')?.parentElement;
+    if (!row || row.parentElement !== list || e.button > 0 || e.target.closest(ignore)) return;
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
-    let lastY = y0;
+    const canDrag = list.children.length > 1;
+    const startX = swiped === row ? -DEL_W : 0;
+    let lastY = y0, swiping = false, swipeX = startX, timer = 0;
+    // une autre carte est balayée : ce toucher sert seulement à la refermer
+    if (swiped && swiped !== row) { closeSwiped(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 600); }
+
     const begin = () => {
       cancel();
-      homeDragging = true;
-      suppressClick = true; // le relâchement ne doit pas ouvrir l'entraînement
-      startDragSort(list, card, y0, (from, to) => {
-        homeDragging = false;
-        if (to !== from) moveWorkout(from, to);
-        renderHome();
-        setTimeout(() => { suppressClick = false; }, 50);
+      if (!canDrag) return;
+      closeSwiped();
+      document.activeElement?.blur?.();
+      gestureActive = true;
+      suppressClick = true; // le relâchement ne doit rien ouvrir
+      startDragSort(list, row, y0, (from, to) => {
+        gestureActive = false;
+        if (to !== from) onMove(from, to);
+        afterDrop();
+        muteClick();
       }, lastY);
     };
     const cancel = () => {
       clearTimeout(timer);
       window.removeEventListener('pointermove', watch);
-      window.removeEventListener('pointerup', cancel);
-      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
     };
-    // au doigt, bouger avant la fin de l'appui long = défiler : on laisse faire ;
-    // à la souris, bouger en gardant le bouton enfoncé = commencer à glisser
+    const end = () => {
+      cancel();
+      if (!swiping) return;
+      gestureActive = false;
+      muteClick();
+      // assez balayé : la corbeille reste visible ; sinon la carte revient
+      if (swipeX < -DEL_W / 2) { setSwipe(row, -DEL_W, true); swiped = row; }
+      else { setSwipe(row, 0, true); if (swiped === row) swiped = null; }
+    };
     const watch = (ev) => {
       lastY = ev.clientY;
-      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > (mouse ? 5 : 8)) mouse ? begin() : cancel();
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (swiping) {
+        // la carte suit le doigt, avec un peu de résistance au-delà de la corbeille
+        let x = startX + dx;
+        if (x < -DEL_W) x = -DEL_W + (x + DEL_W) / 3;
+        swipeX = Math.min(0, x);
+        setSwipe(row, swipeX, false);
+        return;
+      }
+      if (Math.hypot(dx, dy) <= (mouse ? 5 : 8)) return;
+      if (mouse) { begin(); return; }
+      // au doigt : un mouvement plutôt horizontal balaie la carte ; vertical, c'est un défilement
+      if (Math.abs(dx) > Math.abs(dy)) { clearTimeout(timer); swiping = true; gestureActive = true; }
+      else cancel();
     };
-    const timer = setTimeout(begin, 450);
+    // la poignée : on glisse tout de suite, sans appui long
+    if (e.target.closest('.grip')) { e.preventDefault(); begin(); return; }
+    timer = setTimeout(begin, 450);
     window.addEventListener('pointermove', watch);
-    window.addEventListener('pointerup', cancel);
-    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   });
   list.addEventListener('click', (e) => {
     if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
@@ -1091,7 +1162,7 @@ async function sync() {
     mergeRemote(data);
     saveWorkouts();
     setSyncState('ok');
-    if (!P && !homeDragging && !location.hash.startsWith('#/edit/')) renderHome();
+    if (!P && !gestureActive && !location.hash.startsWith('#/edit/')) renderHome();
   } catch (e) {
     console.warn('Sync failed', e);
     setSyncState('error');

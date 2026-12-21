@@ -95,8 +95,33 @@ svg { display: block; }
 .w-card:active { transform: scale(0.985); }
 /* appui long pour réordonner : pas de sélection de texte ni de menu iOS */
 .w-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.w-card.dragging { position: relative; z-index: 2; box-shadow: var(--shadow); }
-@media (hover: hover) and (pointer: fine) { .w-card.dragging { cursor: grabbing; } }
+/* Listes de cartes (accueil, éditeur) : chaque rangée = corbeille rouge (derrière)
+   + face (devant, qui se décale quand on la balaie vers la gauche) */
+.w-row, .ex-row { position: relative; }
+.swipe-face { position: relative; z-index: 1; touch-action: pan-y; } /* le balayage horizontal est géré par l'app */
+.w-row.dragging, .ex-row.dragging { z-index: 2; }
+.w-row.dragging .w-card { box-shadow: var(--shadow); }
+/* pendant un glisser, la main qui attrape remplace tous les autres curseurs (texte du nom, lien…) */
+html.grabbing, html.grabbing * { cursor: grabbing !important; }
+.swipe-del {
+  position: absolute; top: 0; right: 0; bottom: 0; width: calc(84px + 24px);
+  padding-left: 24px; border-radius: var(--radius);
+  background: var(--danger); color: #fff;
+  display: grid; place-items: center;
+  visibility: hidden;
+}
+.ex-row .swipe-del { border-radius: 14px; }
+.swipe-del .ico { width: 24px; height: 24px; }
+.open > .swipe-del { visibility: visible; }
+/* ordinateur : corbeille discrète au survol de la carte ; téléphone : jamais (on balaie) */
+.hover-trash { display: none !important; }
+.w-card .hover-trash { width: 40px; height: 40px; background: none; color: var(--muted); }
+.w-card .hover-trash .ico { width: 20px; height: 20px; }
+@media (hover: hover) and (pointer: fine) {
+  .hover-trash { display: grid !important; opacity: 0; transition: opacity .15s; }
+  .swipe-face:hover .hover-trash, .hover-trash:focus-visible { opacity: 1; }
+  .hover-trash:hover { color: var(--danger) !important; }
+}
 .w-card .info { flex: 1; min-width: 0; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-card .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
@@ -174,7 +199,7 @@ svg { display: block; }
   padding: 6px 6px 6px 4px;
   transition: box-shadow .15s, background .15s;
 }
-.ex-item.dragging { background: var(--card2); box-shadow: var(--shadow); position: relative; z-index: 2; }
+.ex-row.dragging .ex-item { background: var(--card2); box-shadow: var(--shadow); }
 .ex-item .grip { width: 40px; height: 44px; display: grid; place-items: center; color: var(--faint); touch-action: none; cursor: grab; flex: none; }
 .ex-item .num { width: 24px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; flex: none; }
 .ex-item .ex-name { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; padding: 10px 6px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -188,7 +213,7 @@ svg { display: block; }
 .pause-step span { width: 68px; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pause-step button { width: 30px; height: 30px; border-radius: 50%; background: var(--card); font-size: 19px; font-weight: 600; display: grid; place-items: center; }
 .pause-step button:disabled { opacity: .35; }
-.pause-item.unused { opacity: .55; }
+.pause-item.unused > :not(.hover-trash) { opacity: .55; }
 
 .add-row { display: flex; gap: 8px; margin-bottom: 10px; }
 .add-pause {
