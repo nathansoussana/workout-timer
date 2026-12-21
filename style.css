@@ -283,6 +283,9 @@ svg { display: block; }
 .p-next { font-size: clamp(17px, 4.6vw, 26px); color: var(--muted); text-align: center; min-height: 1.4em; }
 .p-next b { color: var(--text); }
 .player.phase-rest .p-next, .player.phase-prep .p-next { font-size: clamp(20px, 6vw, 34px); }
+/* « Recommencer » pendant la préparation d'une reprise : sous le texte, sans décaler le cercle */
+.p-next-wrap { position: relative; width: 100%; }
+.p-resume-restart { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; white-space: nowrap; }
 
 .frieze { width: 100%; max-width: 640px; display: flex; gap: 3px; height: 12px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
 .frieze .seg { position: relative; border-radius: 4px; overflow: hidden; min-width: 4px; background: color-mix(in srgb, var(--sc) 30%, transparent); }

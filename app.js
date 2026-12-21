@@ -583,7 +583,10 @@ function startWorkout(w) {
         </svg>
         <div class="p-time" id="p-time"></div>
       </div>
-      <div class="p-next" id="p-next"></div>
+      <div class="p-next-wrap">
+        <div class="p-next" id="p-next"></div>
+        <button class="p-restart p-resume-restart" data-restart hidden>${t('restart')}</button>
+      </div>
     </div>
     <div class="frieze" id="p-frieze">
       ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}"><i></i></div>`).join('')}
@@ -694,6 +697,9 @@ function goSeg(i, ts) {
   // prochain exercice après la phase k (null s'il n'y en a plus)
   const nextWork = (k) => P.segs.slice(k + 1).find((x) => x.type === 'work');
   const exName = (sg) => esc(sg?.item.name ?? '');
+
+  // « Recommencer » est proposé pendant la préparation d'une reprise
+  $('.p-resume-restart', P.el).hidden = !seg.resume;
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
