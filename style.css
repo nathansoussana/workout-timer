@@ -179,7 +179,6 @@ svg { display: block; }
 .ex-item .del .ico { width: 19px; height: 19px; }
 .pause-item { background: color-mix(in srgb, var(--rest) 12%, var(--card)); }
 .pause-label { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; color: var(--rest); padding: 4px 6px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pause-label small { display: block; font-size: 12.5px; line-height: 1.2; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .pause-step { display: flex; align-items: center; gap: 2px; flex: none; }
 .pause-step span { width: 68px; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pause-step button { width: 30px; height: 30px; border-radius: 50%; background: var(--card); font-size: 19px; font-weight: 600; display: grid; place-items: center; }
@@ -220,7 +219,6 @@ svg { display: block; }
   box-shadow: var(--shadow);
   animation: toast-in .2s ease-out;
 }
-.toast button { color: var(--rest); font-weight: 800; padding: 4px 6px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 .toast.leaving { animation: toast-out .18s ease-in forwards; pointer-events: none; }
 @keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }

@@ -197,13 +197,11 @@ function renderEdit(id) {
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
     if (tgt.closest('[data-delete]')) {
-      if (confirm(t('confirmDelete', { name: draft.name || t('untitled') }))) {
-        markDeleted(draft);
-        workouts = workouts.filter((x) => x.id !== draft.id);
-        saveWorkouts();
-        scheduleSync();
-        location.hash = '#/';
-      }
+      markDeleted(draft);
+      workouts = workouts.filter((x) => x.id !== draft.id);
+      saveWorkouts();
+      scheduleSync();
+      location.hash = '#/';
       return;
     }
     if (tgt.closest('[data-add-pause]')) {
@@ -289,7 +287,7 @@ function renderExList(animate = true) {
   const before = new Map();
   if (animate) for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top);
 
-  // une pause avant le premier exercice ou après le dernier n'a pas d'effet : on l'affiche en retrait
+  // une pause avant le premier exercice ou après le dernier n'a pas d'effet : on l'affiche grisée
   const items = draft.exercises;
   const first = items.findIndex((x) => !isPause(x));
   const last = items.length - 1 - [...items].reverse().findIndex((x) => !isPause(x));
@@ -305,7 +303,7 @@ function renderExList(animate = true) {
       <li class="ex-item pause-item ${unused ? 'unused' : ''}" data-id="${ex.id}">
         ${grip}
         <span class="num"></span>
-        <div class="pause-label">${t('pauseItem')}${unused ? `<small>${t('pauseUnused')}</small>` : ''}</div>
+        <div class="pause-label">${t('pauseItem')}</div>
         <div class="pause-step">
           <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>−</button>
           <span>${fmtDur(ex.dur)}</span>
@@ -350,7 +348,6 @@ function editExerciseName(div) {
 }
 
 let toastTimer;
-const SHORT_TOAST = 1800; // simples confirmations (connexion, déconnexion)
 function removeExercise(id) {
   const idx = draft.exercises.findIndex((x) => x.id === id);
   if (idx < 0) return;
@@ -362,25 +359,19 @@ function removeExercise(id) {
       .onfinish = () => { li.style.opacity = '0'; removeExercise(id); };
     return;
   }
-  const [removed] = draft.exercises.splice(idx, 1);
+  draft.exercises.splice(idx, 1);
   persist();
   renderExList();
-  const msg = isPause(removed) ? t('pauseDeleted') : t('exerciseDeleted', { name: removed.name });
-  showToast(msg, t('undo'), () => {
-    draft.exercises.splice(idx, 0, removed);
-    persist();
-    renderExList();
-  });
 }
 
-function showToast(text, action, onAction, duration = 4000) {
+// petite notification en bas de l'écran (connexion, déconnexion)
+function showToast(text, duration = 1800) {
   document.querySelector('.toast')?.remove();
   clearTimeout(toastTimer);
   const el = document.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  el.innerHTML = `<span>${esc(text)}</span>`;
   document.body.appendChild(el);
-  el.querySelector('button')?.addEventListener('click', () => { hideToast(el); onAction(); });
   toastTimer = setTimeout(() => hideToast(el), duration);
 }
 // sortie animée : l'inverse de l'apparition (fondu en descendant)
@@ -939,7 +930,7 @@ async function onAccountSubmit(e) {
     return;
   }
   closeAccount();
-  showToast(t('signedIn'), null, null, SHORT_TOAST);
+  showToast(t('signedIn'));
 }
 
 function authErrorMessage(error) {
@@ -963,7 +954,7 @@ async function signOut() {
   saveDeletes([]);
   closeAccount();
   route();
-  showToast(t('signedOut'), null, null, SHORT_TOAST);
+  showToast(t('signedOut'));
 }
 
 function refreshAccountUI() {
