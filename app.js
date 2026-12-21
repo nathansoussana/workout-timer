@@ -574,7 +574,10 @@ function startWorkout(w) {
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
     </div>
     <div class="p-main">
-      <div class="p-name" id="p-name"></div>
+      <div class="p-head">
+        <div class="p-name" id="p-name"></div>
+        <div class="p-next" id="p-next"></div>
+      </div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
           <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="10"/>
@@ -583,8 +586,7 @@ function startWorkout(w) {
         </svg>
         <div class="p-time" id="p-time"></div>
       </div>
-      <div class="p-next-wrap">
-        <div class="p-next" id="p-next"></div>
+      <div class="p-below">
         <button class="p-restart p-resume-restart" data-restart hidden>${t('restart')}</button>
       </div>
     </div>
@@ -697,6 +699,9 @@ function goSeg(i, ts) {
   // prochain exercice après la phase k (null s'il n'y en a plus)
   const nextWork = (k) => P.segs.slice(k + 1).find((x) => x.type === 'work');
   const exName = (sg) => esc(sg?.item.name ?? '');
+  // une pause libre juste après cette phase s'annonce comme « Ensuite : Pause » (pas le repos classique)
+  const pauseNext = P.segs[i + 1]?.pause;
+  const pauseLabel = () => t('nextUp', { name: `<b>${esc(t('pauseItem'))}</b>` });
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
   $('.p-resume-restart', P.el).hidden = !seg.resume;
@@ -706,14 +711,14 @@ function goSeg(i, ts) {
 
   if (seg.type === 'prep') {
     u.name.textContent = t('getReady');
-    u.next.innerHTML = t(seg.resume ? 'nextUp' : 'firstUp', { name: exName(nextWork(i)) });
+    u.next.innerHTML = pauseNext ? pauseLabel() : seg.resume ? t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` }) : t('firstUp', { name: exName(nextWork(i)) });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
     const nx = nextWork(i);
-    u.next.innerHTML = nx ? t('nextUp', { name: exName(nx) }) : `<b>${t('lastExercise')}</b>`;
+    u.next.innerHTML = pauseNext ? pauseLabel() : nx ? t('nextUp', { name: `<b>${exName(nx)}</b>` }) : t('lastExercise');
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
-    u.next.innerHTML = t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
+    u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
 
   // la préparation d'une reprise n'apparaît pas dans la frise ; la phase interrompue y garde sa progression

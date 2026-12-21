@@ -255,12 +255,29 @@ svg { display: block; }
 .p-top { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 14px); left: 20px; }
 .p-top .icon-btn { background: var(--soft); }
 
-.p-main { flex: 1; width: 100%; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; min-height: 0; }
-.p-name {
-  font-size: clamp(30px, 9vw, 64px); font-weight: 900; letter-spacing: -0.02em;
-  text-align: center; line-height: 1.05; max-width: 100%;
-  overflow-wrap: anywhere;
+.p-main {
+  flex: 1; width: 100%; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh;
+  /* tailles uniques pour toutes les phases (effort, repos, pause, préparation) */
+  --name-size: clamp(30px, 8.5vw, 56px);
+  --next-size: clamp(17px, 4.8vw, 24px);
 }
+/* Bloc de texte à hauteur fixe (2 lignes de titre + 1 ligne « Ensuite ») : le cercle ne bouge jamais */
+.p-head {
+  flex: none; width: 100%;
+  height: calc(var(--name-size) * 1.1 * 2 + var(--next-size) * 1.4 + 8px);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px;
+}
+.p-name {
+  font-size: var(--name-size); font-weight: 900; letter-spacing: -0.02em; line-height: 1.1;
+  text-align: center; max-width: 100%; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.p-next {
+  font-size: var(--next-size); line-height: 1.4; color: var(--muted); text-align: center;
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.p-next b { color: var(--text); font-weight: 700; }
 
 .ring-wrap { position: relative; flex: none; width: min(76vw, 42vh, 460px); aspect-ratio: 1; }
 .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -280,11 +297,8 @@ svg { display: block; }
   100% { transform: scale(.96); }
 }
 
-.p-next { font-size: clamp(17px, 4.6vw, 26px); color: var(--muted); text-align: center; min-height: 1.4em; }
-.p-next b { color: var(--text); }
-.player.phase-rest .p-next, .player.phase-prep .p-next { font-size: clamp(20px, 6vw, 34px); }
-/* « Recommencer » pendant la préparation d'une reprise : sous le texte, sans décaler le cercle */
-.p-next-wrap { position: relative; width: 100%; }
+/* « Recommencer » pendant la préparation d'une reprise : sous le cercle, sans le décaler */
+.p-below { position: relative; width: 100%; height: 0; margin-top: -3vh; }
 .p-resume-restart { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; white-space: nowrap; }
 
 .frieze { width: 100%; max-width: 640px; display: flex; gap: 3px; height: 12px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
