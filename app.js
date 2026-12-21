@@ -100,7 +100,12 @@ let workouts = loadWorkouts() || [];
 workouts.forEach((w, i) => {
   if (!w.createdAt) w.createdAt = Date.now() - i * 1000;
   if (!w.updatedAt) w.updatedAt = w.createdAt;
+  // ordre de l'accueil (croissant) ; par défaut, du plus récent au plus ancien
+  if (w.position == null) w.position = -w.createdAt;
 });
+workouts.sort((a, b) => a.position - b.position);
+// position d'un nouvel entraînement : tout en haut de la liste
+const topPosition = () => Math.min(0, ...workouts.map((w) => w.position ?? 0)) - 1000;
 
 const app = $('#app');
 let draft = null;
@@ -150,6 +155,8 @@ function renderHome() {
         </div>`}
     </div>
     <button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>`;
+
+  if (workouts.length) enableHomeReorder($('.list'));
 
   app.onclick = (e) => {
     const play = e.target.closest('[data-play]');
@@ -307,6 +314,7 @@ function persist() {
     if (empty) { updateSummary(); return; }
     delete draft._new;
     draft.createdAt = Date.now();
+    draft.position = topPosition();
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
     // l'entraînement existe désormais : titre « Modifier » et corbeille visible
@@ -462,68 +470,142 @@ window.addEventListener('hashchange', () => hideToast(document.querySelector('.t
    L'élément saisi suit le pointeur ; les autres glissent pour lui laisser la place.
    Le DOM n'est modifié qu'au lâcher, ce qui permet de traverser plusieurs places d'un coup. */
 const EASE = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+// Glisser-déposer vertical d'un élément d'une liste ; onDrop(from, to) est appelé une fois posé.
+// startY : là où le doigt ou la souris a attrapé l'élément ; currentY : où il est maintenant.
+function startDragSort(list, item, startY, onDrop, currentY = startY) {
+  const items = [...list.children];
+  const from = items.indexOf(item);
+  const rects = items.map((li) => li.getBoundingClientRect());
+  const slot = items.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
+  const startScroll = window.scrollY;
+  let to = from, lastY = currentY, scrollRaf = 0;
+
+  item.classList.add('dragging');
+  items.forEach((li) => { li.style.transition = li === item ? 'none' : EASE; });
+  navigator.vibrate?.(15);
+
+  const update = () => {
+    const dy = lastY - startY + (window.scrollY - startScroll);
+    const d = Math.max(-from * slot, Math.min((items.length - 1 - from) * slot, dy));
+    item.style.transform = `translateY(${d}px) scale(1.02)`;
+    to = Math.round(from + d / slot);
+    items.forEach((li, i) => {
+      if (li === item) return;
+      let shift = 0;
+      if (from < to && i > from && i <= to) shift = -slot;
+      else if (from > to && i < from && i >= to) shift = slot;
+      li.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+  // défilement automatique quand on approche des bords de l'écran
+  const autoScroll = () => {
+    const edge = lastY < 90 ? -1 : lastY > innerHeight - 150 ? 1 : 0;
+    if (edge) { window.scrollBy(0, edge * 10); update(); }
+    scrollRaf = requestAnimationFrame(autoScroll);
+  };
+  scrollRaf = requestAnimationFrame(autoScroll);
+  if (currentY !== startY) update();
+
+  const move = (ev) => { lastY = ev.clientY; update(); };
+  // pendant le glisser, le doigt ne doit pas faire défiler la page
+  const noScroll = (ev) => ev.preventDefault();
+  const up = (ev) => {
+    // le relâchement peut arriver sans le dernier mouvement : on part de sa position
+    if (ev?.type === 'pointerup') { lastY = ev.clientY; update(); }
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    window.removeEventListener('touchmove', noScroll);
+    cancelAnimationFrame(scrollRaf);
+    // l'élément se pose en douceur dans sa nouvelle place
+    item.style.transition = EASE;
+    item.style.transform = `translateY(${(to - from) * slot}px)`;
+    setTimeout(() => {
+      if (to !== from) navigator.vibrate?.(10);
+      onDrop(from, to);
+    }, 220);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+  window.addEventListener('touchmove', noScroll, { passive: false });
+}
+
+// Éditeur : on attrape un exercice par sa poignée
 function enableDragReorder(list) {
   list.addEventListener('pointerdown', (e) => {
     const grip = e.target.closest('.grip');
     if (!grip || e.button > 0) return;
     e.preventDefault();
     document.activeElement?.blur?.();
-    const item = grip.closest('.ex-item');
-    const items = [...list.children];
-    const from = items.indexOf(item);
-    const rects = items.map((li) => li.getBoundingClientRect());
-    const slot = items.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
-    const startY = e.clientY, startScroll = window.scrollY;
-    let to = from, lastY = e.clientY, scrollRaf = 0;
-
-    item.classList.add('dragging');
-    items.forEach((li) => { li.style.transition = li === item ? 'none' : EASE; });
-    navigator.vibrate?.(15);
-
-    const update = () => {
-      const dy = lastY - startY + (window.scrollY - startScroll);
-      const d = Math.max(-from * slot, Math.min((items.length - 1 - from) * slot, dy));
-      item.style.transform = `translateY(${d}px) scale(1.02)`;
-      to = Math.round(from + d / slot);
-      items.forEach((li, i) => {
-        if (li === item) return;
-        let shift = 0;
-        if (from < to && i > from && i <= to) shift = -slot;
-        else if (from > to && i < from && i >= to) shift = slot;
-        li.style.transform = shift ? `translateY(${shift}px)` : '';
-      });
-    };
-    // défilement automatique quand on approche des bords de l'écran
-    const autoScroll = () => {
-      const edge = lastY < 90 ? -1 : lastY > innerHeight - 150 ? 1 : 0;
-      if (edge) { window.scrollBy(0, edge * 10); update(); }
-      scrollRaf = requestAnimationFrame(autoScroll);
-    };
-    scrollRaf = requestAnimationFrame(autoScroll);
-
-    const move = (ev) => { lastY = ev.clientY; update(); };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      cancelAnimationFrame(scrollRaf);
-      // l'élément se pose en douceur dans sa nouvelle place
-      item.style.transition = EASE;
-      item.style.transform = `translateY(${(to - from) * slot}px)`;
-      setTimeout(() => {
-        if (to !== from) {
-          const [moved] = draft.exercises.splice(from, 1);
-          draft.exercises.splice(to, 0, moved);
-          persist();
-          navigator.vibrate?.(10);
-        }
-        renderExList(false);
-      }, 220);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    startDragSort(list, grip.closest('.ex-item'), e.clientY, (from, to) => {
+      if (to !== from) {
+        const [moved] = draft.exercises.splice(from, 1);
+        draft.exercises.splice(to, 0, moved);
+        persist();
+      }
+      renderExList(false);
+    });
   });
+}
+
+// Accueil : au doigt, appui long sur une carte (sans bouger) puis on la fait glisser ;
+// à la souris ou au trackpad, on attrape la carte et on la tire directement
+let homeDragging = false;
+function enableHomeReorder(list) {
+  let suppressClick = false;
+  list.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('.w-card');
+    if (!card || e.button > 0 || e.target.closest('[data-play]') || list.children.length < 2) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const mouse = e.pointerType === 'mouse';
+    let lastY = y0;
+    const begin = () => {
+      cancel();
+      homeDragging = true;
+      suppressClick = true; // le relâchement ne doit pas ouvrir l'entraînement
+      startDragSort(list, card, y0, (from, to) => {
+        homeDragging = false;
+        if (to !== from) moveWorkout(from, to);
+        renderHome();
+        setTimeout(() => { suppressClick = false; }, 50);
+      }, lastY);
+    };
+    const cancel = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', watch);
+      window.removeEventListener('pointerup', cancel);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    // au doigt, bouger avant la fin de l'appui long = défiler : on laisse faire ;
+    // à la souris, bouger en gardant le bouton enfoncé = commencer à glisser
+    const watch = (ev) => {
+      lastY = ev.clientY;
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > (mouse ? 5 : 8)) mouse ? begin() : cancel();
+    };
+    const timer = setTimeout(begin, 450);
+    window.addEventListener('pointermove', watch);
+    window.addEventListener('pointerup', cancel);
+    window.addEventListener('pointercancel', cancel);
+  });
+  list.addEventListener('click', (e) => {
+    if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
+  }, true);
+  list.addEventListener('contextmenu', (e) => e.preventDefault()); // pas de menu à l'appui long
+}
+
+// Déplace un entraînement : seule sa position change (entre ses deux nouveaux voisins)
+function moveWorkout(from, to) {
+  const [w] = workouts.splice(from, 1);
+  workouts.splice(to, 0, w);
+  const before = workouts[to - 1], after = workouts[to + 1];
+  w.position = before && after ? (before.position + after.position) / 2
+    : before ? before.position + 1000
+    : after ? after.position - 1000 : 0;
+  w.updatedAt = Date.now();
+  w.dirty = true;
+  saveWorkouts();
+  scheduleSync();
 }
 
 /* =========================================================
@@ -929,10 +1011,12 @@ const toRow = (w) => ({
   id: w.id, name: w.name, work: w.work, rest: w.rest, exercises: w.exercises,
   created_at: new Date(w.createdAt || Date.now()).toISOString(),
   updated_at: new Date(w.updatedAt || Date.now()).toISOString(),
+  position: w.position,
 });
 const fromRow = (r) => ({
   id: r.id, name: r.name, work: r.work, rest: r.rest, exercises: r.exercises || [],
   createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
+  position: r.position ?? -Date.parse(r.created_at),
   synced: true, dirty: false,
 });
 
@@ -1007,7 +1091,7 @@ async function sync() {
     mergeRemote(data);
     saveWorkouts();
     setSyncState('ok');
-    if (!P && !location.hash.startsWith('#/edit/')) renderHome();
+    if (!P && !homeDragging && !location.hash.startsWith('#/edit/')) renderHome();
   } catch (e) {
     console.warn('Sync failed', e);
     setSyncState('error');
@@ -1030,7 +1114,7 @@ function mergeRemote(rows) {
     return w.dirty || !w.synced; // déjà synchronisé mais absent en ligne : supprimé depuis un autre appareil
   });
   for (const r of remote.values()) if (!pending.has(r.id)) workouts.push(fromRow(r));
-  workouts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  workouts.sort((a, b) => a.position - b.position);
 }
 
 function setSyncState(s) {

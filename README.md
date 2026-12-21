@@ -7,6 +7,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 ## Features
 
 - Create workouts: set work and rest durations, add exercises, reorder them by drag and drop, rename or delete them. While adding exercises, the input field and the add-break button stay in view, even with a long list
+- Reorder workouts on the home screen: press and hold a card for half a second, then drag it. The order is saved in the account (a `position` column) and follows you to all your devices
 - Breaks: insert a break anywhere in the list (15 s to 10 min). It replaces the usual rest at that point; breaks next to each other add up; a break before the first or after the last exercise has no effect and is greyed out
 - Optional account (email + password) to save workouts and sync them across devices
 - Works without an account too: workouts are then saved on the device only

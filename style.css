@@ -93,6 +93,10 @@ svg { display: block; }
   transition: transform .12s;
 }
 .w-card:active { transform: scale(0.985); }
+/* appui long pour réordonner : pas de sélection de texte ni de menu iOS */
+.w-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.w-card.dragging { position: relative; z-index: 2; box-shadow: var(--shadow); }
+@media (hover: hover) and (pointer: fine) { .w-card.dragging { cursor: grabbing; } }
 .w-card .info { flex: 1; min-width: 0; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-card .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
