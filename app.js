@@ -561,7 +561,12 @@ function buildSegments(w) {
 function startWorkout(w) {
   if (!w || !exercisesOf(w).length) return;
   unlockAudio();
-  const segs = buildSegments(w);
+  // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
+  const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
+  // reprise : une préparation de 10 s est insérée juste avant l'endroit où l'on s'était arrêté
+  const pr = getProgress(w);
+  const resume = pr && pr.idx > 0 && pr.idx < segs.length;
+  if (resume) segs.splice(pr.idx, 0, { type: 'prep', dur: PREP, resume: true });
   const el = document.createElement('div');
   el.className = 'player phase-prep';
   el.innerHTML = `
@@ -623,12 +628,11 @@ function startWorkout(w) {
   requestWakeLock();
   document.documentElement.requestFullscreen?.().catch(() => {});
 
-  const pr = getProgress(w);
-  if (pr && pr.idx < segs.length) {
-    // reprise : même phase, même seconde, en pause (on touche l'écran pour repartir)
+  if (resume) {
+    // après la préparation, la phase interrompue repart à la seconde où elle s'était arrêtée
     P.startTs = now - pr.active * 1000;
-    goSeg(pr.idx, now - pr.el * 1000);
-    togglePause();
+    P.resumeAt = { idx: pr.idx + 1, el: pr.el };
+    goSeg(pr.idx, now);
   } else {
     goSeg(0, now);
   }
@@ -639,10 +643,12 @@ function startWorkout(w) {
 function saveProgress() {
   if (!P || P.done) return;
   const ref = P.paused ? P.pausedAt : performance.now();
-  if (P.idx === 0) { clearProgress(P.w); return; } // encore dans la préparation : rien à reprendre
+  const seg = P.segs[P.idx];
+  if (seg.resume) return; // préparation avant une reprise : la position mémorisée reste valable
+  if (seg.orig === 0) { clearProgress(P.w); return; } // encore dans la préparation : rien à reprendre
   const m = loadProgress();
   m[P.w.id] = {
-    sig: planSig(P.w), at: Date.now(), idx: P.idx,
+    sig: planSig(P.w), at: Date.now(), idx: seg.orig,
     el: Math.max(0, (ref - P.segStart) / 1000),
     active: Math.max(0, (ref - P.startTs - P.pausedTotal) / 1000),
   };
@@ -679,6 +685,7 @@ function onPlayerKey(e) {
 }
 
 function goSeg(i, ts) {
+  if (P.resumeAt?.idx === i) { ts -= P.resumeAt.el * 1000; P.resumeAt = null; }
   P.idx = i;
   P.segStart = ts;
   if (P.paused) P.pausedAt = ts;
@@ -693,7 +700,7 @@ function goSeg(i, ts) {
 
   if (seg.type === 'prep') {
     u.name.textContent = t('getReady');
-    u.next.innerHTML = t('firstUp', { name: exName(nextWork(i)) });
+    u.next.innerHTML = t(seg.resume ? 'nextUp' : 'firstUp', { name: exName(nextWork(i)) });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
     const nx = nextWork(i);
