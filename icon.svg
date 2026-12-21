@@ -1,6 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0e1014"/>
-  <circle cx="256" cy="256" r="145" fill="none" stroke="#22c55e" stroke-width="51" stroke-linecap="round" stroke-dasharray="597 314" transform="rotate(-90 256 256)"/>
-  <circle cx="256" cy="256" r="145" fill="none" stroke="#3b82f6" stroke-width="51" stroke-linecap="round" stroke-dasharray="128 783" stroke-dashoffset="-683" transform="rotate(-90 256 256)"/>
-  <circle cx="256" cy="256" r="30" fill="#f3f4f6"/>
+  <!-- Les couleurs suivent le thème de l'appareil (mêmes teintes que l'app en mode sombre / clair) -->
+  <style>
+    .bg { fill: #0e1014; }
+    .work { stroke: #22c55e; }
+    .rest { stroke: #3b82f6; }
+    .dot { fill: #f3f4f6; }
+    @media (prefers-color-scheme: light) {
+      .bg { fill: #f3f4f7; }
+      .work { stroke: #16a34a; }
+      .rest { stroke: #2563eb; }
+      .dot { fill: #12141a; }
+    }
+  </style>
+  <rect class="bg" width="512" height="512" rx="112"/>
+  <circle class="work" cx="256" cy="256" r="145" fill="none" stroke-width="51" stroke-linecap="round" stroke-dasharray="597 314" transform="rotate(-90 256 256)"/>
+  <circle class="rest" cx="256" cy="256" r="145" fill="none" stroke-width="51" stroke-linecap="round" stroke-dasharray="128 783" stroke-dashoffset="-683" transform="rotate(-90 256 256)"/>
+  <circle class="dot" cx="256" cy="256" r="30"/>
 </svg>

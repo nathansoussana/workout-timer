@@ -298,6 +298,7 @@ function editExerciseName(div) {
 }
 
 let toastTimer;
+const SHORT_TOAST = 1800; // simples confirmations (connexion, déconnexion)
 function removeExercise(id) {
   const idx = draft.exercises.findIndex((x) => x.id === id);
   if (idx < 0) return;
@@ -319,7 +320,7 @@ function removeExercise(id) {
   });
 }
 
-function showToast(text, action, onAction) {
+function showToast(text, action, onAction, duration = 4000) {
   document.querySelector('.toast')?.remove();
   clearTimeout(toastTimer);
   const el = document.createElement('div');
@@ -327,7 +328,7 @@ function showToast(text, action, onAction) {
   el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   document.body.appendChild(el);
   el.querySelector('button')?.addEventListener('click', () => { el.remove(); onAction(); });
-  toastTimer = setTimeout(() => el.remove(), 4000);
+  toastTimer = setTimeout(() => el.remove(), duration);
 }
 window.addEventListener('hashchange', () => document.querySelector('.toast')?.remove());
 
@@ -864,7 +865,7 @@ async function onAccountSubmit(e) {
   const f = e.target;
   const email = f.email.value.trim(), password = f.password.value;
   acct.email = email;
-  if (!isValidEmail(email)) { acct.error = t('invalidEmail'); renderAccount(); return; }
+  if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = t('invalidEmail'); renderAccount(); return; }
   if (password.length < 6) { acct.error = t('shortPassword'); renderAccount(); return; }
   acct.busy = true; acct.error = ''; renderAccount();
   const signup = acct.mode === 'signup';
@@ -880,17 +881,7 @@ async function onAccountSubmit(e) {
     return;
   }
   closeAccount();
-  showToast(t('signedIn'));
-}
-
-/* Vérifie la forme de l'adresse (sans envoyer d'e-mail) :
-   - partie avant @ : lettres, chiffres et . _ % + - ' ; pas de point au début, à la fin ni deux à la suite ;
-   - domaine : au moins un point, chaque partie sans tiret au début ni à la fin ;
-   - extension finale : au moins 2 lettres (.fr, .com…) ;
-   - longueurs maximales de la norme (64 caractères avant @, 254 en tout). */
-const EMAIL_RE = /^[A-Za-z0-9_%+'-]+(?:\.[A-Za-z0-9_%+'-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
-function isValidEmail(email) {
-  return email.length <= 254 && email.indexOf('@') <= 64 && EMAIL_RE.test(email);
+  showToast(t('signedIn'), null, null, SHORT_TOAST);
 }
 
 function authErrorMessage(error) {
@@ -914,7 +905,7 @@ async function signOut() {
   saveDeletes([]);
   closeAccount();
   route();
-  showToast(t('signedOut'));
+  showToast(t('signedOut'), null, null, SHORT_TOAST);
 }
 
 function refreshAccountUI() {
