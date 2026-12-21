@@ -613,17 +613,24 @@ function startWorkout(w) {
         <button class="p-restart p-resume-restart" data-restart hidden>${t('restart')}</button>
       </div>
     </div>
-    <div class="frieze" id="p-frieze">
-      ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}" ${s.resume ? 'hidden' : ''}><i></i></div>`).join('')}
+    <div class="p-progress">
+      <div class="p-bar"><i id="p-bar"></i>${exerciseTicks(segs)}</div>
+      <div class="p-times"><span id="p-elapsed"></span><span id="p-remaining"></span></div>
     </div>
     <div class="p-ctrl">
-      <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
+      <div class="p-skip" data-prev>
+        <button class="icon-btn" aria-label="${t('previous')}">${ICON.prev}</button>
+        <span class="p-skip-label" id="p-prev-label"></span>
+      </div>
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
-      <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
+      <div class="p-skip" data-next>
+        <button class="icon-btn" aria-label="${t('next')}">${ICON.next}</button>
+        <span class="p-skip-label" id="p-next-label"></span>
+      </div>
     </div>
     <div class="p-paused"><div>
       <span>${t('paused')}</span>
-      <button class="p-restart" data-restart>${t('restart')}</button>
+      <button class="p-restart" data-restart>${t('restartWorkout')}</button>
     </div></div>
     <div class="p-end">
       <div class="trophy">🎉</div>
@@ -640,6 +647,8 @@ function startWorkout(w) {
   const now = performance.now();
   P = {
     w, segs, el,
+    total: totalSeconds(w), // durée de la séance, sans les préparations (comme sur la carte)
+    lastPos: null,
     idx: 0, segStart: now,
     paused: false, pausedAt: 0,
     startTs: now, pausedTotal: 0,
@@ -647,7 +656,8 @@ function startWorkout(w) {
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
-      segs: [...el.querySelectorAll('.frieze .seg')], pp: $('[data-pp]', el),
+      prevLabel: $('#p-prev-label', el), nextLabel: $('#p-next-label', el),
+      bar: $('#p-bar', el), elapsed: $('#p-elapsed', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
   };
 
@@ -719,7 +729,6 @@ function goSeg(i, ts) {
   if (cur?.resume && i !== P.idx) {
     const r = P.idx;
     P.segs.splice(r, 1);
-    P.ui.segs.splice(r, 1)[0].remove();
     if (i > r) i--;
     // en reculant avant la phase interrompue, elle repartira de zéro ; sinon elle reprend où elle s'était arrêtée
     if (P.resumeAt) { if (i < r) P.resumeAt = null; else P.resumeAt.idx--; }
@@ -758,13 +767,60 @@ function goSeg(i, ts) {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
+}
 
-  // la préparation d'une reprise n'apparaît pas dans la frise ; la phase interrompue y garde sa progression
-  const pending = P.resumeAt;
-  u.segs.forEach((s, k) => {
-    s.classList.toggle('done', k < i);
-    s.firstElementChild.style.width = k < i ? '' : pending?.idx === k ? (pending.el / P.segs[k].dur * 100).toFixed(2) + '%' : '0';
-  });
+/* ---------- Étiquettes sous ⏮ et ⏭ : ce que fera le bouton ----------
+   Chacune nomme la phase où l'on arrivera : ⏭ la suivante (ou la fin) ; ⏮ la précédente,
+   ou « ↺ phase en cours » si elle est entamée depuis plus de 2 s (elle repart alors du début, cf. skip()). */
+function segLabel(sg) {
+  if (sg.type === 'work') return sg.item.name;
+  if (sg.type === 'prep') return t('getReady');
+  return t(sg.pause ? 'pauseItem' : 'rest');
+}
+function drawSkipLabels(el) {
+  const u = P.ui, i = P.idx;
+  const prev = el > 2 || i === 0 ? '↺ ' + segLabel(P.segs[i]) : segLabel(P.segs[i - 1]);
+  const next = i >= P.segs.length - 1 ? t('done') : segLabel(P.segs[i + 1]);
+  if (u.prevLabel.textContent !== prev) u.prevLabel.textContent = prev;
+  if (u.nextLabel.textContent !== next) u.nextLabel.textContent = next;
+}
+
+/* ---------- Barre de progression : temps écoulé / restant ----------
+   Elle suit le programme (pas l'horloge) et ignore les préparations :
+   pendant celles-ci, elle reste à 0 au début, ou figée là où la séance reprendra. */
+// repères discrets au début de chaque phase (exercice, repos, pause ; sauf la première),
+// comme les chapitres d'une vidéo : chaque ⏭ fait passer la barre au repère suivant
+function exerciseTicks(segs) {
+  const total = segs.reduce((sum, x) => sum + (x.type === 'prep' ? 0 : x.dur), 0);
+  let pos = 0, html = '';
+  for (const x of segs) {
+    if (x.type === 'prep') continue;
+    if (pos > 0) html += `<b style="left:${(pos / total * 100).toFixed(3)}%"></b>`;
+    pos += x.dur;
+  }
+  return html;
+}
+function fmtClock(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+function drawProgress(pos) {
+  const u = P.ui;
+  pos = Math.min(P.total, Math.max(0, pos));
+  u.bar.style.width = (P.total ? pos / P.total * 100 : 0).toFixed(2) + '%';
+  const whole = Math.floor(pos + 1e-6);
+  if (whole === P.lastPos) return;
+  P.lastPos = whole;
+  u.elapsed.textContent = fmtClock(whole);
+  u.remaining.textContent = '\u2212' + fmtClock(P.total - whole);
+}
+function progressPos(el) {
+  let pos = 0;
+  for (let k = 0; k < P.idx; k++) if (P.segs[k].type !== 'prep') pos += P.segs[k].dur;
+  const seg = P.segs[P.idx];
+  if (seg.type !== 'prep') return pos + el;
+  return pos + (seg.resume && P.resumeAt ? P.resumeAt.el : 0);
 }
 
 function loop() {
@@ -809,7 +865,8 @@ function draw(now) {
     }
   }
   u.ring.style.strokeDashoffset = (C * (el / seg.dur)).toFixed(2);
-  u.segs[P.idx].firstElementChild.style.width = (el / seg.dur * 100).toFixed(2) + '%';
+  drawProgress(progressPos(el));
+  drawSkipLabels(el);
 }
 
 function togglePause() {
@@ -848,7 +905,7 @@ function finish(now) {
   P.done = true;
   clearProgress(P.w);
   P.el.classList.remove('warn', 'paused');
-  P.ui.segs.forEach((s) => s.classList.add('done'));
+  drawProgress(P.total);
   const active = (now - P.startTs - P.pausedTotal) / 1000;
   $('#p-stats', P.el).innerHTML =
     `${esc(P.w.name || t('workout'))}<br>${exCount(exercisesOf(P.w).length)} · ${fmtDur(active)}`;
