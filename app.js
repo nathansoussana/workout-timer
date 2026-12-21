@@ -589,7 +589,7 @@ function startWorkout(w) {
       </div>
     </div>
     <div class="frieze" id="p-frieze">
-      ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}"><i></i></div>`).join('')}
+      ${segs.map((s) => `<div class="seg ${s.type}" style="flex:${s.dur}" ${s.resume ? 'hidden' : ''}><i></i></div>`).join('')}
     </div>
     <div class="p-ctrl">
       <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
@@ -716,9 +716,11 @@ function goSeg(i, ts) {
     u.next.innerHTML = t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
 
+  // la préparation d'une reprise n'apparaît pas dans la frise ; la phase interrompue y garde sa progression
+  const pending = P.resumeAt;
   u.segs.forEach((s, k) => {
     s.classList.toggle('done', k < i);
-    s.firstElementChild.style.width = k < i ? '' : '0';
+    s.firstElementChild.style.width = k < i ? '' : pending?.idx === k ? (pending.el / P.segs[k].dur * 100).toFixed(2) + '%' : '0';
   });
 }
 
