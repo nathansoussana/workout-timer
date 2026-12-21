@@ -208,6 +208,9 @@ svg { display: block; }
 }
 .toast button { color: var(--rest); font-weight: 800; padding: 4px 6px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.toast.leaving { animation: toast-out .18s ease-in forwards; pointer-events: none; }
+@keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.leaving { animation-duration: .01s; } }
 
 /* ---------- Player ---------- */
 .player {
