@@ -690,6 +690,18 @@ function onPlayerKey(e) {
 }
 
 function goSeg(i, ts) {
+  // la préparation d'une reprise ne sert qu'une fois : en la quittant, on la retire de la séance,
+  // pour que ⏮ ramène ensuite à la vraie phase précédente (et pas à cette préparation cachée)
+  const cur = P.segs[P.idx];
+  if (cur?.resume && i !== P.idx) {
+    const r = P.idx;
+    P.segs.splice(r, 1);
+    P.ui.segs.splice(r, 1)[0].remove();
+    if (i > r) i--;
+    // en reculant avant la phase interrompue, elle repartira de zéro ; sinon elle reprend où elle s'était arrêtée
+    if (P.resumeAt) { if (i < r) P.resumeAt = null; else P.resumeAt.idx--; }
+    P.idx = Math.min(i, r);
+  }
   if (P.resumeAt?.idx === i) { ts -= P.resumeAt.el * 1000; P.resumeAt = null; }
   P.idx = i;
   P.segStart = ts;
@@ -710,8 +722,11 @@ function goSeg(i, ts) {
   P.el.classList.add('phase-' + seg.type);
 
   if (seg.type === 'prep') {
-    u.name.textContent = t('getReady');
-    u.next.innerHTML = pauseNext ? pauseLabel() : seg.resume ? t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` }) : t('firstUp', { name: exName(nextWork(i)) });
+    // même logique que les autres phases : titre = phase en cours, sous-titre = ce qui suit
+    u.name.textContent = t('getReady'); // même titre au début et à la reprise : le bouton touché dit déjà lequel
+    const nx = P.segs[i + 1]; // l'exercice, le repos ou la pause qui suit
+    const label = nx.type === 'work' ? exName(nx) : esc(t(nx.pause ? 'pauseItem' : 'rest'));
+    u.next.innerHTML = t('nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
     const nx = nextWork(i);
