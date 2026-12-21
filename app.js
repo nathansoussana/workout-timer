@@ -32,6 +32,8 @@ function fmtDur(s) {
   const m = Math.floor(s / 60), r = s % 60;
   return m + ' min' + (r ? ' ' + r + 's' : '');
 }
+// réglages de l'éditeur : « 40s » sous la minute, puis « 1:15 » (plus court que « 1 min 15s », tient sur une ligne)
+const fmtSet = (s) => (s < 60 ? s + 's' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const exCount = (n) => t('exercises', { n });
 /* La liste « exercises » d'un entraînement contient des exercices { id, name }
    et des pauses { id, type: 'pause', dur } placées librement par l'utilisateur. */
@@ -270,7 +272,7 @@ function renderEdit(id) {
     if (step) {
       const key = step.dataset.step, dir = +step.dataset.dir;
       draft[key] = Math.min(MAX_DUR, Math.max(MIN_DUR, draft[key] + dir * STEP));
-      $(`#val-${key}`).textContent = fmtDur(draft[key]);
+      $(`#val-${key}`).textContent = fmtSet(draft[key]);
       persist();
       return;
     }
@@ -328,7 +330,7 @@ function stepperHTML(key, label, color, val) {
       <div class="lbl">${label}</div>
       <div class="row">
         <button data-step="${key}" data-dir="-1" aria-label="${t('decrease')}">−</button>
-        <span class="val" id="val-${key}">${fmtDur(val)}</span>
+        <span class="val" id="val-${key}">${fmtSet(val)}</span>
         <button data-step="${key}" data-dir="1" aria-label="${t('increase')}">+</button>
       </div>
     </div>`;
@@ -415,7 +417,7 @@ function renderExList(animate = true) {
         <div class="pause-label">${t('pauseItem')}</div>
         <div class="pause-step">
           <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>−</button>
-          <span>${fmtDur(ex.dur)}</span>
+          <span>${fmtSet(ex.dur)}</span>
           <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>+</button>
         </div>
         ${del}
