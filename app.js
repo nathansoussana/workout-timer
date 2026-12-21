@@ -327,10 +327,17 @@ function showToast(text, action, onAction, duration = 4000) {
   el.className = 'toast';
   el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   document.body.appendChild(el);
-  el.querySelector('button')?.addEventListener('click', () => { el.remove(); onAction(); });
-  toastTimer = setTimeout(() => el.remove(), duration);
+  el.querySelector('button')?.addEventListener('click', () => { hideToast(el); onAction(); });
+  toastTimer = setTimeout(() => hideToast(el), duration);
 }
-window.addEventListener('hashchange', () => document.querySelector('.toast')?.remove());
+// sortie animée : l'inverse de l'apparition (fondu en descendant)
+function hideToast(el) {
+  if (!el?.isConnected || el.classList.contains('leaving')) return;
+  el.classList.add('leaving');
+  el.addEventListener('animationend', () => el.remove(), { once: true });
+  setTimeout(() => el.remove(), 400); // au cas où l'animation ne se joue pas
+}
+window.addEventListener('hashchange', () => hideToast(document.querySelector('.toast')));
 
 /* Réordonner par glisser la poignée ≡ (souris et tactile), avec animation.
    L'élément saisi suit le pointeur ; les autres glissent pour lui laisser la place.
