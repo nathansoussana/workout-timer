@@ -14,9 +14,6 @@ const KEY = 'chrono.workouts.v1';
 
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
-  // une tête qui parle (la voix, pas les bips) ; barrée quand la voix est coupée
-  voiceOn: svg('<path d="M4.5 20v-3.2A7 7 0 1 1 15 10.4l1.4 2.8-1.6.5v2.1a1.6 1.6 0 0 1-1.6 1.6H11V20"/><path d="M18.5 8.5a4.5 4.5 0 0 1 0 5.5M20.8 6.3a8 8 0 0 1 0 9.9"/>'),
-  voiceOff: svg('<path d="M4.5 20v-3.2A7 7 0 1 1 15 10.4l1.4 2.8-1.6.5v2.1a1.6 1.6 0 0 1-1.6 1.6H11V20"/><path d="M3 3l18 18"/>'),
   // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
   stepMinus: svg('<path d="M6 12h12"/>', 'pm'),
   stepPlus: svg('<path d="M12 6v12M6 12h12"/>', 'pm'),
@@ -853,7 +850,7 @@ function moveWorkout(from, to) {
    Son, vibration, écran allumé
    ========================================================= */
 let actx = null;
-// Bips et voix par-dessus la musique d'une autre app (Spotify…) au lieu de l'arrêter : « transient » demande
+// Bips par-dessus la musique d'une autre app (Spotify…) au lieu de l'arrêter : « transient » demande
 // à l'appareil de mélanger des sons courts, quitte à baisser un peu la musique (Safari 16.4 et plus ; ailleurs, sans effet)
 try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch { /* non supporté */ }
 
@@ -886,111 +883,8 @@ const cue = {
   finish: () => { tone(880, 0.18); tone(1100, 0.18, 0.2); tone(1320, 0.6, 0.4); vibrate([150, 80, 150, 80, 300]); },
 };
 
-/* ---------- Annonces vocales ----------
-   Le nom de l'exercice au début de l'effort, le suivant au début du repos. Voix de l'appareil (synthèse vocale
-   du navigateur), dans la langue de l'app. Activées par défaut ; le choix est gardé sur l'appareil et, avec un
-   compte, dans ses métadonnées (comme la langue). */
-const KEY_VOICE = 'chrono.voice.v1';
-let voiceOn = localStorage.getItem(KEY_VOICE) !== '0';
-const speech = window.speechSynthesis;
-const VOICE_LOCALE = { fr: 'fr-FR', en: 'en-US', de: 'de-DE' };
-let voiceCache = null, sayTimer = 0;
-// la liste des voix arrive parfois en plusieurs fois (iPhone : vide au premier appel) : on la demande dès
-// l'ouverture de l'app, et une voix déjà choisie est gardée tant qu'elle existe, pour ne pas changer de voix
-// d'une annonce à l'autre
-speech?.getVoices();
-speech?.addEventListener?.('voiceschanged', () => {
-  // déjà choisie : on la garde (la voix système, ou une voix précise tant qu'elle est encore là)
-  if (voiceCache && (!voiceCache.voice || speech.getVoices().some((v) => v.voiceURI === voiceCache.voice.voiceURI))) return;
-  voiceCache = null;
-});
-// Voix des annonces, dans la langue de l'app :
-// 1. une voix « Premium » ou « améliorée » téléchargée par l'utilisateur (Réglages › Accessibilité › Contenu énoncé) ;
-// 2. sinon la voix par défaut de cette langue indiquée par le navigateur ;
-// 3. sinon aucune voix imposée (null) : l'appareil prend la voix système choisie pour cette langue.
-// Les voix « mécaniques » (Eddy, Flo, Grandma… et les voix fantaisie d'Apple) ne sont jamais choisies.
-const ROBOT_VOICES = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)\b/i;
-function pickVoice() {
-  if (voiceCache?.lang === lang) return voiceCache.voice;
-  const all = speech?.getVoices() || [];
-  // liste pas encore chargée : rien n'est retenu, on choisira à la prochaine annonce
-  if (!all.length) return null;
-  const loc = VOICE_LOCALE[lang].toLowerCase();
-  const ok = all.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(lang)
-    && !ROBOT_VOICES.test(v.name) && !/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI));
-  const exact = (v) => v.lang.toLowerCase().replace('_', '-') === loc;
-  const quality = (v) => /premium/i.test(v.name + v.voiceURI) ? 2 : /enhanced|améliorée|erweitert/i.test(v.name + v.voiceURI) ? 1 : 0;
-  const good = ok.filter((v) => quality(v)).sort((a, b) => quality(b) - quality(a) || exact(b) - exact(a))[0];
-  const voice = good || ok.find((v) => v.default && exact(v)) || ok.find((v) => v.default) || null;
-  voiceCache = { lang, voice };
-  return voice;
-}
-// dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent.
-// delay 0 : dit tout de suite, dans le geste de l'utilisateur (sur iPhone, une voix lancée juste après un
-// « cancel » ou hors d'un geste peut rester muette)
-function say(text, delay = 600) {
-  clearTimeout(sayTimer);
-  if (!speech) return;
-  if (speech.speaking || speech.pending) speech.cancel();
-  if (!voiceOn || !text) return;
-  const go = () => {
-    const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice();
-    if (v) u.voice = v;
-    u.lang = v?.lang || VOICE_LOCALE[lang];
-    speech.speak(u);
-  };
-  if (delay) sayTimer = setTimeout(go, delay); else go();
-}
-// Sur iOS, la voix doit d'abord être lancée par un geste de l'utilisateur (le bouton Démarrer)
-function unlockSpeech() {
-  if (!speech || !voiceOn) return;
-  const u = new SpeechSynthesisUtterance(' ');
-  u.volume = 0;
-  speech.speak(u);
-}
-// annonce de la phase i du chrono
-function announce(i) {
-  if (P.paused) { say(''); return; }
-  const seg = P.segs[i];
-  const name = (s) => s?.item.name ?? '';
-  const nextWork = P.segs.slice(i + 1).find((x) => x.type === 'work');
-  const parts = [];
-  if (seg.type === 'prep') {
-    parts.push(t('getReady'));
-    // « Premier exercice : Pompes » au début ; « Reprise : Gainage » (ou « Reprise : Repos. Ensuite : Squats ») à la reprise
-    const nx = P.segs[i + 1];
-    if (!seg.resume) { if (nextWork) parts.push(t('sayFirst', { name: name(nextWork) })); }
-    else if (nx.type === 'work') parts.push(t('resumeAt', { name: name(nx) }));
-    else {
-      parts.push(t('resumeAt', { name: t(nx.pause ? 'pauseItem' : 'rest') }));
-      if (nextWork) parts.push(t('nextUp', { name: name(nextWork) }));
-    }
-  } else if (seg.type === 'work') {
-    // premier exercice d'un tour (y compris le tour 1) : on annonce le tour avant l'exercice
-    if (roundsOf(P.w) > 1 && seg.rank === 1) parts.push(t('sayRound', { n: seg.round }));
-    const last = !nextWork && P.segs.filter((x) => x.type === 'work').length > 1;
-    parts.push(last ? t('sayLast', { name: name(seg) }) : name(seg));
-  } else {
-    parts.push(t(seg.pause ? 'pauseItem' : 'rest'));
-    // pause entre deux tours : « Ensuite : Tour 2, Pompes »
-    const newRound = nextWork && seg.roundBreak;
-    if (nextWork) parts.push(t('nextUp', { name: newRound ? `${t('sayRound', { n: nextWork.round })}, ${name(nextWork)}` : name(nextWork) }));
-  }
-  // la préparation affichée en touchant Démarrer ou Reprendre est dite tout de suite, dans ce geste
-  const now = P.speakNow; P.speakNow = false;
-  say(parts.join('. '), now ? 0 : 600);
-}
-// choix de l'utilisateur (fromAccount : reçu du compte, choisi sur un autre appareil)
-function setVoice(on, { fromAccount = false } = {}) {
-  if (on === voiceOn) return;
-  voiceOn = on;
-  localStorage.setItem(KEY_VOICE, on ? '1' : '0');
-  if (!on) say('');
-  const b = P && $('[data-voice]', P.el);
-  if (b) { b.innerHTML = on ? ICON.voiceOn : ICON.voiceOff; b.setAttribute('aria-pressed', on); }
-  if (!fromAccount && user) { localStorage.setItem(KEY_LANG_PENDING, '1'); syncLang(); }
-}
+// restes de l'ancien réglage des annonces vocales, retirées
+localStorage.removeItem('chrono.voice.v1');
 
 let wakeLock = null;
 async function requestWakeLock() {
@@ -1065,9 +959,6 @@ function startWorkout(w) {
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
     </div>
-    <div class="p-top p-top-r">
-      <button class="icon-btn" data-voice aria-label="${t('voiceAnnouncements')}" aria-pressed="${voiceOn}">${voiceOn ? ICON.voiceOn : ICON.voiceOff}</button>
-    </div>
     <div class="p-main">
       <div class="p-head">
         <div class="p-round" id="p-round"></div>
@@ -1129,7 +1020,6 @@ function startWorkout(w) {
   requestWakeLock();
   document.documentElement.requestFullscreen?.().catch(() => {});
 
-  P.speakNow = true; // première annonce dans le geste (débloque aussi la voix sur iPhone)
   if (resume) {
     // après la préparation, la phase interrompue repart à la seconde où elle s'était arrêtée
     P.startTs = now - pr.active * 1000;
@@ -1191,12 +1081,6 @@ function onPlayerClick(e) {
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
-    return;
-  }
-  if (tgt.closest('[data-voice]')) {
-    setVoice(!voiceOn);
-    showToast(t(voiceOn ? 'voiceOnMsg' : 'voiceOffMsg'));
-    if (voiceOn) unlockSpeech(); // silencieux : la voix reprendra à la prochaine phase
     return;
   }
   if (P.done) return;
@@ -1262,7 +1146,6 @@ function goSeg(i, ts) {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
-  announce(i);
 }
 
 /* ---------- Barre de progression : temps écoulé / restant ----------
@@ -1365,7 +1248,6 @@ function togglePause() {
   } else {
     P.paused = true;
     P.pausedAt = now;
-    say(''); // en pause : silence
   }
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
@@ -1397,14 +1279,12 @@ function finish(now) {
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
   cue.finish();
-  say(t('sayDone'), 1000);
   releaseWakeLock();
 }
 
 function closePlayer({ keepProgress = true, exitFullscreen = true } = {}) {
   if (!P) return;
   if (keepProgress) saveProgress({ closing: true });
-  say('');
   cancelAnimationFrame(P.raf);
   P.el.remove();
   document.removeEventListener('keydown', onPlayerKey);
@@ -1782,10 +1662,8 @@ async function syncLang() {
       const meta = data.user?.user_metadata || {};
       const remote = meta.lang;
       if (localStorage.getItem(KEY_LANG_PENDING)) await pushLang(); // choisie pendant la lecture
-      else if (isLang(remote)) {
-        setLangFromAccount(remote);
-        if (typeof meta.voice === 'boolean') setVoice(meta.voice, { fromAccount: true }); // voix choisie ailleurs
-      } else await pushLang(); // compte sans langue : on y enregistre celle de cet appareil
+      else if (isLang(remote)) setLangFromAccount(remote);
+      else await pushLang(); // compte sans langue : on y enregistre celle de cet appareil
     }
   } catch (e) {
     console.warn('Language sync failed', e);
@@ -1795,11 +1673,10 @@ async function syncLang() {
 }
 
 async function pushLang() {
-  // la langue et la voix (activée ou non) partent ensemble
-  const sent = lang, sentVoice = voiceOn;
-  const { error } = await sb.auth.updateUser({ data: { lang: sent, voice: sentVoice } });
+  const sent = lang;
+  const { error } = await sb.auth.updateUser({ data: { lang: sent } });
   if (error) throw error;
-  if (lang === sent && voiceOn === sentVoice) localStorage.removeItem(KEY_LANG_PENDING);
+  if (lang === sent) localStorage.removeItem(KEY_LANG_PENDING);
   else await pushLang(); // la langue a encore changé pendant l'envoi
 }
 
