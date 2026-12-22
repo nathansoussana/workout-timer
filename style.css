@@ -367,6 +367,19 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* encoche au début de chaque phase : une fine coupure de la couleur du fond */
 .p-bar b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
 .p-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--text); opacity: .8; }
+/* zone tactile plus haute que la barre, sans changer la mise en page */
+.p-scrub { position: relative; padding: 18px 0; margin: -18px 0; touch-action: none; cursor: default; }
+.p-bar u { position: absolute; top: 0; bottom: 0; background: var(--tip); opacity: 0; }
+.p-scrub.on .p-bar u { opacity: 1; }
+/* bulle de l'étape sous le doigt ou le curseur */
+.p-tip {
+  position: absolute; bottom: calc(100% - 4px); left: 0; max-width: min(280px, 100%);
+  padding: 9px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow), 0 0 0 1px var(--line);
+  text-align: center; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s;
+}
+.p-scrub.on .p-tip { opacity: 1; }
+.p-tip strong { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 700; color: var(--tip); }
+.p-tip span { display: block; margin-top: 1px; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .p-times {
   display: flex; justify-content: space-between; margin-top: 8px;
   font-size: 14px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
