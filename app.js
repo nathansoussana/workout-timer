@@ -1398,8 +1398,12 @@ function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
-  // le rang de l'exercice ; pendant un repos ou la préparation, la liste montre déjà ce qui suit
-  $('.ov-sub', o.el).innerHTML = P.segs[P.idx].type === 'work' ? P.ui.next.innerHTML : '';
+  // le tour en cours (comme au-dessus du titre du chrono), puis le rang de l'exercice ;
+  // pendant un repos ou la préparation, la liste montre déjà ce qui suit
+  const sub = [];
+  if (roundsOf(P.w) > 1) sub.push(esc(P.ui.round.textContent));
+  if (P.segs[P.idx].type === 'work') sub.push(P.ui.next.innerHTML);
+  $('.ov-sub', o.el).innerHTML = sub.join(' · ');
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
   let next = null;
