@@ -1120,8 +1120,8 @@ function onPlayerClick(e) {
   if (P.done) return;
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
-  // bouton pause OU tap n'importe où ailleurs sur l'écran
-  togglePause();
+  // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
+  if (tgt.closest('[data-pp], .ring-wrap')) togglePause();
 }
 
 function onPlayerKey(e) {
@@ -1202,7 +1202,7 @@ function fmtClock(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
-// Bulle au-dessus de la barre : l'étape sous le doigt ou le curseur (nom, tour, de quand à quand).
+// Bulle au-dessus de la barre : l'étape sous le doigt ou le curseur (son nom, et le tour s'il y en a plusieurs).
 // Elle informe seulement : la séance ne change pas de place.
 let scrubEnd = -Infinity; // fin du dernier appui sur la barre
 function phaseAt(pos) {
@@ -1224,10 +1224,9 @@ function bindScrub(zone) {
     const x = Math.min(r.width, Math.max(0, e.clientX - r.left));
     const ph = P && phaseAt(x / r.width * P.total);
     if (!ph) return;
-    const { seg, start, end } = ph;
+    const { seg, start } = ph;
     title.textContent = seg.type === 'work' ? seg.item.name : t(seg.pause ? 'pauseItem' : 'rest');
-    info.textContent = (roundsOf(P.w) > 1 && seg.round ? t('sayRound', { n: seg.round }) + ' · ' : '')
-      + `${fmtClock(start)} – ${fmtClock(end)}`;
+    info.textContent = roundsOf(P.w) > 1 && seg.round ? t('sayRound', { n: seg.round }) : '';
     zone.style.setProperty('--tip', `var(--${seg.type === 'work' ? 'work' : 'rest'})`);
     mark.style.left = start / P.total * 100 + '%';
     mark.style.width = seg.dur / P.total * 100 + '%';

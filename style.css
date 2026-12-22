@@ -367,6 +367,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* encoche au début de chaque phase : une fine coupure de la couleur du fond */
 .p-bar b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
 .p-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--text); opacity: .8; }
+/* le cercle met en pause ou reprend : zone ronde, comme le dessin */
+.ring-wrap { border-radius: 50%; cursor: pointer; }
+.ring-wrap > * { pointer-events: none; }
 /* zone tactile plus haute que la barre, sans changer la mise en page */
 .p-scrub { position: relative; padding: 18px 0; margin: -18px 0; touch-action: none; cursor: default; }
 .p-bar u { position: absolute; top: 0; bottom: 0; background: var(--tip); opacity: 0; }
