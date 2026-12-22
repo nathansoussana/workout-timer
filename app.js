@@ -294,7 +294,19 @@ function dropIfEmpty(w) {
 /* =========================================================
    Accueil
    ========================================================= */
+// Redessin demandé par une synchronisation : jamais sous le doigt ni quand une carte est ouverte (elle se refermerait,
+// ou le déplacement serait perdu). Il attend alors la fin du geste.
+let homeStale = false;
+const onCard = () => pressing || gestureActive || !!swiped;
+function refreshHome() {
+  if (P || location.hash.startsWith('#/edit/')) return;
+  if (onCard()) homeStale = true; else renderHome();
+}
+// appelé à la fin d'un geste (accueil ou éditeur) : laisse d'abord la carte finir son mouvement
+function catchUp() { setTimeout(() => { if (homeStale) refreshHome(); redrawEditor(); }, 400); }
+
 function renderHome({ animate = false } = {}) {
+  homeStale = false;
   const before = animate ? rowTops($('.w-row')?.parentElement) : new Map();
   draft = null;
   swiped = null;
@@ -838,9 +850,12 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 //   à la souris, une corbeille apparaît au survol de la carte
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del (et .swipe-dup sur l'accueil) et une face .swipe-face qui se décale.
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
+let pressing = false; // un doigt (ou la souris) tient une carte, avant de savoir quel geste ce sera
 let swiped = null; // rangée dont la corbeille est visible
 const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui la sépare de la carte
 const SWIPE_FLICK = 16; // un coup sec ouvre la carte s'il a parcouru au moins cette distance, en px
+const SWIPE_SPEED = .25; // … à cette vitesse au relâchement, en px par ms
+const SWIPE_ENOUGH = 28; // plus lentement : la carte s'ouvre (ou se referme) si elle s'est décalée d'au moins cette distance
 const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
 const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
 // move : durée et courbe du mouvement ; sans rien, la carte est placée aussitôt (elle suit le doigt)
@@ -878,6 +893,7 @@ function closeSwiped() {
   if (!swiped) return false;
   if (swiped.isConnected) setSwipe(swiped, 0, BACK_MOVE);
   swiped = null;
+  catchUp();
   return true;
 }
 function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }) {
@@ -913,6 +929,8 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
     };
     const cancel = () => {
       clearTimeout(timer);
+      pressing = false;
+      catchUp();
       window.removeEventListener('pointermove', watch);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
@@ -928,10 +946,10 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       muteClick();
       // un coup sec décide du côté ; sinon, la distance : assez tirée, la carte s'ouvre (ou se referme), sinon elle revient
       const v = ev.type === 'pointerup' ? speed.get() : 0, moved = ev.clientX - x0;
-      const open = v < -FLICK && moved < -SWIPE_FLICK ? true
-        : v > FLICK ? false
-        : x < (wasOpen ? -openW + DEL_W / 2 : -DEL_W / 2);
-      setSwipe(row, open ? -openW : 0, open ? OPEN_MOVE : v > FLICK ? FLICK_BACK_MOVE : BACK_MOVE);
+      const open = v < -SWIPE_SPEED && moved < -SWIPE_FLICK ? true
+        : v > SWIPE_SPEED ? false
+        : x < (wasOpen ? -openW + SWIPE_ENOUGH : -SWIPE_ENOUGH);
+      setSwipe(row, open ? -openW : 0, open ? OPEN_MOVE : v > SWIPE_SPEED ? FLICK_BACK_MOVE : BACK_MOVE);
       if (open) swiped = row; else if (swiped === row) swiped = null;
     };
     const watch = (ev) => {
@@ -958,6 +976,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
         setSwipe(row, x);
       } else { cancel(); if (wasOpen) closeSwiped(); }
     };
+    pressing = true;
     if (!wasOpen) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
@@ -966,12 +985,22 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
   list.addEventListener('click', (e) => {
     if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
   }, true);
+  // l'iPhone ne tient compte que d'un écouteur déjà en place au début du toucher : sans lui, il peut prendre
+  // le geste pour un défilement et l'interrompre, et la carte revient d'où elle vient
+  list.addEventListener('touchmove', (e) => { if (gestureActive && e.cancelable) e.preventDefault(); }, { passive: false });
   list.addEventListener('contextmenu', (e) => e.preventDefault()); // pas de menu à l'appui long
 }
 
 // Déplace un entraînement : seule sa position change (entre ses deux nouveaux voisins)
+// from, to : rangs à l'écran ; la liste a pu changer pendant le geste (synchronisation), on se repère donc aux voisins affichés
 function moveWorkout(from, to) {
-  const [w] = workouts.splice(from, 1);
+  const ids = [...$('.list').children].map((li) => li.dataset.id);
+  const [id] = ids.splice(from, 1);
+  const w = workouts.find((x) => x.id === id);
+  if (!w) return; // supprimé ailleurs entre-temps
+  workouts.splice(workouts.indexOf(w), 1);
+  const above = workouts.findIndex((x) => x.id === ids[to - 1]), below = workouts.findIndex((x) => x.id === ids[to]);
+  to = above >= 0 ? above + 1 : below >= 0 ? below : Math.min(to, workouts.length);
   workouts.splice(to, 0, w);
   const before = workouts[to - 1], after = workouts[to + 1];
   w.position = before && after ? (before.position + after.position) / 2
@@ -1967,8 +1996,8 @@ async function sync() {
     mergeRemote([...rows.values()]);
     saveWorkouts();
     setSyncState('ok');
-    if (!P && !gestureActive && !location.hash.startsWith('#/edit/')) renderHome();
-    else if (!P && !gestureActive && before) refreshEditor(before);
+    if (!location.hash.startsWith('#/edit/')) refreshHome();
+    else if (!P && before) refreshEditor(before);
   } catch (e) {
     console.warn('Sync failed', e);
     setSyncState('error');
@@ -1990,7 +2019,7 @@ function refreshEditor(before) {
   redrawEditor();
 }
 function redrawEditor() {
-  if (!editorStale || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
+  if (!editorStale || onCard() || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
   editorStale = false;
   const y = window.scrollY;
   renderEdit(draft.id);
