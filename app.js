@@ -1146,7 +1146,10 @@ function startWorkout(w, { enter = true } = {}) {
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
-  document.documentElement.requestFullscreen?.().catch(() => {});
+  // en plein écran, Android accepte de bloquer la rotation ; sur iPhone, c'est impossible (voir .turn-phone)
+  document.documentElement.requestFullscreen?.().then(() => {
+    if (matchMedia('(pointer: coarse) and (max-width: 599px)').matches) return screen.orientation?.lock?.('portrait');
+  }).catch(() => {});
 
   if (resume) {
     // après la préparation, la phase interrompue repart à la seconde où elle s'était arrêtée

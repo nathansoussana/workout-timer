@@ -49,6 +49,7 @@ const STRINGS = {
     previous: 'Previous',
     pause: 'Pause',
     resume: 'Resume',
+    turnPhone: 'Turn your phone upright',
     overview: 'Workout overview',
     currentStep: 'Current step',
     next: 'Next',
@@ -132,6 +133,7 @@ const STRINGS = {
     previous: 'Précédent',
     pause: 'Pause',
     resume: 'Reprendre',
+    turnPhone: 'Remets ton téléphone à la verticale',
     overview: 'Aperçu de la séance',
     currentStep: 'En cours',
     next: 'Suivant',
@@ -215,6 +217,7 @@ const STRINGS = {
     previous: 'Zurück',
     pause: 'Pause',
     resume: 'Fortsetzen',
+    turnPhone: 'Dreh dein Handy ins Hochformat',
     overview: 'Trainingsübersicht',
     currentStep: 'Aktuell',
     next: 'Weiter',
@@ -291,5 +294,13 @@ function applyLang(l) {
   pluralRules = new Intl.PluralRules(l);
   document.documentElement.lang = l;
   localStorage.setItem(KEY_LANG, l);
+  labelTurnPhone();
   return true;
 }
+
+// message affiché quand le téléphone est à l'horizontale (voir .turn-phone)
+function labelTurnPhone() {
+  const p = document.querySelector('.turn-phone p');
+  if (p) p.textContent = t('turnPhone');
+}
+labelTurnPhone();
