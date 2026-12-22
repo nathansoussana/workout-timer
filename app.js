@@ -1180,10 +1180,7 @@ function startWorkout(w, { enter = true } = {}) {
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
       <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
-    <div class="p-paused"><div>
-      <span>${t('paused')}</span>
-      <button class="p-restart" data-restart>${t('restartWorkout')}</button>
-    </div></div>
+    <div class="p-paused"><span>${t('paused')}</span></div>
     <div class="p-end">
       <div class="trophy">🎉</div>
       <h2>${t('wellDone')}</h2>
