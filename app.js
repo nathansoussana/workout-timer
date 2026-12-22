@@ -1240,8 +1240,8 @@ function goSeg(i, ts) {
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
-  // avec plusieurs tours, le sous-titre commence par le tour en cours : « Tour 2 · 3 / 5 »
-  // (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine)
+  // le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine) :
+  // sur le chrono, seulement pendant l'effort ; l'aperçu l'affiche à toutes les phases
   P.roundLabel = roundsOf(P.w) > 1 ? esc(t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 })) : '';
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
@@ -1262,7 +1262,8 @@ function goSeg(i, ts) {
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
   P.subNext = u.next.innerHTML; // sans le tour : l'aperçu compose son propre sous-titre
-  if (P.roundLabel) u.next.innerHTML = `${P.roundLabel} · ${u.next.innerHTML}`;
+  // pendant l'effort, le sous-titre passe au-dessus du nom (voir .phase-work .p-next) : « Tour 2 · 3 / 5 »
+  if (P.roundLabel && seg.type === 'work') u.next.innerHTML = `${P.roundLabel} · ${u.next.innerHTML}`;
   updateOverview();
 }
 
