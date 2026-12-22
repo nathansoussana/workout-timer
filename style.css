@@ -529,7 +529,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ov-row.past { color: var(--muted); font-weight: 500; }
 .ov-row.past .ov-num i { display: none; }
 .ov-row.past .ov-num .ico { display: block; }
-/* en cours : fond de la couleur de la phase ; à suivre (pendant un repos) : simple contour */
+/* en cours : fond de la couleur de la phase */
 .ov-row.now { background: color-mix(in srgb, var(--c) 16%, transparent); font-weight: 800; }
 .ov-row.now .ov-num { color: var(--c); font-weight: 800; }
-.ov-row.soon { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.ov-pause.now { color: var(--c); }

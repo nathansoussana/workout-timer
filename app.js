@@ -1287,30 +1287,35 @@ function closeOverview() {
   $('[data-overview]', P.el).focus({ preventScroll: true });
 }
 // à chaque changement de phase : l'en-tête, les coches et la ligne mise en évidence
-// (pendant un repos ou la préparation : l'exercice ou la pause qui suit)
 function updateOverview() {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
   $('.ov-sub', o.el).innerHTML = P.ui.next.innerHTML;
-  const old = o.at;
-  o.at = null;
+  // l'utilisateur a-t-il fait défiler la liste loin de l'étape en cours ?
+  const old = o.at, box = o.list.getBoundingClientRect(), r0 = old?.getBoundingClientRect();
+  const away = o.moved && r0 && (r0.bottom < box.top || r0.top > box.bottom);
+  o.extra?.remove();
+  o.extra = o.at = null;
+  let next = null;
   for (const r of o.rows) {
-    const k = P.segs.indexOf(r.seg);
-    const here = !o.at && k >= P.idx;
-    if (here) o.at = r.li;
+    const k = P.segs.indexOf(r.seg), now = k === P.idx;
+    if (now) o.at = r.li;
+    if (k > P.idx) next ??= r.li;
     r.li.classList.toggle('past', k < P.idx);
-    r.li.classList.toggle('now', k === P.idx);
-    r.li.classList.toggle('soon', here && k > P.idx);
-    if (k === P.idx) r.li.setAttribute('aria-current', 'step'); else r.li.removeAttribute('aria-current');
+    r.li.classList.toggle('now', now);
+    if (now) r.li.setAttribute('aria-current', 'step'); else r.li.removeAttribute('aria-current');
   }
-  if (!o.at || o.at === old) return;
-  // la liste suit la séance, sauf si l'utilisateur l'a fait défiler pour regarder ailleurs
-  const box = o.list.getBoundingClientRect();
-  if (old && o.moved) {
-    const r = old.getBoundingClientRect();
-    if (r.bottom < box.top || r.top > box.bottom) return;
+  if (!o.at && next) {
+    // repos habituel ou préparation : absents de la liste, ils y ont une ligne le temps qu'ils durent
+    const li = document.createElement('li');
+    li.className = 'ov-row ov-pause now';
+    li.setAttribute('aria-current', 'step');
+    li.innerHTML = `<span class="ov-num"></span><span class="ov-name">${P.ui.name.innerHTML}</span>`;
+    next.before(li);
+    o.extra = o.at = li;
   }
+  if (!o.at || away) return;
   o.moved = false;
   const top = o.list.scrollTop + o.at.getBoundingClientRect().top - box.top - box.height * .3;
   o.list.scrollTo({ top, behavior: old && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
