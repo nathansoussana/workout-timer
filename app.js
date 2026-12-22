@@ -52,6 +52,8 @@ const roundRestOf = (w) => w.roundRest ?? ROUND_REST.def;
 // Avant ce réglage, la pause placée en fin de liste servait de pause entre les tours (et sans elle, le repos
 // habituel). Une seule fois par entraînement (roundRest encore vide), on reporte cela dans le réglage, pour
 // que la séance reste la même ; la pause de fin de liste est retirée. Renvoie true si l'entraînement a changé.
+// Au chargement, la conversion reste locale : elle n'est renvoyée en ligne qu'à partir de la version en ligne
+// (fromRowMigrated), pour ne jamais écraser des modifications faites entre-temps sur un autre appareil.
 function migrateRoundRest(w) {
   if (w.roundRest != null) return false;
   const items = w.exercises || [];
@@ -65,7 +67,6 @@ function migrateRoundRest(w) {
   } else {
     w.roundRest = ROUND_REST.def;
   }
-  w.dirty = true;
   return true;
 }
 // « 6 exercices », ou « 6 exercices × 3 » quand il y a plusieurs tours
@@ -240,6 +241,7 @@ function renderHome() {
    Éditeur
    ========================================================= */
 function renderEdit(id) {
+  editorStale = false;
   let w = workouts.find((x) => x.id === id);
   if (!w) {
     if (id !== 'new') { location.hash = '#/'; return; }
@@ -1246,7 +1248,7 @@ const fromRow = (r) => ({
   synced: true, dirty: false,
 });
 // une ligne venue d'un appareil qui n'avait pas encore le réglage : on la convertit (puis on la renvoie)
-const fromRowMigrated = (r) => { const w = fromRow(r); if (migrateRoundRest(w)) roundRestMigrated = true; return w; };
+const fromRowMigrated = (r) => { const w = fromRow(r); if (migrateRoundRest(w)) { w.dirty = true; roundRestMigrated = true; } return w; };
 let roundRestMigrated = false;
 
 async function initAuth() {
@@ -1305,22 +1307,33 @@ async function sync() {
       if (error) throw error;
       saveDeletes(loadDeletes().filter((id) => !dels.includes(id)));
     }
-    // 2. envoi des entraînements modifiés (et de ceux créés avant la connexion)
+    // 2. lecture de la version en ligne
+    const { data, error } = await sb.from('workouts').select('*');
+    if (error) throw error;
+    const rows = new Map(data.map((r) => [r.id, r]));
+    // 3. envoi des entraînements modifiés ici (et de ceux créés avant la connexion) ;
+    //    si un autre appareil a modifié le même entraînement plus récemment, sa version l'emporte
     workouts.forEach((w) => { if (!w.synced) w.dirty = true; });
+    for (const w of workouts) {
+      const r = rows.get(w.id);
+      if (w.dirty && r && Date.parse(r.updated_at) > (w.updatedAt || 0)) w.dirty = false;
+    }
     const dirty = workouts.filter((w) => w.dirty);
     if (dirty.length) {
       const stamps = new Map(dirty.map((w) => [w, w.updatedAt]));
-      const { error } = await sb.from('workouts').upsert(dirty.map(toRow));
-      if (error) throw error;
+      const sent = dirty.map(toRow);
+      const { error: upErr } = await sb.from('workouts').upsert(sent);
+      if (upErr) throw upErr;
       dirty.forEach((w) => { w.synced = true; if (w.updatedAt === stamps.get(w)) w.dirty = false; });
+      for (const r of sent) rows.set(r.id, r); // ce qui vient d'être envoyé est désormais la version en ligne
     }
-    // 3. récupération de la version en ligne
-    const { data, error } = await sb.from('workouts').select('*');
-    if (error) throw error;
-    mergeRemote(data);
+    // 4. fusion
+    const before = draft && !draft._new ? JSON.stringify(toRow(draft)) : null;
+    mergeRemote([...rows.values()]);
     saveWorkouts();
     setSyncState('ok');
     if (!P && !gestureActive && !location.hash.startsWith('#/edit/')) renderHome();
+    else if (!P && !gestureActive && before) refreshEditor(before);
   } catch (e) {
     console.warn('Sync failed', e);
     setSyncState('error');
@@ -1329,6 +1342,27 @@ async function sync() {
     if (syncAgain) { syncAgain = false; sync(); }
   }
 }
+
+// L'éditeur est ouvert sur un entraînement modifié depuis un autre appareil : on le redessine,
+// sauf pendant une saisie (le nom, un exercice), pour ne pas perdre ce qui est en train d'être tapé.
+let editorStale = false; // une mise à jour attend la fin d'une saisie
+const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !!a.value; };
+function refreshEditor(before) {
+  if (!location.hash.startsWith('#/edit/')) return;
+  if (!workouts.includes(draft)) { location.hash = '#/'; return; } // supprimé ailleurs
+  if (JSON.stringify(toRow(draft)) === before) return;
+  editorStale = true;
+  redrawEditor();
+}
+function redrawEditor() {
+  if (!editorStale || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
+  editorStale = false;
+  const y = window.scrollY;
+  renderEdit(draft.id);
+  window.scrollTo(0, y);
+}
+// la saisie terminée, l'éditeur rattrape ce qui a changé ailleurs entre-temps
+document.addEventListener('focusout', () => setTimeout(redrawEditor, 0));
 
 function mergeRemote(rows) {
   const remote = new Map(rows.map((r) => [r.id, r]));
