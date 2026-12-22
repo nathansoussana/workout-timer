@@ -832,7 +832,9 @@ async function requestWakeLock() {
 }
 function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') scheduleSync(0);
+  // de retour au premier plan : sur téléphone, la connexion temps réel a pu être coupée en arrière-plan
+  // sans que la page le sache ; on la rouvre (une resynchronisation suit l'abonnement)
+  if (document.visibilityState === 'visible') { startRealtime(); scheduleSync(0); }
   else saveProgress();
   if (P && document.visibilityState === 'visible') { requestWakeLock(); if (actx?.state === 'suspended') actx.resume(); }
 });
@@ -1287,6 +1289,14 @@ function startRealtime() {
     .subscribe((status) => { if (status === 'SUBSCRIBED') scheduleSync(0); });
 }
 
+// filet de sécurité : tant que l'app est à l'écran, une resynchronisation toutes les 30 s,
+// et un réabonnement si la connexion temps réel est tombée
+setInterval(() => {
+  if (!sb || !user || document.visibilityState !== 'visible') return;
+  if (rtChannel?.state !== 'joined') startRealtime();
+  scheduleSync(0);
+}, 30000);
+
 function scheduleSync(delay = 800) {
   if (!sb || !user) return;
   clearTimeout(syncTimer);
@@ -1393,6 +1403,8 @@ function syncLabel() {
 }
 
 /* ---------- Feuille « compte » ---------- */
+// numéro de version (le ?v= de app.js), affiché discrètement dans la feuille « compte »
+const APP_VERSION = new URL(document.querySelector('script[src*="app.js"]')?.src || location.href).searchParams.get('v') || '?';
 let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
 
 function openAccount() {
@@ -1435,6 +1447,7 @@ function renderAccount() {
       ${body}
       ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
       ${langPickerHTML()}
+      <p class="app-version">v${APP_VERSION}</p>
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
 }
