@@ -37,7 +37,13 @@ function leaveRow(li, done) {
 function fadeAway(el, ms) {
   if (calmMotion()) { el.remove(); return; }
   el.inert = true;
-  el.querySelector('.sheet.enter')?.classList.remove('enter');
+  const sheet = el.querySelector('.sheet.enter');
+  if (sheet) {
+    // fermé pendant qu'il monte encore : il redescend de là où il est
+    const { transform } = getComputedStyle(sheet);
+    sheet.classList.remove('enter');
+    if (transform !== 'none') sheet.style.transform = transform;
+  }
   el.classList.add('closing');
   setTimeout(() => el.remove(), ms);
 }
@@ -1278,7 +1284,7 @@ const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à
 const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les autres lignes (.ov-row)
 const OV_GAP = 10;     // l'étape en cours est tout en haut de la liste, à cette distance du bord ; les étapes passées sont au-dessus, hors de l'écran
 
-function openOverview() {
+function openOverview({ dragged = false } = {}) {
   if (!P || P.done || P.overview) return;
   const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
   const many = roundsOf(P.w) > 1;
@@ -1293,7 +1299,7 @@ function openOverview() {
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
   el.innerHTML = `
-    <div class="sheet enter overview" role="dialog" aria-modal="true" aria-label="${t('overview')}">
+    <div class="sheet ${dragged ? '' : 'enter'} overview" role="dialog" aria-modal="true" tabindex="-1" aria-label="${t('overview')}">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="ov-head">
         <div class="ov-time"></div>
@@ -1311,6 +1317,7 @@ function openOverview() {
     markTop: 0, markH: 0, anim: null,
     exploring: false, // l'utilisateur fait défiler : la liste ne bouge plus toute seule
     holding: false, lastUser: 0, lastSet: 0,
+    opener: document.activeElement, // retrouvera le focus à la fermeture
   };
   el.addEventListener('click', (e) => {
     e.stopPropagation(); // rien de ce qui est touché ici n'agit sur le chrono
@@ -1338,58 +1345,118 @@ function openOverview() {
   updateOverview(true);
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
   new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list, { box: 'border-box' });
-  $('[data-close-sheet]', el).focus({ preventScroll: true });
+  // le panneau lui-même, pas la croix : ouvert au doigt, elle serait entourée comme au clavier
+  $('.sheet', el).focus({ preventScroll: true });
 }
 
-// glisser un doigt vers le haut, n'importe où sur le chrono, ouvre l'aperçu (tirer son en-tête vers le bas le ferme)
-const SWIPE_UP = 50;    // distance à parcourir, en px
+/* Panneau tiré au doigt : il suit le mouvement, et le fond s'assombrit à mesure qu'il monte. */
+const wideScreen = () => matchMedia('(min-width: 600px)').matches; // le panneau est alors au centre : il ne se tire pas
+const PULL = 110;       // distance qui suffit pour ouvrir ou fermer, en px…
+const FLICK = .4;       // … ou un coup sec : vitesse au relâchement, en px par ms (et au moins 30 px)
+function placeSheet(sheet, y) {
+  const h = sheet.offsetHeight;
+  y = Math.min(h, Math.max(0, y));
+  sheet.style.transition = sheet.parentElement.style.transition = 'none';
+  sheet.style.transform = `translateY(${y}px)`;
+  sheet.parentElement.style.backgroundColor = `rgba(0,0,0,${(.45 * (1 - y / h)).toFixed(3)})`;
+}
+// relâché : le panneau finit de monter (sans animation si l'appareil le demande, voir style.css)
+function raiseSheet(sheet) {
+  sheet.style.transition = 'transform .3s cubic-bezier(.2,.8,.2,1)';
+  sheet.parentElement.style.transition = 'background-color .3s';
+  sheet.style.transform = sheet.parentElement.style.backgroundColor = '';
+}
+// vitesse verticale du doigt sur les derniers instants (positive vers le bas)
+function speedometer() {
+  let pts = [];
+  return {
+    add(y) { const now = performance.now(); pts = pts.filter((p) => now - p.t < 100); pts.push({ t: now, y }); },
+    get() {
+      const last = pts.at(-1), first = pts[0];
+      if (!last || performance.now() - last.t > 100) return 0; // le doigt s'était arrêté
+      return (last.y - first.y) / Math.max(1, last.t - first.t);
+    },
+  };
+}
+
+// glisser un doigt vers le haut, n'importe où sur le chrono, tire l'aperçu depuis le bas de l'écran
+const SWIPE_START = 10; // au-delà, le doigt tire le panneau
 const HOME_EDGE = 40;   // bas de l'écran : réservé au geste de l'iPhone pour quitter l'app
 function bindSwipeUp(el) {
-  let from = null;
+  let from = null, pull = null; // pull : le panneau suit le doigt { o, sheet, y0, up, speed }
   const passive = { passive: true };
   el.addEventListener('touchstart', (e) => {
+    if (pull) return; // un second doigt ne change rien
     const p = e.touches[0];
     from = e.touches.length === 1 && P && !P.done && !P.overview && p.clientY < innerHeight - HOME_EDGE
       && !e.target.closest('[data-scrub]') ? { x: p.clientX, y: p.clientY } : null;
   }, passive);
   el.addEventListener('touchmove', (e) => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (pull) {
+      if (P?.overview !== pull.o) { pull = null; return; } // fermé entre-temps (fin de la séance)
+      pull.up = pull.y0 - y;
+      pull.speed.add(y);
+      placeSheet(pull.sheet, pull.sheet.offsetHeight - pull.up);
+      return;
+    }
     if (!from) return;
-    const up = from.y - e.touches[0].clientY, side = Math.abs(e.touches[0].clientX - from.x);
-    if (side > 30 && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
-    if (up >= SWIPE_UP && up > side * 1.5) { from = null; openOverview(); }
+    const up = from.y - y, side = Math.abs(x - from.x);
+    if (side > SWIPE_START && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
+    if (up < SWIPE_START || up < side * 1.5) return;
+    if (wideScreen()) { if (up >= 50) { from = null; openOverview(); } return; }
+    from = null;
+    openOverview({ dragged: true });
+    const sheet = $('.sheet', P.overview.el);
+    pull = { o: P.overview, sheet, y0: y, up: 0, speed: speedometer() };
+    pull.speed.add(y);
+    placeSheet(sheet, sheet.offsetHeight);
   }, passive);
-  for (const type of ['touchend', 'touchcancel']) el.addEventListener(type, () => { from = null; }, passive);
+  const end = (e) => {
+    from = null;
+    if (!pull) return;
+    const { o, sheet, up, speed } = pull, v = -speed.get();
+    pull = null;
+    if (P?.overview !== o) return;
+    const open = e.type === 'touchend' && v > -FLICK && (up > PULL || (up > 30 && v > FLICK));
+    if (open) raiseSheet(sheet); else closeOverview();
+  };
+  el.addEventListener('touchend', end, passive);
+  el.addEventListener('touchcancel', end, passive);
 }
 
 function closeOverview() {
   if (!P?.overview) return;
-  const { el } = P.overview;
+  const { el, opener } = P.overview;
   P.overview = null;
-  $('[data-overview]', P.el).focus({ preventScroll: true });
+  if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
   fadeAway(el, SHEET_OUT_MS); // le panneau redescend, sans bloquer le chrono
 }
 
 // tirer l'en-tête vers le bas ferme le panneau ; relâché trop tôt, il remonte
 function bindSheetDrag(head, sheet) {
-  let y0 = null, t0 = 0, dy = 0;
+  let y0 = null, dy = 0, speed;
   head.addEventListener('pointerdown', (e) => {
-    if (e.button || matchMedia('(min-width: 600px)').matches) return; // grand écran : le panneau est au centre
-    y0 = e.clientY; t0 = performance.now(); dy = 0;
-    sheet.style.transition = 'none';
+    if (e.button || wideScreen()) return;
+    y0 = e.clientY; dy = 0;
+    speed = speedometer();
+    speed.add(y0);
     try { head.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ }
   });
   head.addEventListener('pointermove', (e) => {
     if (y0 === null) return;
     dy = Math.max(0, e.clientY - y0);
-    sheet.style.transform = dy ? `translateY(${dy}px)` : '';
+    speed.add(e.clientY);
+    sheet.classList.remove('enter');
+    placeSheet(sheet, dy);
   });
   const end = (e) => {
     if (y0 === null) return;
     y0 = null;
-    const speed = dy / Math.max(1, performance.now() - t0); // px par ms
-    if (e.type === 'pointerup' && (dy > 110 || (dy > 30 && speed > .5))) { closeOverview(); return; }
-    sheet.style.transition = calmMotion() ? 'none' : 'transform .25s cubic-bezier(.2,.8,.2,1)';
-    sheet.style.transform = '';
+    if (!dy) return;
+    const v = speed.get();
+    if (e.type === 'pointerup' && v > -FLICK && (dy > PULL || (dy > 30 && v > FLICK))) closeOverview();
+    else raiseSheet(sheet);
   };
   head.addEventListener('pointerup', end);
   head.addEventListener('pointercancel', end);
