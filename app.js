@@ -1846,7 +1846,7 @@ function showPauseState() {
   if (P.mark?.seg === seg && Math.abs(P.mark.el - el) < .5) P.mark = null;
   const m = P.mark, state = $('.p-state', P.el), back = $('.p-back', P.el);
   state.classList.toggle('at', !!m);
-  state.innerHTML = m ? `<b>${esc(segName(seg))}</b><i>${segLeft(seg, el)}</i>` : t('paused');
+  state.innerHTML = m ? `<b>${esc(segName(seg))}</b>` : t('paused');
   back.hidden = !m || m.seg.type === 'prep'; // avant le premier exercice, il n'y a rien à retrouver
   if (!back.hidden) {
     const label = m.seg.type === 'work' ? t('backTo', { name: esc(m.seg.item.name) }) : t(m.seg.pause ? 'backToBreak' : 'backToRest');
