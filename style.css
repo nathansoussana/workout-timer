@@ -410,7 +410,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
   /* au-dessus de la barre de progression et des boutons */
   padding-bottom: calc(env(safe-area-inset-bottom) + 160px + 4.5vh);
-  background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
   pointer-events: none; z-index: 1;
 }
 .p-state { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
@@ -422,6 +422,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-paused b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .p-paused i { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
 .player.paused .p-paused { opacity: 1; visibility: visible; }
+/* le flou est posé sur le contenu, pas sur le voile (backdrop-filter) : l'iPhone y garde une image figée,
+   et ne montrait pas l'étape changée pendant la pause */
+.p-head, .ring-wrap { transition: filter .18s; }
+.player.paused .p-head, .player.paused .ring-wrap { filter: blur(3px); }
 .p-ctrl { z-index: 2; } /* les boutons restent nets au-dessus du voile */
 
 .p-end {
