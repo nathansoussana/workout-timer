@@ -472,6 +472,14 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   font-size: 17px;
 }
 .sheet input:focus { border-color: var(--work); }
+.sheet input.code-input { letter-spacing: 0.3em; font-variant-numeric: tabular-nums; font-weight: 700; }
+.sheet input.code-input::placeholder { letter-spacing: normal; font-weight: 400; }
+/* « Mot de passe oublié ? », discret, aligné à droite sous le mot de passe */
+.forgot-link { align-self: flex-end; margin: -2px 2px 2px; padding: 4px 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+.form-info { margin-top: 14px; line-height: 1.4; color: var(--muted); font-weight: 600; text-align: center; }
+.link-row { display: flex; justify-content: center; gap: 24px; margin-top: 16px; }
+.link-row .link-btn { margin: 0; }
+.link-btn:disabled { opacity: .5; }
 .sheet .btn { width: 100%; margin-top: 4px; }
 .resume-sheet .btn + .btn { margin-top: 10px; }
 .resume-sheet .btn .ico { width: 18px; height: 18px; }

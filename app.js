@@ -1990,7 +1990,7 @@ function syncLabel() {
 let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
 
 function openAccount() {
-  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', busy: false };
+  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', info: '', busy: false };
   acct.el.className = 'sheet-backdrop';
   acct.el.addEventListener('click', onAccountClick);
   acct.el.addEventListener('submit', onAccountSubmit);
@@ -2007,14 +2007,14 @@ function renderAccount() {
   let body;
   if (!sb) {
     body = `<h2>${t('account')}</h2><p class="muted">${t('offlineAccount')}</p>`;
-  } else if (user && acct.confirmDelete) {
+  } else if (user && !acct.finishing && acct.confirmDelete) {
     body = `
       <h2>${t('deleteAccountTitle')}</h2>
       <p class="muted">${t('deleteAccountWarn')}</p>
       <button class="btn danger" data-delete-confirm ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'deleteAccountConfirm')}</button>
       ${err}
       <button class="btn sheet-cancel" data-delete-cancel ${busy ? 'disabled' : ''}>${t('cancel')}</button>`;
-  } else if (user) {
+  } else if (user && !acct.finishing) {
     body = `
       <h2>${t('yourAccount')}</h2>
       <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i><span>${t('signedInAs', { email: esc(user.email) })}</span></p>
@@ -2022,6 +2022,33 @@ function renderAccount() {
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>
       ${err}
       <button class="link-btn danger-link" data-delete-account ${busy ? 'disabled' : ''}>${t('deleteAccount')}</button>`;
+  } else if (mode === 'forgot') {
+    body = `
+      <h2>${t('forgotTitle')}</h2>
+      <p class="muted">${t('forgotText')}</p>
+      <form novalidate>
+        <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required data-autofocus>
+        <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'sendCode')}</button>
+      </form>
+      ${err}
+      <button class="link-btn" data-back>${t('back')}</button>`;
+  } else if (mode === 'reset' || mode === 'verify') {
+    // un code à 6 chiffres reçu par e-mail : pour choisir un nouveau mot de passe, ou pour valider l'adresse d'un nouveau compte
+    const reset = mode === 'reset';
+    body = `
+      <h2>${t(reset ? 'resetTitle' : 'verifyTitle')}</h2>
+      <p class="muted">${t(reset ? 'resetText' : 'verifyText', { email: esc(acct.email) })} ${t('spamHint')}</p>
+      <form novalidate>
+        <input type="email" name="username" autocomplete="username" value="${esc(acct.email)}" hidden>
+        <input type="text" name="code" class="code-input" placeholder="${t('codePlaceholder')}" inputmode="numeric" autocomplete="one-time-code" maxlength="${CODE_LEN + 2}" required data-autofocus>
+        ${reset ? `<input type="password" name="password" placeholder="${t('newPassword')}" autocomplete="new-password" required>` : ''}
+        <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : reset ? 'changePassword' : 'verifyButton')}</button>
+      </form>
+      ${err}${acct.info ? `<p class="form-info" role="status">${acct.info}</p>` : ''}
+      <div class="link-row">
+        <button class="link-btn" data-resend ${acct.resending ? 'disabled' : ''}>${t('resendCode')}</button>
+        <button class="link-btn" data-back>${t('back')}</button>
+      </div>`;
   } else {
     const up = mode === 'signup';
     body = `
@@ -2030,16 +2057,20 @@ function renderAccount() {
       <form novalidate>
         <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
         <input type="password" name="password" placeholder="${t(up ? 'passwordMin' : 'password')}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
+        ${up ? '' : `<button type="button" class="forgot-link" data-forgot>${t('forgotPassword')}</button>`}
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : up ? 'createAccount' : 'signIn')}</button>
       </form>
       ${err}
       <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
   // ce que montre le panneau (connexion, création, compte, confirmation de suppression…)
-  const view = !sb ? 'offline' : user ? (acct.confirmDelete ? 'delete' : 'account') : mode;
+  const view = !sb ? 'offline' : user && !acct.finishing ? (acct.confirmDelete ? 'delete' : 'account') : mode;
   const swapped = acct.shown && acct.view !== view;
   acct.view = view;
   const h0 = acct.shown ? acct.el.querySelector('.sheet')?.offsetHeight : 0;
+  // même vue redessinée (erreur, attente…) : ce qui était tapé reste en place
+  const typed = swapped ? {} : Object.fromEntries([...acct.el.querySelectorAll('input[name]')].map((i) => [i.name, i.value]));
+  if (acct.clearCode) { delete typed.code; acct.clearCode = false; }
   acct.el.innerHTML = `
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
@@ -2047,7 +2078,10 @@ function renderAccount() {
       ${langPickerHTML()}
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
+  for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
   morphSheet(acct.el.querySelector('.sheet'), h0, swapped);
+  // nouvelle étape (code, adresse) : le curseur y est déjà
+  if (swapped && matchMedia('(hover: hover)').matches) acct.el.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
 }
 
 /* Le contenu d'un panneau ouvert change : le panneau glisse doucement vers sa nouvelle hauteur
@@ -2077,38 +2111,110 @@ function onAccountClick(e) {
     chooseLang(pick.dataset.lang);
     return;
   }
+  if (e.target.closest('[data-forgot]')) { goToStep('forgot'); return; }
+  if (e.target.closest('[data-back]')) { goToStep('signin'); return; }
+  if (e.target.closest('[data-resend]')) { resendCode(); return; }
   if (e.target.closest('[data-signout]')) signOut();
   if (e.target.closest('[data-delete-account]')) { acct.confirmDelete = true; acct.error = ''; renderAccount(); }
   if (e.target.closest('[data-delete-cancel]')) { acct.confirmDelete = false; acct.error = ''; renderAccount(); }
   if (e.target.closest('[data-delete-confirm]')) deleteAccount();
 }
 
+const CODE_LEN = 6; // longueur des codes envoyés par e-mail (réglage « Email OTP length » de Supabase)
+const validEmail = (s) => /^\S+@\S+\.\S+$/.test(s);
+
+// passe à une autre étape du panneau (mot de passe oublié, code…), sans message de l'étape précédente
+function goToStep(mode) {
+  const typed = acct.el.querySelector('input[name=email]')?.value.trim();
+  if (typed) acct.email = typed;
+  acct.mode = mode; acct.error = ''; acct.info = '';
+  renderAccount();
+}
+
+// envoie une requête au compte en affichant l'attente ; rend l'erreur (déjà affichée) ou null
+async function accountRequest(run) {
+  acct.busy = true; acct.error = ''; acct.info = ''; renderAccount();
+  const { data, error } = await run();
+  if (!acct) return { data, error: error || {} };
+  acct.busy = false;
+  if (error) { acct.error = authErrorMessage(error); renderAccount(); }
+  return { data, error };
+}
+
 async function onAccountSubmit(e) {
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, mode = acct.mode;
+  const fail = (key) => { acct.error = t(key); acct.info = ''; renderAccount(); };
+  if (mode === 'forgot') {
+    const email = f.email.value.trim();
+    acct.email = email;
+    if (!validEmail(email)) return fail('invalidEmail');
+    const { error } = await accountRequest(() => sb.auth.resetPasswordForEmail(email));
+    if (!error) goToStep('reset');
+    return;
+  }
+  if (mode === 'reset' || mode === 'verify') {
+    const code = f.code.value.replace(/\D/g, ''), password = f.password?.value;
+    if (code.length !== CODE_LEN) return fail('invalidCode');
+    if (mode === 'reset' && password.length < 6) return fail('shortPassword');
+    // le code ouvre une session : le panneau reste sur cette étape jusqu'au bout (pas de bascule sur « Ton compte »)
+    acct.finishing = true;
+    const { error } = await accountRequest(() => sb.auth.verifyOtp({ email: acct.email, token: code, type: mode === 'reset' ? 'recovery' : 'signup' }));
+    if (error) { if (acct) { acct.finishing = false; acct.clearCode = true; renderAccount(); } return; }
+    if (mode === 'reset') {
+      // le code a ouvert une session : on y enregistre le nouveau mot de passe
+      const { error: upErr } = await accountRequest(() => sb.auth.updateUser({ password }));
+      if (upErr && upErr.code !== 'same_password') { if (acct) acct.finishing = false; return; }
+    }
+    closeAccount();
+    showToast(t(mode === 'reset' ? 'passwordChanged' : 'accountCreated'));
+    return;
+  }
   const email = f.email.value.trim(), password = f.password.value;
   acct.email = email;
-  if (!/^\S+@\S+\.\S+$/.test(email)) { acct.error = t('invalidEmail'); renderAccount(); return; }
-  if (password.length < 6) { acct.error = t('shortPassword'); renderAccount(); return; }
-  acct.busy = true; acct.error = ''; renderAccount();
-  const signup = acct.mode === 'signup';
+  if (!validEmail(email)) return fail('invalidEmail');
+  if (password.length < 6) return fail('shortPassword');
+  const signup = mode === 'signup';
   // la langue est enregistrée dans le compte dès sa création
-  const { error } = signup
+  acct.busy = true; acct.error = ''; renderAccount();
+  const { data, error } = signup
     ? await sb.auth.signUp({ email, password, options: { data: { lang } } })
     : await sb.auth.signInWithPassword({ email, password });
   if (!acct) return;
   acct.busy = false;
-  if (error) {
-    acct.error = authErrorMessage(error);
-    renderAccount();
+  if (error?.code === 'email_not_confirmed') {
+    // compte créé mais adresse jamais validée : on renvoie un code et on le demande
+    await sb.auth.resend({ type: 'signup', email });
+    if (acct) { goToStep('verify'); acct.info = t('codeResent'); renderAccount(); }
+    return;
+  }
+  if (error) { acct.error = authErrorMessage(error); renderAccount(); return; }
+  if (signup && !data.session) {
+    // adresse déjà utilisée : Supabase ne le dit pas (pas d'identité créée), et n'envoie pas de code
+    if (data.user && !data.user.identities?.length) return fail('errAccountExists');
+    goToStep('verify'); // un code vient d'être envoyé pour valider l'adresse
     return;
   }
   closeAccount();
-  showToast(t('signedIn'));
+  showToast(t(signup ? 'accountCreated' : 'signedIn'));
+}
+
+async function resendCode() {
+  if (acct.resending || acct.busy) return;
+  acct.resending = true; acct.error = ''; acct.info = ''; renderAccount();
+  const { error } = acct.mode === 'reset'
+    ? await sb.auth.resetPasswordForEmail(acct.email)
+    : await sb.auth.resend({ type: 'signup', email: acct.email });
+  if (!acct) return;
+  acct.resending = false;
+  if (error) acct.error = authErrorMessage(error); else acct.info = t('codeResent');
+  renderAccount();
 }
 
 function authErrorMessage(error) {
   const m = (error.message || '').toLowerCase();
+  if (error.code === 'otp_expired' || m.includes('token has expired or is invalid')) return t('errCode');
+  if (error.code === 'weak_password') return t('shortPassword');
   if (m.includes('invalid login')) return t('errWrongLogin');
   if (m.includes('already registered') || m.includes('already exists')) return t('errAccountExists');
   if (m.includes('rate limit') || m.includes('security purposes')) return t('errRateLimit');
