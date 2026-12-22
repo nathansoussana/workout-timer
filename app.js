@@ -854,18 +854,46 @@ let actx = null;
 // à l'appareil de mélanger des sons courts, quitte à baisser un peu la musique (Safari 16.4 et plus ; ailleurs, sans effet)
 try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch { /* non supporté */ }
 
+let clock = null; // dernier relevé de l'horloge audio, pour voir si elle avance encore
+
+// À appeler dans un geste de l'utilisateur. Chaque séance part d'un contexte audio neuf : sur iPhone, un ancien
+// contexte peut rester muet après un appel, un passage en arrière-plan ou un changement d'écouteurs
 function unlockAudio() {
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
+    if (actx && actx.state !== 'closed') actx.close().catch(() => {});
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    clock = null;
+    resumeAudio();
     // son silencieux pour débloquer l'audio sur iOS
     const o = actx.createOscillator(), g = actx.createGain();
     g.gain.value = 0; o.connect(g).connect(actx.destination);
     o.start(); o.stop(actx.currentTime + 0.01);
   } catch { /* pas d'audio */ }
 }
+// iOS a aussi un état « interrupted » (appel, Siri, autre app…) en plus de « suspended »
+function resumeAudio() {
+  if (!actx || actx.state === 'running' || actx.state === 'closed') return Promise.resolve();
+  return actx.resume().catch(() => {});
+}
+// Chaque seconde de la séance : relance le son s'il est interrompu, ou si le contexte se dit actif
+// alors que son horloge est figée (bug connu sur iPhone)
+function checkAudio() {
+  if (!actx) return;
+  if (actx.state !== 'running') { clock = null; resumeAudio(); return; }
+  const now = performance.now();
+  if (!clock || clock.t !== actx.currentTime) clock = { t: actx.currentTime, at: now };
+  else if (now - clock.at > 1500) { clock = null; actx.suspend().then(resumeAudio).catch(() => {}); }
+}
 function tone(freq, dur, delay = 0, vol = 0.9) {
   if (!actx) return;
+  if (actx.state !== 'running') {
+    // son interrompu : on le relance, et le bip n'est joué que s'il n'arrive pas trop tard
+    const asked = performance.now();
+    resumeAudio().then(() => {
+      if (actx.state === 'running' && performance.now() - asked < 400) tone(freq, dur, delay, vol);
+    });
+    return;
+  }
   const at = actx.currentTime + delay;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine'; o.frequency.value = freq;
@@ -896,7 +924,7 @@ document.addEventListener('visibilitychange', () => {
   // sans que la page le sache ; on la rouvre (une resynchronisation suit l'abonnement)
   if (document.visibilityState === 'visible') { startRealtime(); scheduleSync(0); }
   else saveProgress();
-  if (P && document.visibilityState === 'visible') { requestWakeLock(); if (actx?.state === 'suspended') actx.resume(); }
+  if (P && document.visibilityState === 'visible') { requestWakeLock(); resumeAudio(); }
 });
 
 /* =========================================================
@@ -1218,6 +1246,7 @@ function draw(now) {
   if (sec !== P.lastSec) {
     const first = P.lastSec === null;
     P.lastSec = sec;
+    if (!P.paused) checkAudio();
     saveProgress({ now: false }); // chaque seconde ici ; en ligne, au plus toutes les 15 s
     // au-delà d'une minute : « 1:30 » plutôt que « 90 », en plus petit pour tenir dans l'anneau
     const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
@@ -1244,7 +1273,7 @@ function togglePause() {
     P.segStart += d;
     P.pausedTotal += d;
     P.paused = false;
-    if (actx?.state === 'suspended') actx.resume();
+    if (actx?.state !== 'running') unlockAudio(); // dans le geste : on repart d'un contexte neuf
   } else {
     P.paused = true;
     P.pausedAt = now;
