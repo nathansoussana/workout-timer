@@ -751,6 +751,10 @@ window.addEventListener('hashchange', () => hideToast(document.querySelector('.t
    L'élément saisi suit le pointeur ; les autres glissent pour lui laisser la place.
    Le DOM n'est modifié qu'au lâcher, ce qui permet de traverser plusieurs places d'un coup. */
 const EASE = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+// retours : un peu plus longs, avec un départ plus doux, pour que la carte ne claque pas en revenant
+const BACK_CURVE = 'cubic-bezier(.35,.3,.2,1)', DROP_MS = 280;
+const OPEN_MOVE = '.22s cubic-bezier(.2,.8,.2,1)', BACK_MOVE = `.32s ${BACK_CURVE}`;
+const FLICK_BACK_MOVE = '.26s cubic-bezier(.2,.8,.2,1)'; // après un coup sec : elle garde son élan
 // Glisser-déposer vertical d'un élément d'une liste ; onDrop(from, to) est appelé une fois posé.
 // startY : là où le doigt ou la souris a attrapé l'élément ; currentY : où il est maintenant.
 function startDragSort(list, item, startY, onDrop, currentY = startY) {
@@ -813,13 +817,13 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
     document.documentElement.classList.remove('grabbing');
     // l'élément se pose en douceur dans sa nouvelle place
     item.classList.add('dropped');
-    item.style.transition = `${EASE.replace('transform', 'translate')}, ${EASE.replace('transform', 'scale')}`;
+    item.style.transition = `translate ${DROP_MS}ms ${BACK_CURVE}, scale ${DROP_MS}ms ${BACK_CURVE}`;
     item.style.translate = `0 ${(to - from) * slot}px`;
     item.style.scale = '1';
     setTimeout(() => {
       if (to !== from) navigator.vibrate?.(10);
       onDrop(from, to);
-    }, 220);
+    }, DROP_MS);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
@@ -838,15 +842,16 @@ const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui 
 const SWIPE_FLICK = 16; // un coup sec ouvre la carte s'il a parcouru au moins cette distance, en px
 const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
 const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
-function setSwipe(row, x, animate) {
+// move : durée et courbe du mouvement ; sans rien, la carte est placée aussitôt (elle suit le doigt)
+function setSwipe(row, x, move = '') {
   const face = row.querySelector('.swipe-face');
-  face.style.transition = animate ? EASE : 'none';
+  face.style.transition = move ? `transform ${move}` : 'none';
   face.style.transform = x ? `translateX(${x}px)` : '';
   // chaque bouton grossit à mesure qu'il se découvre : la corbeille, puis Dupliquer
   row.querySelectorAll('.swipe-btn').forEach((b) => {
     const hidden = b.classList.contains('swipe-dup') ? DUP_W : 0;
     const k = Math.min(1, Math.max(0, (-x - hidden) / DEL_W));
-    b.style.transition = animate ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none';
+    b.style.transition = move ? `transform ${move}, opacity ${move}` : 'none';
     b.style.transform = `translateY(-50%) scale(${0.5 + 0.5 * k})`;
     b.style.opacity = k;
   });
@@ -870,7 +875,7 @@ document.addEventListener('click', (e) => {
 }, true);
 function closeSwiped() {
   if (!swiped) return false;
-  if (swiped.isConnected) setSwipe(swiped, 0, true);
+  if (swiped.isConnected) setSwipe(swiped, 0, BACK_MOVE);
   swiped = null;
   return true;
 }
@@ -925,7 +930,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       const open = v < -FLICK && moved < -SWIPE_FLICK ? true
         : v > FLICK ? false
         : x < (wasOpen ? -openW + DEL_W / 2 : -DEL_W / 2);
-      setSwipe(row, open ? -openW : 0, true);
+      setSwipe(row, open ? -openW : 0, open ? OPEN_MOVE : v > FLICK ? FLICK_BACK_MOVE : BACK_MOVE);
       if (open) swiped = row; else if (swiped === row) swiped = null;
     };
     const watch = (ev) => {
@@ -937,7 +942,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
         x = fromX + ev.clientX - grabX;
         if (x < -openW) x = -openW + (x + openW) / 3;
         x = Math.min(0, x);
-        setSwipe(row, x, false);
+        setSwipe(row, x);
         return;
       }
       if (Math.hypot(dx, dy) <= (mouse ? 5 : 8)) return;
@@ -949,7 +954,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
         // elle part d'où elle est, à partir d'ici : pas de saut
         x = fromX = swipeX(row); grabX = ev.clientX;
         speed.add(ev.clientX);
-        setSwipe(row, x, false);
+        setSwipe(row, x);
       } else { cancel(); if (wasOpen) closeSwiped(); }
     };
     if (!wasOpen) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
@@ -1467,18 +1472,21 @@ function bindSwipeUp(el) {
     pull = null;
     if (P?.overview !== o) return;
     const open = e.type === 'touchend' && v > -FLICK && (up > PULL || (up > 30 && v > FLICK));
-    if (open) raiseSheet(sheet); else closeOverview();
+    if (open) raiseSheet(sheet); else closeOverview({ gaveUp: true });
   };
   el.addEventListener('touchend', end, passive);
   el.addEventListener('touchcancel', end, passive);
 }
 
-function closeOverview() {
+function closeOverview({ gaveUp = false } = {}) {
   if (!P?.overview) return;
   const { el, opener } = P.overview;
   P.overview = null;
   if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
-  fadeAway(el, SHEET_OUT_MS); // le panneau redescend, sans bloquer le chrono
+  // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
+  const ms = gaveUp ? 300 : SHEET_OUT_MS;
+  el.style.setProperty('--out', ms + 'ms');
+  fadeAway(el, ms);
 }
 
 // tirer l'en-tête vers le bas ferme le panneau ; relâché trop tôt, il remonte

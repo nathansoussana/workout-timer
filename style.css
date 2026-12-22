@@ -558,8 +558,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* la croix reste au-dessus de l'en-tête, qui se tire */
 .overview .sheet-close { z-index: 1; }
 /* fermeture : le panneau redescend, depuis l'endroit où le doigt l'a laissé */
-.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out .24s ease-in forwards; }
-.closing .sheet { animation: sheet-down .24s ease-in forwards; }
+.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out var(--out, .24s) ease-in forwards; }
+.closing .sheet { animation: sheet-down var(--out, .24s) ease-in forwards; }
 @keyframes backdrop-out { to { background-color: transparent; } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 599px) {
