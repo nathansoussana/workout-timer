@@ -897,22 +897,30 @@ let voiceCache = null, sayTimer = 0;
 // d'une annonce à l'autre
 speech?.getVoices();
 speech?.addEventListener?.('voiceschanged', () => {
-  if (voiceCache?.voice && speech.getVoices().some((v) => v.voiceURI === voiceCache.voice.voiceURI)) return;
+  // déjà choisie : on la garde (la voix système, ou une voix précise tant qu'elle est encore là)
+  if (voiceCache && (!voiceCache.voice || speech.getVoices().some((v) => v.voiceURI === voiceCache.voice.voiceURI))) return;
   voiceCache = null;
 });
-// la meilleure voix disponible dans la langue de l'app (les voix « premium » / « améliorées » d'abord)
+// Voix des annonces, dans la langue de l'app :
+// 1. une voix « Premium » ou « améliorée » téléchargée par l'utilisateur (Réglages › Accessibilité › Contenu énoncé) ;
+// 2. sinon la voix par défaut de cette langue indiquée par le navigateur ;
+// 3. sinon aucune voix imposée (null) : l'appareil prend la voix système choisie pour cette langue.
+// Les voix « mécaniques » (Eddy, Flo, Grandma… et les voix fantaisie d'Apple) ne sont jamais choisies.
+const ROBOT_VOICES = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)\b/i;
 function pickVoice() {
   if (voiceCache?.lang === lang) return voiceCache.voice;
-  const loc = VOICE_LOCALE[lang].toLowerCase();
-  const score = (v) => {
-    const l = v.lang.toLowerCase().replace('_', '-');
-    if (!l.startsWith(lang)) return -1;
-    return (l === loc ? 4 : 0) + (/premium|enhanced|natural|neural|siri/i.test(v.name) ? 8 : 0) + (v.default ? 2 : 0) + (v.localService ? 1 : 0);
-  };
-  const best = (speech?.getVoices() || []).map((v) => [score(v), v]).filter(([s]) => s >= 0).sort((a, b) => b[0] - a[0])[0];
+  const all = speech?.getVoices() || [];
   // liste pas encore chargée : rien n'est retenu, on choisira à la prochaine annonce
-  if (best) voiceCache = { lang, voice: best[1] };
-  return best?.[1] || null;
+  if (!all.length) return null;
+  const loc = VOICE_LOCALE[lang].toLowerCase();
+  const ok = all.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(lang)
+    && !ROBOT_VOICES.test(v.name) && !/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI));
+  const exact = (v) => v.lang.toLowerCase().replace('_', '-') === loc;
+  const quality = (v) => /premium/i.test(v.name + v.voiceURI) ? 2 : /enhanced|améliorée|erweitert/i.test(v.name + v.voiceURI) ? 1 : 0;
+  const good = ok.filter((v) => quality(v)).sort((a, b) => quality(b) - quality(a) || exact(b) - exact(a))[0];
+  const voice = good || ok.find((v) => v.default && exact(v)) || ok.find((v) => v.default) || null;
+  voiceCache = { lang, voice };
+  return voice;
 }
 // dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent.
 // delay 0 : dit tout de suite, dans le geste de l'utilisateur (sur iPhone, une voix lancée juste après un
