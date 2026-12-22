@@ -1,6 +1,6 @@
 {
-  "name": "Workouts",
-  "short_name": "Workouts",
+  "name": "Intervals",
+  "short_name": "Intervals",
   "description": "Interval workout timer",
   "lang": "en",
   "start_url": "./",

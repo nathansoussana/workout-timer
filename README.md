@@ -1,4 +1,4 @@
-# Workouts
+# Intervals
 
 A simple interval workout timer that runs in the browser and can be installed on a phone's home screen.
 
