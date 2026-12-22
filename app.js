@@ -1247,10 +1247,10 @@ function goSeg(i, ts) {
    la séance continue derrière, et toucher une ligne ne change rien.
    Les repos habituels n'y figurent pas, seulement les pauses ajoutées et celles entre les tours.
    Le surlignage, la ligne « Repos » et le défilement avancent ensemble, image par image (stepOverview). */
-const OV_MS = 320, OV_BACK_MS = 450; // durée d'un changement d'étape ; d'un retour à l'étape en cours
+const OV_MS = 450;     // durée d'un changement d'étape, ou d'un retour à l'étape en cours
 const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à l'étape en cours
 const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les autres lignes (.ov-row)
-const OV_ANCHOR = 0.3; // hauteur de l'étape en cours dans la liste (0 : en haut, 1 : en bas)
+const OV_GAP = 10;     // l'étape en cours est tout en haut de la liste, à cette distance du bord ; les étapes passées sont au-dessus, hors de l'écran
 const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function openOverview() {
@@ -1308,10 +1308,11 @@ function openOverview() {
   bindSheetDrag($('.ov-head', el), $('.sheet', el));
   P.el.appendChild(el);
   P.overview = o;
+  o.pad = parseFloat(getComputedStyle(list).paddingBottom);
   $('.ov-time', el).textContent = P.ui.time.textContent;
   updateOverview(true);
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
-  new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list);
+  new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list, { box: 'border-box' });
   $('[data-close-sheet]', el).focus({ preventScroll: true });
 }
 
@@ -1384,7 +1385,7 @@ function updateOverview(opening = false) {
 
 function returnToStep() {
   P.overview.exploring = false;
-  glideOverview(OV_BACK_MS);
+  glideOverview(OV_MS);
 }
 
 // lance le mouvement vers l'étape en cours, à partir de ce qui est affiché (même au milieu d'un autre mouvement)
@@ -1402,7 +1403,8 @@ function stepOverview(now) {
     return;
   }
   const p = a.ms ? Math.min(1, Math.max(0, (now - a.t0) / a.ms)) : 1;
-  const ease = 1 - (1 - p) ** 3;
+  // départ doux : on a le temps de voir la coche avant que l'exercice terminé sorte par le haut
+  const ease = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
   const mix = (from, to) => from + (to - from) * ease;
   const scroll = list.scrollTop;
   let shift = 0; // ce que les lignes au-dessus de l'écran gagnent ou perdent en hauteur
@@ -1419,9 +1421,15 @@ function stepOverview(now) {
   o.markH = mix(a.h, height);
   o.mark.style.transform = `translateY(${o.markTop}px)`;
   o.mark.style.height = o.markH + 'px';
+  // au premier exercice d'un tour, le titre du tour reste visible au-dessus
+  let head = o.at.previousElementSibling;
+  while (o.extras.some((x) => x.li === head)) head = head.previousElementSibling;
+  const goal = Math.max(0, (head?.classList.contains('ov-round') ? head.offsetTop : top) - OV_GAP);
+  // vers la fin, juste assez de vide sous la liste pour que l'étape en cours puisse rester en haut
+  const last = o.rows.at(-1).li;
+  list.style.paddingBottom = Math.max(o.pad, Math.ceil(goal + list.clientHeight - last.offsetTop - last.offsetHeight)) + 'px';
   if (!o.exploring) {
-    const max = list.scrollHeight - list.clientHeight;
-    list.scrollTop = mix(a.scroll, Math.min(max, Math.max(0, top - list.clientHeight * OV_ANCHOR)));
+    list.scrollTop = mix(a.scroll, goal);
     o.lastSet = list.scrollTop;
   } else if (shift && !o.holding && now - o.lastUser > 200) {
     // ce que l'utilisateur regarde ne bouge pas (sauf en plein élan : corriger l'arrêterait net)
