@@ -1116,7 +1116,7 @@ function launch(w) {
   const at = segs.slice(pr.idx).find((x) => x.type === 'work');
   const left = segs.slice(pr.idx).reduce((s, x) => s + x.dur, 0) - pr.el;
   const where = [t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })];
-  if (roundsOf(w) > 1) where.push(t('roundN', { n: at.round, total: roundsOf(w) }));
+  if (roundsOf(w) > 1) where.push(t('sayRound', { n: at.round }));
   closeResumeSheet();
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
