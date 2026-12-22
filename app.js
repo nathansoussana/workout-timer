@@ -1983,7 +1983,7 @@ function setSyncState(s) {
 }
 // Rien n'est affiché quand tout va bien : seul un échec de synchronisation est signalé.
 function syncLabel() {
-  return syncState === 'error' ? `<i class="dot err"></i> ${t('syncError')}` : '';
+  return syncState === 'error' ? t('syncError') : '';
 }
 
 /* ---------- Feuille « compte » ---------- */
@@ -2002,6 +2002,8 @@ function closeAccount() { if (acct) fadeAway(acct.el, SHEET_OUT_MS); acct = null
 function renderAccount() {
   if (!acct) return;
   const { mode, busy } = acct;
+  // une erreur s'affiche juste sous le bouton de l'action qui a échoué
+  const err = acct.error ? `<p class="form-error" role="alert">${esc(acct.error)}</p>` : '';
   let body;
   if (!sb) {
     body = `<h2>${t('account')}</h2><p class="muted">${t('offlineAccount')}</p>`;
@@ -2010,24 +2012,27 @@ function renderAccount() {
       <h2>${t('deleteAccountTitle')}</h2>
       <p class="muted">${t('deleteAccountWarn')}</p>
       <button class="btn danger" data-delete-confirm ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'deleteAccountConfirm')}</button>
+      ${err}
       <button class="btn sheet-cancel" data-delete-cancel ${busy ? 'disabled' : ''}>${t('cancel')}</button>`;
   } else if (user) {
     body = `
       <h2>${t('yourAccount')}</h2>
-      <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i>${t('signedInAs', { email: esc(user.email) })}</p>
+      <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i><span>${t('signedInAs', { email: esc(user.email) })}</span></p>
       <p class="sync-line">${syncLabel()}</p>
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>
+      ${err}
       <button class="link-btn danger-link" data-delete-account ${busy ? 'disabled' : ''}>${t('deleteAccount')}</button>`;
   } else {
     const up = mode === 'signup';
     body = `
       <h2>${t(up ? 'createAccountTitle' : 'signIn')}</h2>
-      ${sessionLost() ? `<p class="session-lost"><i class="dot lost"></i>${t('sessionLost')}</p>` : `<p class="muted">${t('accountPitch')}</p>`}
+      ${sessionLost() ? `<p class="session-lost"><i class="dot lost"></i><span>${t('sessionLost')}</span></p>` : `<p class="muted">${t('accountPitch')}</p>`}
       <form novalidate>
         <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
         <input type="password" name="password" placeholder="${t(up ? 'passwordMin' : 'password')}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : up ? 'createAccount' : 'signIn')}</button>
       </form>
+      ${err}
       <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
   // ce que montre le panneau (connexion, création, compte, confirmation de suppression…)
@@ -2038,10 +2043,7 @@ function renderAccount() {
   acct.el.innerHTML = `
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
-      <div class="sheet-body">
-        ${body}
-        ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
-      </div>
+      <div class="sheet-body">${body}</div>
       ${langPickerHTML()}
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois

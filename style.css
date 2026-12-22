@@ -436,12 +436,13 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   background: var(--warn); box-shadow: 0 0 0 2px var(--card);
 }
 .dot.lost { background: var(--warn); }
-.session-lost { color: var(--text); font-weight: 600; }
-.session-lost .dot { width: 9px; height: 9px; margin-right: 8px; vertical-align: 1px; }
+.session-lost { color: var(--text); font-weight: 600; margin-bottom: 20px; }
 .dot.err { background: var(--danger); }
 /* même point que sur l'icône du compte : vert connecté, rouge si la synchronisation échoue */
 .dot.ok { background: var(--work); }
-.signed-in .dot { width: 9px; height: 9px; margin-right: 8px; vertical-align: 1px; }
+/* ligne précédée d'un voyant : sur deux lignes, le texte reste aligné à droite du voyant */
+.signed-in, .session-lost { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+.signed-in .dot, .session-lost .dot { flex: none; width: 9px; height: 9px; margin-top: calc(0.75em - 4.5px); }
 
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 60;
@@ -479,8 +480,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .link-btn b { color: var(--text); }
 .link-btn.danger-link { color: var(--danger); font-size: 14px; }
 .sheet .btn.sheet-cancel { margin-top: 10px; }
-.form-error { margin-top: 14px; color: var(--danger); font-weight: 600; text-align: center; }
-.sync-line { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 22px; }
+.form-error { margin-top: 14px; line-height: 1.4; color: var(--danger); font-weight: 600; text-align: center; }
+.sync-line { padding-left: 17px; color: var(--danger); font-size: 14px; font-weight: 600; line-height: 1.4; margin-bottom: 20px; }
+/* l'échec de synchronisation se lit comme la suite de « Connecté avec… », aligné sur son texte */
+.signed-in:has(+ .sync-line:not(:empty)) { margin-bottom: 4px; }
 .sync-line:empty { display: none; }
 .lang-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
