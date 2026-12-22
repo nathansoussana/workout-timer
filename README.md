@@ -6,9 +6,9 @@ A simple interval workout timer that runs in the browser and can be installed on
 
 ## Features
 
-- Create workouts: set work and rest durations, add exercises and breaks, rename an exercise with a tap. While adding exercises, the input field and the add-break button stay in view, even with a long list
+- Create workouts: set work (5 s to 5 min) and rest (0 to 5 min: at 0 the exercises follow each other) durations, the − and + buttons grey out at the limits; add exercises and breaks, rename an exercise with a tap. While adding exercises, the input field and the add-break button stay in view, even with a long list
 - Same gestures on the home screen and in the editor, for workouts, exercises and breaks:
-  - Reorder: on a phone, press and hold a card for half a second, then drag it; on a computer, grab the card and drag it. In the editor, the ⠿ handle drags right away
+  - Reorder: on a phone, press and hold a card for a quarter of a second, then drag it; on a computer, grab the card and drag it
   - Delete: on a phone, swipe the card to the left and tap the trash icon; on a computer, hover the card and click the trash icon. An « Undo » message appears for a few seconds
 - The order of workouts is saved in the account (a `position` column) and follows you to all your devices
 - In the editor, durations of a minute or more are shown as "1:15" (Work, Rest and breaks)
@@ -24,7 +24,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
 - Pause by tapping anywhere. ⏭ skips to the next phase; ⏮ restarts the current phase, or goes back to the previous one if it has just started
-- Closing the timer mid-session remembers where you were (on this device, for 12 hours, as long as the workout is not changed): the card shows a progress bar and Play resumes after a 10-second get-ready countdown. Restart is offered during that countdown, and "Restart workout" on the pause screen
+- Closing the timer mid-session remembers where you were (on this device, until 4 a.m. local time, so an evening session can still be resumed after midnight, as long as the workout is not changed): the card shows a progress bar and Play resumes after a 10-second get-ready countdown. Restart is offered during that countdown, and "Restart workout" on the pause screen
 - Deleting an exercise, a break or a workout shows a short message with Undo; the account icon's dot turns red when syncing fails
 - English, French or German, chosen in the account sheet; the choice is saved in the account and follows the user to all their devices
 - Light and dark mode following the device settings

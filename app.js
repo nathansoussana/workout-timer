@@ -8,7 +8,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const PREP = 10;            // secondes de préparation avant le 1er exercice
 const STEP = 5;             // pas des réglages effort / repos
-const MIN_DUR = 5, MAX_DUR = 600;
+// limites des réglages : effort de 5 s à 5 min, repos de 0 (exercices enchaînés) à 5 min
+const LIMITS = { work: [5, 300], rest: [0, 300] };
 const KEY = 'chrono.workouts.v1';
 
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
@@ -22,7 +23,6 @@ const ICON = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
-  grip: svg('<path d="M5 9h14M5 15h14"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
 
@@ -56,7 +56,7 @@ function plan(w) {
   let pause = 0, started = false;
   for (const it of w.exercises) {
     if (isPause(it)) { if (started) pause += it.dur; continue; }
-    if (started) one.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 });
+    if (started && (pause || w.rest)) one.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 }); // repos à 0 : on enchaîne
     one.push({ type: 'work', dur: w.work, item: it });
     started = true;
     pause = 0;
@@ -68,7 +68,7 @@ function plan(w) {
   // les tours ; chaque phase sait à quel tour elle appartient
   const segs = [];
   for (let r = 1; r <= roundsOf(w) && one.length; r++) {
-    if (r > 1) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0, roundBreak: true, round: r });
+    if (r > 1 && (pause || w.rest)) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0, roundBreak: true, round: r });
     for (const x of one) segs.push({ ...x, round: r });
   }
   return segs;
@@ -76,9 +76,12 @@ function plan(w) {
 const totalSeconds = (w) => plan(w).reduce((sum, seg) => sum + seg.dur, 0);
 
 /* Séance interrompue : on mémorise sur cet appareil où l'on en était, pour la reprendre.
-   La position est oubliée à la fin de la séance, avec « Recommencer », si l'entraînement est modifié, ou après 12 h. */
+   La position est oubliée à la fin de la séance, avec « Recommencer », si l'entraînement est modifié, ou au changement de journée (à 4 h du matin, heure de l'appareil). */
 const KEY_PROGRESS = 'chrono.progress.v1';
-const PROGRESS_TTL = 12 * 3600 * 1000;
+// début de la « journée » d'un instant : 4 h du matin, la veille si on est entre minuit et 4 h
+// (une séance du soir reste reprenable après minuit)
+const DAY_START_HOUR = 4;
+const dayOf = (ts) => { const d = new Date(ts - DAY_START_HOUR * 3600 * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const loadProgress = () => { try { return JSON.parse(localStorage.getItem(KEY_PROGRESS)) || {}; } catch { return {}; } };
 const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify(m));
 // empreinte de ce qui détermine l'enchaînement : si elle change, la position ne correspond plus à rien
@@ -88,7 +91,7 @@ const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (i
 function getProgress(w) {
   const m = loadProgress(), pr = m[w.id];
   if (!pr) return null;
-  if (pr.sig !== planSig(w) || Date.now() - pr.at > PROGRESS_TTL) { delete m[w.id]; saveProgressMap(m); return null; }
+  if (pr.sig !== planSig(w) || dayOf(pr.at) !== dayOf(Date.now())) { delete m[w.id]; saveProgressMap(m); return null; }
   return pr;
 }
 function clearProgress(w) {
@@ -307,7 +310,8 @@ function renderEdit(id) {
     const step = tgt.closest('[data-step]');
     if (step) {
       const key = step.dataset.step, dir = +step.dataset.dir;
-      draft[key] = Math.min(MAX_DUR, Math.max(MIN_DUR, draft[key] + dir * STEP));
+      const [lo, hi] = LIMITS[key];
+      draft[key] = Math.min(hi, Math.max(lo, draft[key] + dir * STEP));
       $(`#val-${key}`).textContent = fmtSet(draft[key]);
       persist();
       return;
@@ -407,6 +411,11 @@ function updateSummary() {
   $('#val-rounds').textContent = R;
   $('[data-rounds="-1"]').disabled = R <= 1;
   $('[data-rounds="1"]').disabled = R >= ROUNDS_MAX;
+  // − et + grisés aux limites
+  for (const [key, [lo, hi]] of Object.entries(LIMITS)) {
+    $(`[data-step="${key}"][data-dir="-1"]`).disabled = draft[key] <= lo;
+    $(`[data-step="${key}"][data-dir="1"]`).disabled = draft[key] >= hi;
+  }
   $('#launch').innerHTML = `${ICON.play} ${t(n && getProgress(draft) ? 'resume' : 'start')}`;
 }
 
@@ -442,18 +451,16 @@ function renderExList(animate = true) {
   const last = items.length - 1 - [...items].reverse().findIndex((x) => !isPause(x));
   let num = 0;
   list.innerHTML = items.map((ex, i) => {
-    const grip = `<span class="grip" aria-label="${t('reorder')}">${ICON.grip}</span>`;
     const del = `<button class="del hover-trash" data-del-ex aria-label="${t('delete')}">${ICON.trash}</button>`;
     const swipeDel = `<button class="swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face">${grip}<span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
     // après le dernier exercice, une pause sert de pause entre les tours (s'il y en a plusieurs)
     const unused = first < 0 || i < first || (i > last && roundsOf(draft) < 2);
     return `
       <li class="ex-row" data-id="${ex.id}">${swipeDel}
       <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
-        ${grip}
         <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}</div>
         <div class="pause-step">
@@ -611,7 +618,6 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 
 // Gestes communs aux listes de cartes (accueil et éditeur) :
 // - réordonner : au doigt, appui long (sans bouger) puis glisser ; à la souris, on attrape et on tire directement ;
-//   une poignée (.grip), si la carte en a une, permet de glisser tout de suite, même au doigt
 // - supprimer : au doigt, balayer vers la gauche fait apparaître la corbeille, qu'on touche pour confirmer ;
 //   à la souris, une corbeille apparaît au survol de la carte
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del et une face .swipe-face qui se décale.
@@ -707,8 +713,6 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       if (Math.abs(dx) > Math.abs(dy)) { clearTimeout(timer); swiping = true; gestureActive = true; }
       else cancel();
     };
-    // la poignée : on glisse tout de suite, sans appui long
-    if (e.target.closest('.grip')) { e.preventDefault(); begin(); return; }
     timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
