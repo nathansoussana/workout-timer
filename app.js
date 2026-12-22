@@ -1115,8 +1115,6 @@ function launch(w) {
   // l'exercice où l'on reprend (pendant un repos, celui qui suit)
   const at = segs.slice(pr.idx).find((x) => x.type === 'work');
   const left = segs.slice(pr.idx).reduce((s, x) => s + x.dur, 0) - pr.el;
-  const where = [t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })];
-  if (roundsOf(w) > 1) where.push(t('sayRound', { n: at.round }));
   closeResumeSheet();
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
@@ -1124,7 +1122,7 @@ function launch(w) {
     <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <h2>${esc(w.name || t('untitled'))}</h2>
-      <p class="muted">${where.join(' · ')}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
+      <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
       <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
       <button class="btn" data-sheet-restart>${t('restart')}</button>
     </div>`;
