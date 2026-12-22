@@ -180,7 +180,11 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .rounds-row {
   display: flex; align-items: center; gap: 10px; min-height: 52px; margin-bottom: 28px;
   background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow-card, none); padding: 4px 10px 4px 16px;
+  flex-wrap: wrap;
 }
+/* Pause entre les tours : une seconde ligne dans la même carte, à partir de 2 tours */
+.rr-line { flex-basis: 100%; display: flex; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--line); }
+.rr-line[hidden] { display: none; }
 .rc-lbl { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
 .rc-step { display: flex; align-items: center; gap: 2px; flex: none; }
 .rc-step span { min-width: 40px; text-align: center; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }

@@ -43,6 +43,28 @@ const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
 // Tours : le circuit est enchaîné w.rounds fois
 const ROUNDS_MAX = 20;
 const roundsOf = (w) => Math.max(1, w.rounds || 1);
+// pause entre deux tours : de 0 (les tours s'enchaînent) à 5 min, par pas de 15 s
+const ROUND_REST = { def: 60, min: 0, max: 300, step: 15 };
+const roundRestOf = (w) => w.roundRest ?? ROUND_REST.def;
+// Avant ce réglage, la pause placée en fin de liste servait de pause entre les tours (et sans elle, le repos
+// habituel). Une seule fois par entraînement (roundRest encore vide), on reporte cela dans le réglage, pour
+// que la séance reste la même ; la pause de fin de liste est retirée. Renvoie true si l'entraînement a changé.
+function migrateRoundRest(w) {
+  if (w.roundRest != null) return false;
+  const items = w.exercises || [];
+  let last = items.length - 1;
+  while (last >= 0 && isPause(items[last])) last--;
+  const tail = items.slice(last + 1);
+  if (roundsOf(w) > 1 && last >= 0) {
+    const was = tail.length ? tail.reduce((s, x) => s + x.dur, 0) : w.rest;
+    w.roundRest = Math.min(ROUND_REST.max, Math.max(ROUND_REST.min, was));
+    w.exercises = items.slice(0, last + 1);
+  } else {
+    w.roundRest = ROUND_REST.def;
+  }
+  w.dirty = true;
+  return true;
+}
 // « 6 exercices », ou « 6 exercices × 3 » quand il y a plusieurs tours
 const exMeta = (w) => exCount(exercisesOf(w).length) + (roundsOf(w) > 1 ? ` × ${roundsOf(w)}` : '');
 
@@ -61,6 +83,7 @@ function plan(w) {
     started = true;
     pause = 0;
   }
+  // une pause après le dernier exercice ne sert à rien : la pause entre les tours a son propre réglage
   // rang de chaque exercice dans son tour
   const count = one.filter((x) => x.type === 'work').length;
   let rank = 0;
@@ -68,7 +91,7 @@ function plan(w) {
   // les tours ; chaque phase sait à quel tour elle appartient
   const segs = [];
   for (let r = 1; r <= roundsOf(w) && one.length; r++) {
-    if (r > 1 && (pause || w.rest)) segs.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0, roundBreak: true, round: r });
+    if (r > 1 && roundRestOf(w)) segs.push({ type: 'rest', dur: roundRestOf(w), pause: true, roundBreak: true, round: r });
     for (const x of one) segs.push({ ...x, round: r });
   }
   return segs;
@@ -87,7 +110,7 @@ const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify
 // empreinte de ce qui détermine l'enchaînement : si elle change, la position ne correspond plus à rien
 // (le nombre de tours ne s'y ajoute qu'à partir de 2, pour qu'une séance en cours avant leur arrivée reste reprenable)
 const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id)),
-  ...(roundsOf(w) > 1 ? [roundsOf(w)] : [])]);
+  ...(roundsOf(w) > 1 ? [roundsOf(w), roundRestOf(w)] : [])]);
 function getProgress(w) {
   const m = loadProgress(), pr = m[w.id];
   if (!pr) return null;
@@ -127,6 +150,7 @@ workouts.forEach((w, i) => {
   // ordre de l'accueil (croissant) ; par défaut, du plus récent au plus ancien
   if (w.position == null) w.position = -w.createdAt;
   if (!w.rounds) w.rounds = 1;
+  migrateRoundRest(w);
 });
 workouts.sort((a, b) => a.position - b.position);
 // position d'un nouvel entraînement : tout en haut de la liste
@@ -216,7 +240,7 @@ function renderEdit(id) {
   let w = workouts.find((x) => x.id === id);
   if (!w) {
     if (id !== 'new') { location.hash = '#/'; return; }
-    w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, exercises: [], _new: true };
+    w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, roundRest: ROUND_REST.def, exercises: [], _new: true };
   }
   draft = w;
 
@@ -241,6 +265,14 @@ function renderEdit(id) {
           <button data-rounds="-1" aria-label="${t('decrease')}">−</button>
           <span id="val-rounds"></span>
           <button data-rounds="1" aria-label="${t('increase')}">+</button>
+        </div>
+        <div class="rr-line" id="rr-line">
+          <span class="rc-lbl">${t('roundRest')}</span>
+          <div class="rc-step">
+            <button data-rr="-1" aria-label="${t('decrease')}">−</button>
+            <span id="val-rr"></span>
+            <button data-rr="1" aria-label="${t('increase')}">+</button>
+          </div>
         </div>
       </div>
 
@@ -303,8 +335,13 @@ function renderEdit(id) {
     const rd = tgt.closest('[data-rounds]');
     if (rd) {
       draft.rounds = Math.min(ROUNDS_MAX, Math.max(1, roundsOf(draft) + +rd.dataset.rounds));
+      persist(); // la ligne « Pause entre les tours » apparaît à partir de 2 tours
+      return;
+    }
+    const rr = tgt.closest('[data-rr]');
+    if (rr) {
+      draft.roundRest = Math.min(ROUND_REST.max, Math.max(ROUND_REST.min, roundRestOf(draft) + +rr.dataset.rr * ROUND_REST.step));
       persist();
-      renderExList(false); // la pause de fin de liste s'active (ou se grise) selon le nombre de tours
       return;
     }
     const step = tgt.closest('[data-step]');
@@ -411,6 +448,10 @@ function updateSummary() {
   $('#val-rounds').textContent = R;
   $('[data-rounds="-1"]').disabled = R <= 1;
   $('[data-rounds="1"]').disabled = R >= ROUNDS_MAX;
+  $('#rr-line').hidden = R < 2;
+  $('#val-rr').textContent = fmtSet(roundRestOf(draft));
+  $('[data-rr="-1"]').disabled = roundRestOf(draft) <= ROUND_REST.min;
+  $('[data-rr="1"]').disabled = roundRestOf(draft) >= ROUND_REST.max;
   // − et + grisés aux limites
   for (const [key, [lo, hi]] of Object.entries(LIMITS)) {
     $(`[data-step="${key}"][data-dir="-1"]`).disabled = draft[key] <= lo;
@@ -456,8 +497,8 @@ function renderExList(animate = true) {
     if (!isPause(ex)) {
       return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
-    // après le dernier exercice, une pause sert de pause entre les tours (s'il y en a plusieurs)
-    const unused = first < 0 || i < first || (i > last && roundsOf(draft) < 2);
+    // une pause avant le premier exercice ou après le dernier ne sert à rien
+    const unused = first < 0 || i < first || i > last;
     return `
       <li class="ex-row" data-id="${ex.id}">${swipeDel}
       <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
@@ -1183,14 +1224,19 @@ const toRow = (w) => ({
   updated_at: new Date(w.updatedAt || Date.now()).toISOString(),
   position: w.position,
   rounds: roundsOf(w),
+  round_rest: roundRestOf(w),
 });
 const fromRow = (r) => ({
   id: r.id, name: r.name, work: r.work, rest: r.rest, exercises: r.exercises || [],
   createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
   position: r.position ?? -Date.parse(r.created_at),
   rounds: r.rounds || 1,
+  roundRest: r.round_rest,
   synced: true, dirty: false,
 });
+// une ligne venue d'un appareil qui n'avait pas encore le réglage : on la convertit (puis on la renvoie)
+const fromRowMigrated = (r) => { const w = fromRow(r); if (migrateRoundRest(w)) roundRestMigrated = true; return w; };
+let roundRestMigrated = false;
 
 async function initAuth() {
   try {
@@ -1279,14 +1325,15 @@ function mergeRemote(rows) {
   workouts = workouts.filter((w) => {
     const r = remote.get(w.id);
     if (r) {
-      if (!w.dirty) Object.assign(w, fromRow(r)); // on modifie l'objet sur place (l'éditeur peut le tenir)
+      if (!w.dirty) Object.assign(w, fromRowMigrated(r)); // on modifie l'objet sur place (l'éditeur peut le tenir)
       remote.delete(w.id);
       return true;
     }
     return w.dirty || !w.synced; // déjà synchronisé mais absent en ligne : supprimé depuis un autre appareil
   });
-  for (const r of remote.values()) if (!pending.has(r.id)) workouts.push(fromRow(r));
+  for (const r of remote.values()) if (!pending.has(r.id)) workouts.push(fromRowMigrated(r));
   workouts.sort((a, b) => a.position - b.position);
+  if (roundRestMigrated) { roundRestMigrated = false; saveWorkouts(); scheduleSync(); }
 }
 
 function setSyncState(s) {
