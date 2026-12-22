@@ -1339,9 +1339,8 @@ function goSeg(i, ts) {
     u.next.innerHTML = t(seg.resume ? 'resumeAt' : nx.type === 'work' ? 'sayFirst' : 'nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // un seul repère, au-dessus du nom (voir .phase-work .p-next) : le tour s'il y en a plusieurs,
-    // sinon le rang de l'exercice ; le détail est dans l'aperçu
-    u.next.innerHTML = P.roundLabel || `${seg.rank} / ${seg.count}`;
+    // au-dessus du nom (voir .phase-work .p-next) : le rang de l'exercice, précédé du tour s'il y en a plusieurs
+    u.next.innerHTML = `${P.roundLabel ? P.roundLabel + ' · ' : ''}${seg.rank} / ${seg.count}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
