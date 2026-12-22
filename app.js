@@ -1396,6 +1396,8 @@ function setSyncState(s) {
   document.querySelector('.acct-btn')?.classList.toggle('err', s === 'error');
   const el = document.querySelector('.sync-line');
   if (el) el.innerHTML = syncLabel();
+  const dot = document.querySelector('.signed-in .dot');
+  if (dot) { dot.classList.toggle('err', s === 'error'); dot.classList.toggle('ok', s !== 'error'); }
 }
 // Rien n'est affiché quand tout va bien : seul un échec de synchronisation est signalé.
 function syncLabel() {
@@ -1403,8 +1405,6 @@ function syncLabel() {
 }
 
 /* ---------- Feuille « compte » ---------- */
-// numéro de version (le ?v= de app.js), affiché discrètement dans la feuille « compte »
-const APP_VERSION = new URL(document.querySelector('script[src*="app.js"]')?.src || location.href).searchParams.get('v') || '?';
 let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
 
 function openAccount() {
@@ -1426,7 +1426,7 @@ function renderAccount() {
   } else if (user) {
     body = `
       <h2>${t('yourAccount')}</h2>
-      <p class="muted">${t('signedInAs', { email: esc(user.email) })}</p>
+      <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i>${t('signedInAs', { email: esc(user.email) })}</p>
       <p class="sync-line">${syncLabel()}</p>
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>`;
   } else {
@@ -1447,7 +1447,6 @@ function renderAccount() {
       ${body}
       ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
       ${langPickerHTML()}
-      <p class="app-version">v${APP_VERSION}</p>
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
 }
