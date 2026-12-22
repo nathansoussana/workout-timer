@@ -906,19 +906,22 @@ function pickVoice() {
   voiceCache = { lang, voice: best?.[1] || null };
   return voiceCache.voice;
 }
-// dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent
+// dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent.
+// delay 0 : dit tout de suite, dans le geste de l'utilisateur (sur iPhone, une voix lancée juste après un
+// « cancel » ou hors d'un geste peut rester muette)
 function say(text, delay = 600) {
   clearTimeout(sayTimer);
   if (!speech) return;
-  speech.cancel();
+  if (speech.speaking || speech.pending) speech.cancel();
   if (!voiceOn || !text) return;
-  sayTimer = setTimeout(() => {
+  const go = () => {
     const u = new SpeechSynthesisUtterance(text);
     const v = pickVoice();
     if (v) u.voice = v;
     u.lang = v?.lang || VOICE_LOCALE[lang];
     speech.speak(u);
-  }, delay);
+  };
+  if (delay) sayTimer = setTimeout(go, delay); else go();
 }
 // Sur iOS, la voix doit d'abord être lancée par un geste de l'utilisateur (le bouton Démarrer)
 function unlockSpeech() {
@@ -955,7 +958,9 @@ function announce(i) {
     const newRound = nextWork && seg.roundBreak;
     if (nextWork) parts.push(t('nextUp', { name: newRound ? `${t('sayRound', { n: nextWork.round })}, ${name(nextWork)}` : name(nextWork) }));
   }
-  say(parts.join('. '));
+  // la préparation affichée en touchant Démarrer ou Reprendre est dite tout de suite, dans ce geste
+  const now = P.speakNow; P.speakNow = false;
+  say(parts.join('. '), now ? 0 : 600);
 }
 // choix de l'utilisateur (fromAccount : reçu du compte, choisi sur un autre appareil)
 function setVoice(on, { fromAccount = false } = {}) {
@@ -1029,7 +1034,6 @@ function closeResumeSheet() { resumeSheet?.remove(); resumeSheet = null; }
 function startWorkout(w) {
   if (!w || !exercisesOf(w).length) return;
   unlockAudio();
-  unlockSpeech();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
   const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
   // reprise : une préparation de 10 s est insérée juste avant l'endroit où l'on s'était arrêté
@@ -1106,6 +1110,7 @@ function startWorkout(w) {
   requestWakeLock();
   document.documentElement.requestFullscreen?.().catch(() => {});
 
+  P.speakNow = true; // première annonce dans le geste (débloque aussi la voix sur iPhone)
   if (resume) {
     // après la préparation, la phase interrompue repart à la seconde où elle s'était arrêtée
     P.startTs = now - pr.active * 1000;
@@ -1231,11 +1236,9 @@ function goSeg(i, ts) {
     u.next.innerHTML = t(seg.resume ? 'resumeAt' : nx.type === 'work' ? 'sayFirst' : 'nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // pendant l'effort, juste le rang de l'exercice : « 3 / 30 », ou « Exercice 1 / 3 » dans son tour
-    // quand il y a plusieurs tours (le tour est indiqué au-dessus du titre)
-    u.next.textContent = roundsOf(P.w) > 1
-      ? t('exerciseN', { n: seg.rank, total: seg.count })
-      : `${seg.rank} / ${seg.count}`;
+    // pendant l'effort, juste le rang de l'exercice : « 3 / 30 » ; avec plusieurs tours, son rang dans le tour
+    // (le tour est indiqué au-dessus du titre)
+    u.next.textContent = `${seg.rank} / ${seg.count}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
