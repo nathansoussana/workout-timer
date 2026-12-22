@@ -10,6 +10,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - Same gestures on the home screen and in the editor, for workouts, exercises and breaks:
   - Reorder: on a phone, press and hold a card for a quarter of a second, then drag it; on a computer, grab the card and drag it
   - Delete: on a phone, swipe the card to the left and tap the trash icon; on a computer, hover the card and click the trash icon. An « Undo » message appears for a few seconds
+- Duplicate a workout: swipe its card to the left on a phone, hover it on a computer, or use the icon at the top of the editor. The copy, named "Legs (1)", sits just below the original; from the editor it opens right away. An « Undo » message appears for a few seconds
 - The order of workouts is saved in the account (a `position` column) and follows you to all your devices
 - In the editor, durations of a minute or more are shown as "1:15" (Work, Rest and breaks)
 - Breaks: insert a break anywhere in the list (15 s to 10 min). It replaces the usual rest at that point; breaks next to each other add up; a break before the first exercise or after the last one has no effect and is greyed out

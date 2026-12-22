@@ -105,8 +105,8 @@ svg { display: block; }
 .w-row.dragging .w-card { box-shadow: var(--shadow); }
 /* pendant un glisser, la main qui attrape remplace tous les autres curseurs (texte du nom, lien…) */
 html.grabbing, html.grabbing * { cursor: grabbing !important; }
-.swipe-del {
-  /* corbeille ronde, séparée de la carte par un espace */
+.swipe-btn {
+  /* boutons ronds, séparés de la carte par un espace */
   position: absolute; top: 50%; right: 4px; width: 56px; height: 56px; border-radius: 50%;
   transform: translateY(-50%) scale(.5); opacity: 0;
   background: var(--danger); color: #fff;
@@ -114,9 +114,11 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   pointer-events: none;
 }
 .ex-row .swipe-del { width: 48px; height: 48px; right: 10px; }
-.swipe-del .ico { width: 24px; height: 24px; }
+.swipe-btn .ico { width: 24px; height: 24px; }
 .ex-row .swipe-del .ico { width: 21px; height: 21px; }
-.open > .swipe-del { pointer-events: auto; }
+/* Dupliquer : clair comme le bouton « + » (créer), à gauche de la corbeille */
+.swipe-dup { right: 70px; background: var(--text); color: var(--bg); }
+.open > .swipe-btn { pointer-events: auto; }
 /* ordinateur : corbeille discrète au survol de la carte ; téléphone : jamais (on balaie) */
 .hover-trash { display: none !important; }
 .w-card .hover-trash { width: 40px; height: 40px; background: none; color: var(--muted); }
@@ -125,6 +127,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .hover-trash { display: grid !important; opacity: 0; transition: opacity .15s; }
   .swipe-face:hover .hover-trash, .hover-trash:focus-visible { opacity: 1; }
   .hover-trash:hover { color: var(--danger) !important; }
+  .hover-dup:hover { color: var(--text) !important; }
+  .hover-dup { margin-right: -10px; }
 }
 .w-card .info { flex: 1; min-width: 0; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -256,6 +260,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .del-workout { color: var(--muted); }
 .del-workout .ico { width: 21px; height: 21px; }
 .del-workout.is-hidden { visibility: hidden; }
+/* nouvel entraînement : pas de place réservée à Dupliquer ; ensuite, le titre reste centré malgré les deux boutons à droite */
+[data-duplicate].is-hidden { display: none; }
+.bar:has([data-duplicate]:not(.is-hidden)) .title-sm { margin-left: 56px; }
 
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0;

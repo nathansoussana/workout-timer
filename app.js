@@ -26,6 +26,7 @@ const ICON = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
 
@@ -250,13 +251,15 @@ function renderHome() {
     const pr = n ? getProgress(w) : null;
     return `
       <div class="w-row" data-id="${w.id}">
-      <button class="swipe-del" data-delete-workout="${w.id}" tabindex="-1" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
+      <button class="swipe-btn swipe-dup" data-duplicate-workout="${w.id}" tabindex="-1" aria-label="${t('duplicateWorkout')}">${ICON.copy}</button>
+      <button class="swipe-btn swipe-del" data-delete-workout="${w.id}" tabindex="-1" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       <div class="w-card swipe-face" data-id="${w.id}">
         ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
           <div class="meta">${exMeta(w)} · <b>${fmtDur(totalSeconds(w))}</b></div>
         </div>
+        <button class="icon-btn hover-trash hover-dup" data-duplicate-workout="${w.id}" aria-label="${t('duplicateWorkout')}">${ICON.copy}</button>
         <button class="icon-btn hover-trash" data-delete-workout="${w.id}" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
         <button class="play-btn" data-play="${w.id}" aria-label="${t(pr ? 'resume' : 'start')}" ${n ? '' : 'disabled'}>${ICON.play}</button>
       </div>
@@ -280,7 +283,9 @@ function renderHome() {
   app.onclick = (e) => {
     const del = e.target.closest('[data-delete-workout]');
     if (del) { deleteWorkout(workouts.find((w) => w.id === del.dataset.deleteWorkout), { fromHome: true }); return; }
-    // une carte balayée (bouton Supprimer visible) : toucher ailleurs la referme, sans rien ouvrir
+    const dup = e.target.closest('[data-duplicate-workout]');
+    if (dup) { duplicateWorkout(workouts.find((w) => w.id === dup.dataset.duplicateWorkout), { fromHome: true }); return; }
+    // une carte balayée (boutons Dupliquer et Supprimer visibles) : toucher ailleurs la referme, sans rien ouvrir
     if (closeSwiped()) return;
     const play = e.target.closest('[data-play]');
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
@@ -308,6 +313,7 @@ function renderEdit(id) {
       <header class="bar">
         <button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>
         <div class="title-sm">${t(w._new ? 'newWorkout' : 'editWorkout')}</div>
+        <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-duplicate aria-label="${t('duplicateWorkout')}">${ICON.copy}</button>
         <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-delete aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       </header>
 
@@ -381,6 +387,7 @@ function renderEdit(id) {
     const tgt = e.target;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
+    if (tgt.closest('[data-duplicate]')) { duplicateWorkout(draft); return; }
     if (tgt.closest('[data-delete]')) { deleteWorkout(draft); return; }
     if (tgt.closest('[data-add-pause]')) {
       draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
@@ -455,6 +462,47 @@ function deleteWorkout(w, { fromHome = false } = {}) {
   location.hash = '#/';
 }
 
+// Nom d'une copie : « Jambes » → « Jambes (1) », puis « Jambes (2) »… (copier « Jambes (1) » donne aussi « Jambes (2) »)
+function copyName(name) {
+  const split = (s) => { const m = s.trim().match(/^(.*\S)\s*\((\d{1,3})\)$/); return m ? [m[1], +m[2]] : [s.trim(), 0]; };
+  const [base] = split(name || t('untitled'));
+  const n = 1 + Math.max(0, ...workouts.map((w) => split(w.name)).filter(([b]) => b === base).map(([, k]) => k));
+  const suffix = ` (${n})`;
+  return base.slice(0, 60 - suffix.length).trimEnd() + suffix; // 60 : longueur maximale d'un nom
+}
+// Copie placée juste sous l'original. Depuis l'accueil on y reste ; depuis l'éditeur, la copie s'ouvre.
+function duplicateWorkout(w, { fromHome = false } = {}) {
+  document.activeElement?.blur?.(); // un nom en cours de saisie est d'abord enregistré
+  const idx = workouts.indexOf(w);
+  if (idx < 0) return;
+  const next = workouts[idx + 1], now = Date.now();
+  const copy = {
+    id: uid(), name: copyName(w.name), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
+    exercises: w.exercises.map((x) => ({ ...x, id: uid() })),
+    position: next ? (w.position + next.position) / 2 : w.position + 1000,
+    createdAt: now, updatedAt: now, dirty: true,
+  };
+  workouts.splice(idx + 1, 0, copy);
+  saveWorkouts();
+  scheduleSync();
+  const toast = () => showToast(t('workoutDuplicated'), { action: t('undo'), onAction: () => removeCopy(copy.id, w.id) });
+  if (fromHome) { renderHome(); toast(); return; }
+  // un changement d'écran ferme la notification en cours : on l'affiche une fois la copie ouverte
+  window.addEventListener('hashchange', toast, { once: true });
+  location.hash = '#/edit/' + copy.id;
+}
+function removeCopy(id, originalId) {
+  const copy = workouts.find((x) => x.id === id);
+  if (!copy) return;
+  markDeleted(copy);
+  workouts = workouts.filter((x) => x !== copy);
+  saveWorkouts();
+  scheduleSync();
+  if (P) return;
+  if (location.hash === '#/edit/' + id) location.hash = '#/edit/' + originalId;
+  else if (!location.hash.startsWith('#/edit/')) renderHome();
+}
+
 function restoreWorkout(w, idx) {
   if (workouts.includes(w)) return;
   saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
@@ -492,9 +540,9 @@ function persist() {
     draft.position = topPosition();
     workouts.unshift(draft);
     history.replaceState(null, '', '#/edit/' + draft.id);
-    // l'entraînement existe désormais : titre « Modifier » et corbeille visible
+    // l'entraînement existe désormais : titre « Modifier », boutons Dupliquer et Supprimer visibles
     $('.title-sm').textContent = t('editWorkout');
-    $('.del-workout')?.classList.remove('is-hidden');
+    document.querySelectorAll('.del-workout').forEach((b) => b.classList.remove('is-hidden'));
   }
   draft.updatedAt = Date.now();
   draft.dirty = true;
@@ -560,7 +608,7 @@ function renderExList(animate = true) {
   let num = 0;
   list.innerHTML = items.map((ex, i) => {
     const del = `<button class="del hover-trash" data-del-ex aria-label="${t('delete')}">${ICON.trash}</button>`;
-    const swipeDel = `<button class="swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
+    const swipeDel = `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
       return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
@@ -728,25 +776,29 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 // - réordonner : au doigt, appui long (sans bouger) puis glisser ; à la souris, on attrape et on tire directement ;
 // - supprimer : au doigt, balayer vers la gauche fait apparaître la corbeille, qu'on touche pour confirmer ;
 //   à la souris, une corbeille apparaît au survol de la carte
-// Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del et une face .swipe-face qui se décale.
+// Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del (et .swipe-dup sur l'accueil) et une face .swipe-face qui se décale.
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
 let swiped = null; // rangée dont la corbeille est visible
 const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui la sépare de la carte
+const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
+const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
 function setSwipe(row, x, animate) {
   const face = row.querySelector('.swipe-face');
   face.style.transition = animate ? EASE : 'none';
   face.style.transform = x ? `translateX(${x}px)` : '';
-  // la corbeille grossit à mesure qu'elle se découvre
-  const del = row.querySelector('.swipe-del');
-  const k = Math.min(1, -x / DEL_W);
-  del.style.transition = animate ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none';
-  del.style.transform = `translateY(-50%) scale(${0.5 + 0.5 * k})`;
-  del.style.opacity = k;
+  // chaque bouton grossit à mesure qu'il se découvre : la corbeille, puis Dupliquer
+  row.querySelectorAll('.swipe-btn').forEach((b) => {
+    const hidden = b.classList.contains('swipe-dup') ? DUP_W : 0;
+    const k = Math.min(1, Math.max(0, (-x - hidden) / DEL_W));
+    b.style.transition = animate ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none';
+    b.style.transform = `translateY(-50%) scale(${0.5 + 0.5 * k})`;
+    b.style.opacity = k;
+  });
   row.classList.toggle('open', x < 0);
 }
 let swallowClick = false;
 document.addEventListener('pointerdown', (e) => {
-  if (!swiped || e.target.closest('.swipe-del')) return;
+  if (!swiped || e.target.closest('.swipe-btn')) return;
   closeSwiped();
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 700);
@@ -770,6 +822,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
     if (!row || row.parentElement !== list || e.button > 0 || e.target.closest(ignore)) return;
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
+    const openW = swipeWidth(row);
     const canDrag = list.children.length > 1;
     const startX = 0; // une carte ouverte a déjà été refermée par le toucher
     let lastY = y0, swiping = false, swipeX = startX, timer = 0;
@@ -800,17 +853,17 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       if (!swiping) return;
       gestureActive = false;
       muteClick();
-      // assez balayé : la corbeille reste visible ; sinon la carte revient
-      if (swipeX < -DEL_W / 2) { setSwipe(row, -DEL_W, true); swiped = row; }
+      // assez balayé : les boutons restent visibles ; sinon la carte revient
+      if (swipeX < -DEL_W / 2) { setSwipe(row, -openW, true); swiped = row; }
       else { setSwipe(row, 0, true); if (swiped === row) swiped = null; }
     };
     const watch = (ev) => {
       lastY = ev.clientY;
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (swiping) {
-        // la carte suit le doigt, avec un peu de résistance au-delà de la corbeille
+        // la carte suit le doigt, avec un peu de résistance au-delà des boutons
         let x = startX + dx;
-        if (x < -DEL_W) x = -DEL_W + (x + DEL_W) / 3;
+        if (x < -openW) x = -openW + (x + openW) / 3;
         swipeX = Math.min(0, x);
         setSwipe(row, swipeX, false);
         return;
