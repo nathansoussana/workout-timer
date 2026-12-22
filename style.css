@@ -92,7 +92,7 @@ svg { display: block; }
   border-radius: var(--radius);
   padding: 18px 16px 18px 20px;
   cursor: pointer;
-  transition: transform .12s;
+  transition: transform .12s, box-shadow .15s;
 }
 .w-card:active { transform: scale(0.985); }
 /* appui long pour réordonner : pas de sélection de texte ni de menu iOS */
@@ -102,7 +102,7 @@ svg { display: block; }
 .w-row, .ex-row { position: relative; }
 .swipe-face { position: relative; z-index: 1; touch-action: pan-y; } /* le balayage horizontal est géré par l'app */
 .w-row.dragging, .ex-row.dragging { z-index: 2; }
-.w-row.dragging .w-card { box-shadow: var(--shadow); }
+.w-row.dragging:not(.dropped) .w-card { box-shadow: var(--shadow); }
 /* pendant un glisser, la main qui attrape remplace tous les autres curseurs (texte du nom, lien…) */
 html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .swipe-btn {
@@ -227,7 +227,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   padding: 6px 6px 6px 16px;
   transition: box-shadow .15s, background .15s;
 }
-.ex-row.dragging .ex-item { background: var(--card2); box-shadow: var(--shadow); }
+.ex-row.dragging:not(.dropped) .ex-item { background: var(--card2); box-shadow: var(--shadow); }
 .ex-item .num { width: 24px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; flex: none; }
 .ex-item .ex-name { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; padding: 10px 6px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-item input.ex-name { background: var(--bg); border: 0; outline: 2px solid var(--work); border-radius: 8px; }

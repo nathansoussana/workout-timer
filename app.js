@@ -759,17 +759,19 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
   const rects = items.map((li) => li.getBoundingClientRect());
   const slot = items.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
   const startScroll = window.scrollY;
-  let to = from, lastY = currentY, scrollRaf = 0;
+  let to = from, lastY = currentY, scrollRaf = 0, scrollAt = performance.now(), scrollRest = 0;
 
   item.classList.add('dragging');
   document.documentElement.classList.add('grabbing'); // curseur « main qui attrape » partout pendant le glisser
-  items.forEach((li) => { li.style.transition = li === item ? 'none' : EASE; });
+  // la carte se soulève en douceur (scale) mais suit le doigt sans retard (translate)
+  items.forEach((li) => { li.style.transition = li === item ? 'scale .15s ease-out' : EASE; });
+  item.style.scale = '1.02';
   navigator.vibrate?.(15);
 
   const update = () => {
     const dy = lastY - startY + (window.scrollY - startScroll);
     const d = Math.max(-from * slot, Math.min((items.length - 1 - from) * slot, dy));
-    item.style.transform = `translateY(${d}px) scale(1.02)`;
+    item.style.translate = `0 ${d}px`;
     to = Math.round(from + d / slot);
     items.forEach((li, i) => {
       if (li === item) return;
@@ -779,10 +781,19 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
       li.style.transform = shift ? `translateY(${shift}px)` : '';
     });
   };
-  // défilement automatique quand on approche des bords de l'écran
+  // défilement automatique quand on approche des bords de l'écran : de plus en plus vite vers le bord,
+  // à la même vitesse quel que soit l'écran (60 ou 120 images par seconde)
   const autoScroll = () => {
-    const edge = lastY < 90 ? -1 : lastY > innerHeight - 150 ? 1 : 0;
-    if (edge) { window.scrollBy(0, edge * 10); update(); }
+    const now = performance.now(), dt = Math.min(50, now - scrollAt) / 1000;
+    scrollAt = now;
+    const depth = lastY < 90 ? (lastY - 90) / 90 : Math.max(0, (lastY - innerHeight + 150) / 150); // de -1 (haut) à 1 (bas)
+    if (depth && Math.abs(lastY - startY) > 8) { // une carte juste soulevée près d'un bord ne fait rien défiler
+      const k = Math.min(1, Math.abs(depth) / .75); // pleine vitesse un peu avant le bord, difficile à atteindre
+      scrollRest += Math.sign(depth) * (60 + 640 * k * k) * dt;
+      const px = Math.trunc(scrollRest);
+      scrollRest -= px;
+      if (px) { window.scrollBy(0, px); update(); }
+    } else scrollRest = 0;
     scrollRaf = requestAnimationFrame(autoScroll);
   };
   scrollRaf = requestAnimationFrame(autoScroll);
@@ -801,8 +812,10 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
     cancelAnimationFrame(scrollRaf);
     document.documentElement.classList.remove('grabbing');
     // l'élément se pose en douceur dans sa nouvelle place
-    item.style.transition = EASE;
-    item.style.transform = `translateY(${(to - from) * slot}px)`;
+    item.classList.add('dropped');
+    item.style.transition = `${EASE.replace('transform', 'translate')}, ${EASE.replace('transform', 'scale')}`;
+    item.style.translate = `0 ${(to - from) * slot}px`;
+    item.style.scale = '1';
     setTimeout(() => {
       if (to !== from) navigator.vibrate?.(10);
       onDrop(from, to);
@@ -822,6 +835,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
 let swiped = null; // rangée dont la corbeille est visible
 const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui la sépare de la carte
+const SWIPE_FLICK = 16; // un coup sec ouvre la carte s'il a parcouru au moins cette distance, en px
 const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
 const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
 function setSwipe(row, x, animate) {
@@ -838,9 +852,13 @@ function setSwipe(row, x, animate) {
   });
   row.classList.toggle('open', x < 0);
 }
+// où en est la carte, même en plein mouvement
+const swipeX = (row) => new DOMMatrix(getComputedStyle(row.querySelector('.swipe-face')).transform).m41;
 let swallowClick = false;
 document.addEventListener('pointerdown', (e) => {
   if (!swiped || e.target.closest('.swipe-btn')) return;
+  // le doigt sur la carte ouverte peut la tirer pour la refermer (voir enableRowGestures)
+  if (e.pointerType !== 'mouse' && swiped.contains(e.target)) return;
   closeSwiped();
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 700);
@@ -861,13 +879,16 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
   const muteClick = (ms = 50) => { suppressClick = true; setTimeout(() => { suppressClick = false; }, ms); };
   list.addEventListener('pointerdown', (e) => {
     const row = e.target.closest('.swipe-face')?.parentElement;
-    if (!row || row.parentElement !== list || e.button > 0 || e.target.closest(ignore)) return;
+    if (!row || row.parentElement !== list || e.button > 0 || !e.isPrimary) return;
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
+    const wasOpen = row === swiped; // au doigt seulement : la souris l'a déjà refermée
+    if (e.target.closest(ignore) && !wasOpen) return;
     const openW = swipeWidth(row);
     const canDrag = list.children.length > 1;
-    const startX = 0; // une carte ouverte a déjà été refermée par le toucher
-    let lastY = y0, swiping = false, swipeX = startX, timer = 0;
+    let lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0;
+    const speed = speedometer();
+    speed.add(x0);
     // une autre carte est balayée : ce toucher sert seulement à la refermer
 
     const begin = () => {
@@ -890,33 +911,48 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
     };
-    const end = () => {
+    const end = (ev) => {
       cancel();
-      if (!swiping) return;
+      if (!swiping) {
+        // simple toucher sur la carte ouverte : elle se referme, sans rien ouvrir
+        if (wasOpen) { closeSwiped(); muteClick(300); }
+        return;
+      }
       gestureActive = false;
       muteClick();
-      // assez balayé : les boutons restent visibles ; sinon la carte revient
-      if (swipeX < -DEL_W / 2) { setSwipe(row, -openW, true); swiped = row; }
-      else { setSwipe(row, 0, true); if (swiped === row) swiped = null; }
+      // un coup sec décide du côté ; sinon, la distance : assez tirée, la carte s'ouvre (ou se referme), sinon elle revient
+      const v = ev.type === 'pointerup' ? speed.get() : 0, moved = ev.clientX - x0;
+      const open = v < -FLICK && moved < -SWIPE_FLICK ? true
+        : v > FLICK ? false
+        : x < (wasOpen ? -openW + DEL_W / 2 : -DEL_W / 2);
+      setSwipe(row, open ? -openW : 0, true);
+      if (open) swiped = row; else if (swiped === row) swiped = null;
     };
     const watch = (ev) => {
       lastY = ev.clientY;
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (swiping) {
         // la carte suit le doigt, avec un peu de résistance au-delà des boutons
-        let x = startX + dx;
+        speed.add(ev.clientX);
+        x = fromX + ev.clientX - grabX;
         if (x < -openW) x = -openW + (x + openW) / 3;
-        swipeX = Math.min(0, x);
-        setSwipe(row, swipeX, false);
+        x = Math.min(0, x);
+        setSwipe(row, x, false);
         return;
       }
       if (Math.hypot(dx, dy) <= (mouse ? 5 : 8)) return;
       if (mouse) { begin(); return; }
       // au doigt : un mouvement plutôt horizontal balaie la carte ; vertical, c'est un défilement
-      if (Math.abs(dx) > Math.abs(dy)) { clearTimeout(timer); swiping = true; gestureActive = true; }
-      else cancel();
+      if (Math.abs(dx) > Math.abs(dy)) {
+        clearTimeout(timer);
+        swiping = true; gestureActive = true;
+        // elle part d'où elle est, à partir d'ici : pas de saut
+        x = fromX = swipeX(row); grabX = ev.clientX;
+        speed.add(ev.clientX);
+        setSwipe(row, x, false);
+      } else { cancel(); if (wasOpen) closeSwiped(); }
     };
-    timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
+    if (!wasOpen) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
