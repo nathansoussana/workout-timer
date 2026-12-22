@@ -145,7 +145,7 @@ function plan(w) {
 const totalSeconds = (w) => plan(w).reduce((sum, seg) => sum + seg.dur, 0);
 
 /* Séance interrompue : on mémorise sur cet appareil où l'on en était, pour la reprendre.
-   La position est oubliée à la fin de la séance, avec « Recommencer », si l'entraînement est modifié, ou au changement de journée (à 4 h du matin, heure de l'appareil). */
+   La position est oubliée à la fin de la séance, avec « Recommencer », quand une autre séance commence, si l'entraînement est modifié, ou au changement de journée (à 4 h du matin, heure de l'appareil). */
 const KEY_PROGRESS = 'chrono.progress.v1';
 // début de la « journée » d'un instant : 4 h du matin, la veille si on est entre minuit et 4 h
 // (une séance du soir reste reprenable après minuit)
@@ -171,11 +171,21 @@ const DEVICE = localStorage.getItem(KEY_DEVICE) || (() => {
   localStorage.setItem(KEY_DEVICE, id);
   return id;
 })();
+const stillValid = (w, pr) => !!pr && !pr.cleared && pr.sig === planSig(w) && dayOf(pr.at) === dayOf(Date.now());
 function getProgress(w) {
   const m = loadProgress(), pr = m[w.id];
   if (!pr || pr.cleared) return null;
-  if (pr.sig !== planSig(w) || dayOf(pr.at) !== dayOf(Date.now())) { delete m[w.id]; saveProgressMap(m); return null; }
+  if (!stillValid(w, pr)) { delete m[w.id]; saveProgressMap(m); return null; }
+  // une seule séance en cours : s'il en reste plusieurs (appareils pas encore synchronisés), la plus récente compte
+  if (workouts.some((x) => x.id !== w.id && m[x.id]?.at > pr.at && stillValid(x, m[x.id]))) return null;
   return pr;
+}
+// Une séance qui commence pour de bon efface celles qui étaient en cours, ici et sur les autres appareils
+// (run : si l'une d'elles tourne ailleurs, elle s'y met en pause)
+function dropOtherSessions(id) {
+  for (const [other, e] of Object.entries(loadProgress())) {
+    if (other !== id && !e.cleared) clearProgress({ id: other }, { claim: true, run: true });
+  }
 }
 // enregistre une position sur cet appareil ; une prise de séance pas encore envoyée le reste
 function setProgress(id, entry, { claim = false } = {}) {
@@ -1180,6 +1190,8 @@ function saveProgress({ now = true, closing = false, claim = false } = {}) {
       el: Math.max(0, (ref - P.segStart) / 1000),
       active: Math.max(0, (ref - P.startTs - P.pausedTotal) / 1000),
     }, { claim });
+    // la préparation est passée : c'est maintenant la seule séance en cours (fermer pendant la préparation ne supprime rien)
+    if (!P.alone) { P.alone = true; dropOtherSessions(P.w.id); }
   }
   const sent = pushProgress(P.w.id, now || claim);
   // la prise de séance est confirmée en ligne : à partir de là, une prise par un autre appareil met en pause ici
@@ -1728,7 +1740,7 @@ function togglePause() {
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
-  if (takeBack) { P.claimed = false; saveProgress({ claim: true }); } else saveProgress();
+  if (takeBack) { P.claimed = false; P.alone = false; saveProgress({ claim: true }); } else saveProgress();
 }
 
 function skip(dir) {
