@@ -1324,10 +1324,6 @@ function goSeg(i, ts) {
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
-  // le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine) :
-  // affiché dans l'aperçu
-  P.roundLabel = roundsOf(P.w) > 1 ? esc(t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 })) : '';
-
   // sous la barre, où l'on en est : « Tour 1 · Exercice 4 / 7 ». Pendant un repos, l'exercice qu'on vient de finir
   // (dans le même tour) ; pendant la préparation, celui où elle mène
   const k = seg.type === 'prep' ? i + 1 : i;
@@ -1548,12 +1544,7 @@ function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
-  // le tour en cours (comme au-dessus du titre du chrono), puis le rang de l'exercice ;
-  // pendant un repos ou la préparation, la liste montre déjà ce qui suit
-  const sub = [];
-  if (P.roundLabel) sub.push(P.roundLabel);
-  if (P.segs[P.idx].type === 'work') sub.push(`${P.segs[P.idx].rank} / ${P.segs[P.idx].count}`);
-  $('.ov-sub', o.el).innerHTML = sub.join(' · ');
+  $('.ov-sub', o.el).textContent = P.ui.where.textContent; // où l'on en est : la même ligne que sous la barre
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
   let next = null;
