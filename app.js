@@ -1169,11 +1169,8 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
     </div>
     <div class="p-progress">
-      <div class="p-scrub" data-scrub>
-        <div class="p-bar${notchSize(segs)}"><i id="p-bar"></i><u></u>${exerciseTicks(segs)}</div>
-        <div class="p-tip" aria-hidden="true"><strong></strong><span></span></div>
-      </div>
-      <div class="p-times"><span id="p-elapsed"></span><span id="p-remaining"></span></div>
+      <div class="p-bar"><i id="p-bar"></i></div>
+      <div class="p-times"><span id="p-remaining"></span></div>
     </div>
     <div class="p-ctrl">
       <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
@@ -1182,7 +1179,6 @@ function startWorkout(w, { enter = true } = {}) {
     </div>
     <div class="p-paused">
       <span class="p-state" role="status">${t('paused')}</span>
-      <button class="p-back" data-back-to hidden></button>
     </div>
     <div class="p-end">
       <div class="trophy">🎉</div>
@@ -1208,12 +1204,11 @@ function startWorkout(w, { enter = true } = {}) {
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
-      bar: $('#p-bar', el), elapsed: $('#p-elapsed', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
+      bar: $('#p-bar', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
   };
 
   el.addEventListener('click', onPlayerClick);
-  bindScrub($('[data-scrub]', el));
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
@@ -1280,8 +1275,6 @@ function restartWorkout() {
 
 function onPlayerClick(e) {
   const tgt = e.target;
-  // toucher la barre de progression montre l'étape, sans mettre en pause (même si le doigt est relâché à côté)
-  if (tgt.closest('[data-scrub]') || performance.now() - scrubEnd < 100) return;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
@@ -1289,7 +1282,6 @@ function onPlayerClick(e) {
   }
   if (P.done) return;
   if (tgt.closest('[data-overview]')) { openOverview(); return; }
-  if (tgt.closest('[data-back-to]')) { if (P.paused && P.mark) returnToMark(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
   // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
@@ -1347,15 +1339,13 @@ function goSeg(i, ts) {
     u.next.innerHTML = t(seg.resume ? 'resumeAt' : nx.type === 'work' ? 'sayFirst' : 'nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // pendant l'effort, juste le rang de l'exercice : « 3 / 30 » ; avec plusieurs tours, son rang dans le tour
-    u.next.textContent = `${seg.rank} / ${seg.count}`;
+    // un seul repère, au-dessus du nom (voir .phase-work .p-next) : le tour s'il y en a plusieurs,
+    // sinon le rang de l'exercice ; le détail est dans l'aperçu
+    u.next.innerHTML = P.roundLabel || `${seg.rank} / ${seg.count}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
-  P.subNext = u.next.innerHTML; // sans le tour : l'aperçu compose son propre sous-titre
-  // pendant l'effort, le sous-titre passe au-dessus du nom (voir .phase-work .p-next) : « Tour 2 · 3 / 5 »
-  if (P.roundLabel && seg.type === 'work') u.next.innerHTML = `${P.roundLabel} · ${u.next.innerHTML}`;
   updateOverview();
 }
 
@@ -1473,8 +1463,7 @@ function bindSwipeUp(el) {
   el.addEventListener('touchstart', (e) => {
     if (pull) return; // un second doigt ne change rien
     const p = e.touches[0];
-    from = e.touches.length === 1 && P && !P.done && !P.overview && p.clientY < innerHeight - HOME_EDGE
-      && !e.target.closest('[data-scrub]') ? { x: p.clientX, y: p.clientY } : null;
+    from = e.touches.length === 1 && P && !P.done && !P.overview && p.clientY < innerHeight - HOME_EDGE ? { x: p.clientX, y: p.clientY } : null;
   }, passive);
   el.addEventListener('touchmove', (e) => {
     const { clientX: x, clientY: y } = e.touches[0];
@@ -1559,7 +1548,7 @@ function updateOverview(opening = false) {
   // pendant un repos ou la préparation, la liste montre déjà ce qui suit
   const sub = [];
   if (P.roundLabel) sub.push(P.roundLabel);
-  if (P.segs[P.idx].type === 'work') sub.push(P.subNext);
+  if (P.segs[P.idx].type === 'work') sub.push(`${P.segs[P.idx].rank} / ${P.segs[P.idx].count}`);
   $('.ov-sub', o.el).innerHTML = sub.join(' · ');
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
@@ -1654,77 +1643,13 @@ function showBack() {
   if (above || below) back.classList.toggle('down', below);
 }
 
-/* ---------- Barre de progression : temps écoulé / restant ----------
+/* ---------- Barre de progression et temps restant ----------
    Elle suit le programme (pas l'horloge) et ignore les préparations :
    pendant celles-ci, elle reste à 0 au début, ou figée là où la séance reprendra. */
-// repères discrets au début de chaque phase (exercice, repos, pause ; sauf la première),
-// comme les chapitres d'une vidéo : chaque ⏭ fait passer la barre au repère suivant
-function exerciseTicks(segs) {
-  const total = segs.reduce((sum, x) => sum + (x.type === 'prep' ? 0 : x.dur), 0);
-  let pos = 0, html = '', round = null;
-  for (const x of segs) {
-    if (x.type === 'prep') continue;
-    // une coupure plus large là où commence un nouveau tour
-    if (pos > 0) html += `<b${x.round !== round ? ' class="new-round"' : ''} style="left:${(pos / total * 100).toFixed(3)}%"></b>`;
-    pos += x.dur;
-    round = x.round;
-  }
-  return html;
-}
-// plus il y a d'étapes, plus les encoches sont fines et discrètes, pour que la barre reste pleine
-function notchSize(segs) {
-  const n = segs.filter((x) => x.type !== 'prep').length;
-  const rounds = Math.max(...segs.map((x) => x.round || 1));
-  return (n > 30 ? ' many thin' : n > 12 ? ' many' : '') + (rounds > 10 ? ' many-rounds' : '');
-}
 function fmtClock(s) {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-}
-// Bulle au-dessus de la barre : l'étape sous le doigt ou le curseur (son nom, et le tour s'il y en a plusieurs).
-// Elle informe seulement : la séance ne change pas de place.
-let scrubEnd = -Infinity; // fin du dernier appui sur la barre
-function phaseAt(pos) {
-  let start = 0, found = null;
-  for (const seg of P.segs) {
-    if (seg.type === 'prep') continue;
-    found = { seg, start, end: start + seg.dur };
-    if (pos < found.end) break;
-    start = found.end;
-  }
-  return found;
-}
-function bindScrub(zone) {
-  const tip = $('.p-tip', zone), mark = $('.p-bar u', zone), [title, info] = tip.children;
-  let pressed = false;
-  const show = (e) => {
-    const r = zone.getBoundingClientRect();
-    const x = Math.min(r.width, Math.max(0, e.clientX - r.left));
-    const ph = P && phaseAt(x / r.width * P.total);
-    if (!ph) return;
-    const { seg, start } = ph;
-    title.textContent = seg.type === 'work' ? seg.item.name : t(seg.pause ? 'pauseItem' : 'rest');
-    info.textContent = roundsOf(P.w) > 1 && seg.round ? t('sayRound', { n: seg.round }) : '';
-    zone.style.setProperty('--tip', `var(--${seg.type === 'work' ? 'work' : 'rest'})`);
-    mark.style.left = start / P.total * 100 + '%';
-    mark.style.width = seg.dur / P.total * 100 + '%';
-    // centrée sur le doigt, sans dépasser les bords de la barre
-    const w = tip.offsetWidth;
-    tip.style.left = Math.min(r.width - w, Math.max(0, x - w / 2)) + 'px';
-    zone.classList.add('on');
-  };
-  const hide = () => zone.classList.remove('on');
-  zone.addEventListener('pointerdown', (e) => { pressed = true; try { zone.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ } show(e); });
-  zone.addEventListener('pointermove', show);
-  const end = (e) => {
-    if (pressed) scrubEnd = performance.now();
-    pressed = false;
-    if (e.pointerType !== 'mouse') hide(); // dès que le doigt se lève (la souris, elle, survole encore)
-  };
-  zone.addEventListener('pointerup', end);
-  zone.addEventListener('pointercancel', end);
-  zone.addEventListener('pointerleave', hide);
 }
 function drawProgress(pos) {
   const u = P.ui;
@@ -1733,7 +1658,6 @@ function drawProgress(pos) {
   const whole = Math.floor(pos + 1e-6);
   if (whole === P.lastPos) return;
   P.lastPos = whole;
-  u.elapsed.textContent = fmtClock(whole);
   u.remaining.textContent = '\u2212' + fmtClock(P.total - whole);
 }
 function progressPos(el) {
@@ -1813,50 +1737,23 @@ function togglePause() {
     P.paused = true;
     P.pausedAt = now;
   }
-  P.mark = null;
-  if (P.paused) showPauseState(); // au départ, le texte reste le temps que le voile s'efface
+  if (P.paused) showPauseState(false); // au départ, le texte reste le temps que le voile s'efface
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
   if (takeBack) { P.claimed = false; P.alone = false; saveProgress({ claim: true }); } else saveProgress();
 }
 
-/* Avancer ou reculer pendant une pause : le voile dit où l'on est arrivé, et un bouton ramène
-   à la seconde où l'on s'était arrêté. Relancer la séance fait oublier cet endroit. */
-function markPause() {
-  if (!P.paused || P.mark) return;
-  let seg = P.segs[P.idx], el = Math.max(0, (P.pausedAt - P.segStart) / 1000);
-  if (seg.resume) { seg = P.segs[P.idx + 1]; el = P.resumeAt?.el || 0; } // préparation d'une reprise : l'endroit où elle mène
-  P.mark = { seg, el };
-}
-function returnToMark() {
-  const { seg, el } = P.mark, now = performance.now();
-  goSeg(P.segs.indexOf(seg), now);
-  P.segStart = now - el * 1000;
-  P.mark = null;
-  showPauseState();
-  draw(now);
-  saveProgress();
-}
-const segName = (seg) => (seg.type === 'work' ? seg.item.name : t(seg.type === 'prep' ? 'getReady' : seg.pause ? 'pauseItem' : 'rest'));
-const segLeft = (seg, el) => fmtClock(Math.max(1, Math.ceil(seg.dur - el - 1e-6)));
-function showPauseState() {
-  const seg = P.segs[P.idx], el = (P.pausedAt - P.segStart) / 1000;
-  // revenu soi-même au même endroit : plus rien à proposer
-  if (P.mark?.seg === seg && Math.abs(P.mark.el - el) < .5) P.mark = null;
-  const m = P.mark, state = $('.p-state', P.el), back = $('.p-back', P.el);
-  state.classList.toggle('at', !!m);
-  state.innerHTML = m ? `<b>${esc(segName(seg))}</b>` : t('paused');
-  back.hidden = !m || m.seg.type === 'prep'; // avant le premier exercice, il n'y a rien à retrouver
-  if (!back.hidden) {
-    const label = m.seg.type === 'work' ? t('backTo', { name: esc(m.seg.item.name) }) : t(m.seg.pause ? 'backToBreak' : 'backToRest');
-    back.innerHTML = `<b>${label}</b><i>${segLeft(m.seg, m.el)}</i>`;
-  }
+// Voile de pause : « EN PAUSE », ou l'étape où l'on est arrivé si on a avancé ou reculé pendant la pause (moved)
+function showPauseState(moved) {
+  const seg = P.segs[P.idx], state = $('.p-state', P.el);
+  state.classList.toggle('at', moved);
+  state.textContent = !moved ? t('paused')
+    : seg.type === 'work' ? seg.item.name : t(seg.type === 'prep' ? 'getReady' : seg.pause ? 'pauseItem' : 'rest');
 }
 
 function skip(dir) {
   const now = performance.now();
-  markPause();
   const elapsed = ((P.paused ? P.pausedAt : now) - P.segStart) / 1000;
   if (dir > 0) {
     if (P.idx >= P.segs.length - 1) { finish(now); return; }
@@ -1865,7 +1762,7 @@ function skip(dir) {
     // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
-  if (P.paused) showPauseState();
+  if (P.paused) showPauseState(true);
   draw(now);
   saveProgress();
 }
