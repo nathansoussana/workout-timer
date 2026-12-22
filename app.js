@@ -853,6 +853,9 @@ function moveWorkout(from, to) {
    Son, vibration, écran allumé
    ========================================================= */
 let actx = null;
+// Bips et voix par-dessus la musique d'une autre app (Spotify…) au lieu de l'arrêter : « transient » demande
+// à l'appareil de mélanger des sons courts, quitte à baisser un peu la musique (Safari 16.4 et plus ; ailleurs, sans effet)
+try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch { /* non supporté */ }
 
 function unlockAudio() {
   try {
