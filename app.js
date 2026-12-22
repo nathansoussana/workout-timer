@@ -892,7 +892,14 @@ let voiceOn = localStorage.getItem(KEY_VOICE) !== '0';
 const speech = window.speechSynthesis;
 const VOICE_LOCALE = { fr: 'fr-FR', en: 'en-US', de: 'de-DE' };
 let voiceCache = null, sayTimer = 0;
-speech?.addEventListener?.('voiceschanged', () => { voiceCache = null; });
+// la liste des voix arrive parfois en plusieurs fois (iPhone : vide au premier appel) : on la demande dès
+// l'ouverture de l'app, et une voix déjà choisie est gardée tant qu'elle existe, pour ne pas changer de voix
+// d'une annonce à l'autre
+speech?.getVoices();
+speech?.addEventListener?.('voiceschanged', () => {
+  if (voiceCache?.voice && speech.getVoices().some((v) => v.voiceURI === voiceCache.voice.voiceURI)) return;
+  voiceCache = null;
+});
 // la meilleure voix disponible dans la langue de l'app (les voix « premium » / « améliorées » d'abord)
 function pickVoice() {
   if (voiceCache?.lang === lang) return voiceCache.voice;
@@ -903,8 +910,9 @@ function pickVoice() {
     return (l === loc ? 4 : 0) + (/premium|enhanced|natural|neural|siri/i.test(v.name) ? 8 : 0) + (v.default ? 2 : 0) + (v.localService ? 1 : 0);
   };
   const best = (speech?.getVoices() || []).map((v) => [score(v), v]).filter(([s]) => s >= 0).sort((a, b) => b[0] - a[0])[0];
-  voiceCache = { lang, voice: best?.[1] || null };
-  return voiceCache.voice;
+  // liste pas encore chargée : rien n'est retenu, on choisira à la prochaine annonce
+  if (best) voiceCache = { lang, voice: best[1] };
+  return best?.[1] || null;
 }
 // dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent.
 // delay 0 : dit tout de suite, dans le geste de l'utilisateur (sur iPhone, une voix lancée juste après un
