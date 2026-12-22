@@ -303,7 +303,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 .player::before {
   content: ""; position: absolute; inset: -20%;
-  background: radial-gradient(circle at 50% 42%, var(--c) 0%, transparent 55%);
+  background: radial-gradient(circle at 50% 50%, var(--c) 0%, transparent 55%);
   opacity: var(--glow); transition: background .4s, opacity .4s;
   pointer-events: none;
 }
@@ -356,6 +356,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   position: absolute; inset: 0; display: grid; place-items: center;
   font-size: min(30vw, 18vh, 190px); font-weight: 800;
   font-variant-numeric: tabular-nums; letter-spacing: -0.04em;
+  padding-right: .04em; /* l'espacement serré s'applique aussi après le dernier chiffre et décalait le nombre à droite */
 }
 .player.warn .p-time { color: var(--warn); }
 .p-time[data-len="4"] { font-size: min(20vw, 12vh, 125px); }
