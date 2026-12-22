@@ -2096,7 +2096,8 @@ async function signOut() {
   // tout doit être dans le compte avant de vider cet appareil : sinon, on reste connecté
   await syncFully();
   const unsaved = loadDeletes().length || workouts.some((w) => w.dirty || !w.synced);
-  const { error } = unsaved ? {} : await sb.auth.signOut();
+  // seulement cet appareil : par défaut, Supabase fermerait aussi la session de tous les autres appareils
+  const { error } = unsaved ? {} : await sb.auth.signOut({ scope: 'local' });
   if (unsaved || error) {
     const msg = unsaved ? t('errUnsaved') : authErrorMessage(error);
     if (acct) { acct.busy = false; acct.error = msg; renderAccount(); } else showToast(msg, { duration: 5000 });
