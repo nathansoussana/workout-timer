@@ -1189,18 +1189,21 @@ function goSeg(i, ts) {
 // comme les chapitres d'une vidéo : chaque ⏭ fait passer la barre au repère suivant
 function exerciseTicks(segs) {
   const total = segs.reduce((sum, x) => sum + (x.type === 'prep' ? 0 : x.dur), 0);
-  let pos = 0, html = '';
+  let pos = 0, html = '', round = null;
   for (const x of segs) {
     if (x.type === 'prep') continue;
-    if (pos > 0) html += `<b style="left:${(pos / total * 100).toFixed(3)}%"></b>`;
+    // une coupure plus large là où commence un nouveau tour
+    if (pos > 0) html += `<b${x.round !== round ? ' class="new-round"' : ''} style="left:${(pos / total * 100).toFixed(3)}%"></b>`;
     pos += x.dur;
+    round = x.round;
   }
   return html;
 }
 // plus il y a d'étapes, plus les encoches sont fines et discrètes, pour que la barre reste pleine
 function notchSize(segs) {
   const n = segs.filter((x) => x.type !== 'prep').length;
-  return n > 30 ? ' many thin' : n > 12 ? ' many' : '';
+  const rounds = Math.max(...segs.map((x) => x.round || 1));
+  return (n > 30 ? ' many thin' : n > 12 ? ' many' : '') + (rounds > 10 ? ' many-rounds' : '');
 }
 function fmtClock(s) {
   s = Math.max(0, Math.round(s));

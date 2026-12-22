@@ -21,7 +21,7 @@ A simple interval workout timer that runs in the browser and can be installed on
   - a title (the exercise, Rest, Break or Get ready) above a progress ring that never moves between phases
   - during get-ready, rest and breaks, a subtitle announces what comes next ("First exercise: …" at the start, "Resuming: …" when resuming); during an exercise it only shows its rank ("3 / 30"), breaks not counted; with several rounds, its rank in the round ("1 / 3"), the round being shown above the title ("Round 1")
   - with several rounds, a small "Round 2 / 3" label above the title (the break between rounds belongs to the round it ends; the label changes when the next round's first exercise starts)
-  - a progress bar with elapsed and remaining time for the whole session, with a small notch at the start of each phase (like video chapters). Get-ready countdowns are not counted, so the times match the duration shown on the workout card
+  - a progress bar with elapsed and remaining time for the whole session, with a small notch at the start of each phase (like video chapters), thinner when there are many, and a wider gap where a new round starts. Get-ready countdowns are not counted, so the times match the duration shown on the workout card
   - touch the progress bar and slide along it (or hover it with the mouse) to see which step is there: its name, and its round when there are several. The workout does not move and is not paused
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase

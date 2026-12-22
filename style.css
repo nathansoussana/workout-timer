@@ -369,6 +369,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-bar { --notch: 2px; }
 .p-bar.many { --notch: 1px; }
 .p-bar.thin b { opacity: .6; }
+/* début d'un tour : coupure plus large et toujours nette */
+.p-bar b.new-round { --notch: 4px; opacity: 1; }
+.p-bar.many-rounds b.new-round { --notch: 2px; }
 .p-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--text); opacity: .8; }
 /* le cercle met en pause ou reprend : zone ronde, comme le dessin */
 .ring-wrap { border-radius: 50%; cursor: pointer; }
