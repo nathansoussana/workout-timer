@@ -1170,7 +1170,7 @@ function startWorkout(w, { enter = true } = {}) {
     </div>
     <div class="p-progress">
       <div class="p-bar"><i id="p-bar"></i></div>
-      <div class="p-times"><span id="p-remaining"></span></div>
+      <div class="p-times"><span id="p-where"></span><span id="p-remaining"></span></div>
     </div>
     <div class="p-ctrl">
       <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
@@ -1204,7 +1204,7 @@ function startWorkout(w, { enter = true } = {}) {
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
-      bar: $('#p-bar', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
+      bar: $('#p-bar', el), where: $('#p-where', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
   };
 
@@ -1325,8 +1325,14 @@ function goSeg(i, ts) {
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
   // le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine) :
-  // sur le chrono, seulement pendant l'effort ; l'aperçu l'affiche à toutes les phases
+  // affiché dans l'aperçu
   P.roundLabel = roundsOf(P.w) > 1 ? esc(t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 })) : '';
+
+  // sous la barre, où l'on en est : « Tour 1 · Exercice 4 / 7 ». Pendant un repos, l'exercice qu'on vient de finir
+  // (dans le même tour) ; pendant la préparation, celui où elle mène
+  const k = seg.type === 'prep' ? i + 1 : i;
+  const at = P.segs.slice(0, k + 1).findLast((x) => x.type === 'work' && x.round === P.segs[k].round) ?? nextWork(k);
+  u.where.textContent = (roundsOf(P.w) > 1 ? t('sayRound', { n: at.round }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
@@ -1339,8 +1345,7 @@ function goSeg(i, ts) {
     u.next.innerHTML = t(seg.resume ? 'resumeAt' : nx.type === 'work' ? 'sayFirst' : 'nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
-    // au-dessus du nom (voir .phase-work .p-next) : le rang de l'exercice, précédé du tour s'il y en a plusieurs
-    u.next.innerHTML = `${P.roundLabel ? P.roundLabel + ' · ' : ''}${seg.rank} / ${seg.count}`;
+    u.next.textContent = ''; // rien d'autre que le nom pendant l'effort
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
