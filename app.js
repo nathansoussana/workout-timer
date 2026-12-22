@@ -2030,14 +2030,34 @@ function renderAccount() {
       </form>
       <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
+  // ce que montre le panneau (connexion, création, compte, confirmation de suppression…)
+  const view = !sb ? 'offline' : user ? (acct.confirmDelete ? 'delete' : 'account') : mode;
+  const swapped = acct.shown && acct.view !== view;
+  acct.view = view;
+  const h0 = acct.shown ? acct.el.querySelector('.sheet')?.offsetHeight : 0;
   acct.el.innerHTML = `
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
-      ${body}
-      ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+      <div class="sheet-body">
+        ${body}
+        ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+      </div>
       ${langPickerHTML()}
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
+  morphSheet(acct.el.querySelector('.sheet'), h0, swapped);
+}
+
+/* Le contenu d'un panneau ouvert change : le panneau glisse doucement vers sa nouvelle hauteur
+   (au lieu de sauter), et un nouveau contenu apparaît en fondu, en remontant à peine. */
+function morphSheet(sheet, h0, swapped) {
+  if (!sheet || calmMotion()) return;
+  if (swapped) play(sheet.querySelector('.sheet-body'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 220, 'ease-out');
+  const h1 = sheet.offsetHeight;
+  if (!h0 || Math.abs(h1 - h0) < 2) return;
+  sheet.style.overflow = 'hidden';
+  play(sheet, [{ height: h0 + 'px' }, { height: h1 + 'px' }], 280, 'cubic-bezier(.2,.8,.2,1)')
+    .onfinish = () => { sheet.style.overflow = ''; };
 }
 
 function onAccountClick(e) {
