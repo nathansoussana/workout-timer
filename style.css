@@ -428,6 +428,14 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   background: var(--work); box-shadow: 0 0 0 2px var(--card);
 }
 .acct-btn.on.err::after { background: var(--danger); }
+/* déconnecté sans l'avoir demandé ici : point orange, pour ne pas ressembler à « pas de compte » */
+.acct-btn.lost::after {
+  content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--warn); box-shadow: 0 0 0 2px var(--card);
+}
+.dot.lost { background: var(--warn); }
+.session-lost { color: var(--text); font-weight: 600; }
+.session-lost .dot { width: 9px; height: 9px; margin-right: 8px; vertical-align: 1px; }
 .dot.err { background: var(--danger); }
 /* même point que sur l'icône du compte : vert connecté, rouge si la synchronisation échoue */
 .dot.ok { background: var(--work); }

@@ -332,7 +332,7 @@ function renderHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
+      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -2015,7 +2015,7 @@ function renderAccount() {
     const up = mode === 'signup';
     body = `
       <h2>${t(up ? 'createAccountTitle' : 'signIn')}</h2>
-      <p class="muted">${t('accountPitch')}</p>
+      ${sessionLost() ? `<p class="session-lost"><i class="dot lost"></i>${t('sessionLost')}</p>` : `<p class="muted">${t('accountPitch')}</p>`}
       <form novalidate>
         <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
         <input type="password" name="password" placeholder="${t(up ? 'passwordMin' : 'password')}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
@@ -2114,8 +2114,15 @@ async function signOut() {
   showToast(t('signedOut'));
 }
 
+// Déconnecté sans l'avoir demandé ici (session fermée depuis un autre appareil, ou expirée) :
+// les entraînements venus du compte sont restés sur l'appareil, mais ne se synchronisent plus.
+// (« Se déconnecter » sur cet appareil les retire, donc ce cas ne se confond pas avec une vraie déconnexion.)
+const sessionLost = () => !!sb && !user && (workouts.some((w) => w.synced) || loadDeletes().length > 0);
+
 function refreshAccountUI() {
-  document.querySelector('.acct-btn')?.classList.toggle('on', !!user);
+  const btn = document.querySelector('.acct-btn');
+  btn?.classList.toggle('on', !!user);
+  btn?.classList.toggle('lost', sessionLost());
   if (acct && !acct.busy) renderAccount();
 }
 
