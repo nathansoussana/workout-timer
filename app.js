@@ -864,7 +864,7 @@ function unlockAudio() {
     o.start(); o.stop(actx.currentTime + 0.01);
   } catch { /* pas d'audio */ }
 }
-function tone(freq, dur, delay = 0, vol = 0.35) {
+function tone(freq, dur, delay = 0, vol = 0.9) {
   if (!actx) return;
   const at = actx.currentTime + delay;
   const o = actx.createOscillator(), g = actx.createGain();
