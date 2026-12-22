@@ -365,7 +365,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-progress { width: 100%; max-width: 640px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
 .p-bar { position: relative; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
 /* encoche au début de chaque phase : une fine coupure de la couleur du fond */
-.p-bar b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
+.p-bar b { position: absolute; top: 0; bottom: 0; width: var(--notch); margin-left: calc(var(--notch) / -2); background: var(--bg); }
+.p-bar { --notch: 2px; }
+.p-bar.many { --notch: 1px; }
+.p-bar.thin b { opacity: .6; }
 .p-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--text); opacity: .8; }
 /* le cercle met en pause ou reprend : zone ronde, comme le dessin */
 .ring-wrap { border-radius: 50%; cursor: pointer; }
@@ -378,7 +381,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-tip {
   position: absolute; bottom: calc(100% - 4px); left: 0; max-width: min(280px, 100%);
   padding: 9px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow), 0 0 0 1px var(--line);
-  text-align: center; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s;
+  text-align: center; white-space: nowrap; pointer-events: none; opacity: 0;
 }
 .p-scrub.on .p-tip { opacity: 1; }
 .p-tip strong { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 700; color: var(--tip); }

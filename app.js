@@ -1004,7 +1004,7 @@ function startWorkout(w) {
     </div>
     <div class="p-progress">
       <div class="p-scrub" data-scrub>
-        <div class="p-bar"><i id="p-bar"></i><u></u>${exerciseTicks(segs)}</div>
+        <div class="p-bar${notchSize(segs)}"><i id="p-bar"></i><u></u>${exerciseTicks(segs)}</div>
         <div class="p-tip" aria-hidden="true"><strong></strong><span></span></div>
       </div>
       <div class="p-times"><span id="p-elapsed"></span><span id="p-remaining"></span></div>
@@ -1197,6 +1197,11 @@ function exerciseTicks(segs) {
   }
   return html;
 }
+// plus il y a d'étapes, plus les encoches sont fines et discrètes, pour que la barre reste pleine
+function notchSize(segs) {
+  const n = segs.filter((x) => x.type !== 'prep').length;
+  return n > 30 ? ' many thin' : n > 12 ? ' many' : '';
+}
 function fmtClock(s) {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
@@ -1217,9 +1222,8 @@ function phaseAt(pos) {
 }
 function bindScrub(zone) {
   const tip = $('.p-tip', zone), mark = $('.p-bar u', zone), [title, info] = tip.children;
-  let hideTimer = 0, pressed = false;
+  let pressed = false;
   const show = (e) => {
-    clearTimeout(hideTimer);
     const r = zone.getBoundingClientRect();
     const x = Math.min(r.width, Math.max(0, e.clientX - r.left));
     const ph = P && phaseAt(x / r.width * P.total);
@@ -1235,17 +1239,17 @@ function bindScrub(zone) {
     tip.style.left = Math.min(r.width - w, Math.max(0, x - w / 2)) + 'px';
     zone.classList.add('on');
   };
-  const hide = (delay) => { clearTimeout(hideTimer); hideTimer = setTimeout(() => zone.classList.remove('on'), delay); };
+  const hide = () => zone.classList.remove('on');
   zone.addEventListener('pointerdown', (e) => { pressed = true; try { zone.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ } show(e); });
   zone.addEventListener('pointermove', show);
   const end = (e) => {
     if (pressed) scrubEnd = performance.now();
     pressed = false;
-    if (e.pointerType !== 'mouse') hide(1200); // un simple tap laisse le temps de lire
+    if (e.pointerType !== 'mouse') hide(); // dès que le doigt se lève (la souris, elle, survole encore)
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
-  zone.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(0); });
+  zone.addEventListener('pointerleave', hide);
 }
 function drawProgress(pos) {
   const u = P.ui;
