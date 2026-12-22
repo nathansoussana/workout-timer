@@ -779,6 +779,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del (et .swipe-dup sur l'accueil) et une face .swipe-face qui se décale.
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
 let swiped = null; // rangée dont la corbeille est visible
+let closedRow = null; // dernière rangée refermée
 const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui la sépare de la carte
 const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
 const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
@@ -796,21 +797,30 @@ function setSwipe(row, x, animate) {
   });
   row.classList.toggle('open', x < 0);
 }
+// Une carte est ouverte et on touche ailleurs que ses boutons : ce toucher la referme, et ne fait rien d'autre
+// (ni clic, ni effet d'appui, ni appui long). Vaut jusqu'au toucher suivant, quelle que soit la durée de l'appui.
 let swallowClick = false;
 document.addEventListener('pointerdown', (e) => {
-  if (!swiped || e.target.closest('.swipe-btn')) return;
-  closeSwiped();
-  swallowClick = true;
-  setTimeout(() => { swallowClick = false; }, 700);
+  swallowClick = !!swiped && !e.target.closest('.swipe-btn');
+  document.documentElement.classList.toggle('closing-tap', swallowClick);
+  if (swallowClick) closeSwiped();
 }, true);
 document.addEventListener('click', (e) => {
-  if (!swallowClick) return;
+  if (!swallowClick || e.detail === 0) return; // detail 0 : clavier
   swallowClick = false;
   e.stopPropagation(); e.preventDefault();
 }, true);
+// redessine l'écran (données reçues d'un autre appareil) sans refermer la carte ouverte
+function keepSwiped(render) {
+  const id = swiped?.dataset.id;
+  render();
+  const row = id && [...document.querySelectorAll('.w-row, .ex-row')].find((r) => r.dataset.id === id);
+  if (row) { setSwipe(row, -swipeWidth(row), false); swiped = row; }
+}
 function closeSwiped() {
   if (!swiped) return false;
   if (swiped.isConnected) setSwipe(swiped, 0, true);
+  closedRow = swiped;
   swiped = null;
   return true;
 }
@@ -820,13 +830,14 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
   list.addEventListener('pointerdown', (e) => {
     const row = e.target.closest('.swipe-face')?.parentElement;
     if (!row || row.parentElement !== list || e.button > 0 || e.target.closest(ignore)) return;
+    // ce toucher vient de refermer cette carte : elle finit de se refermer sans suivre le doigt
+    if (swallowClick && row === closedRow) return;
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
     const openW = swipeWidth(row);
     const canDrag = list.children.length > 1;
     const startX = 0; // une carte ouverte a déjà été refermée par le toucher
     let lastY = y0, swiping = false, swipeX = startX, timer = 0;
-    // une autre carte est balayée : ce toucher sert seulement à la refermer
 
     const begin = () => {
       cancel();
@@ -874,7 +885,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       if (Math.abs(dx) > Math.abs(dy)) { clearTimeout(timer); swiping = true; gestureActive = true; }
       else cancel();
     };
-    timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
+    if (!swallowClick) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -1571,7 +1582,7 @@ async function sync() {
     mergeRemote([...rows.values()]);
     saveWorkouts();
     setSyncState('ok');
-    if (!P && !gestureActive && !location.hash.startsWith('#/edit/')) renderHome();
+    if (!P && !gestureActive && !location.hash.startsWith('#/edit/')) keepSwiped(renderHome);
     else if (!P && !gestureActive && before) refreshEditor(before);
   } catch (e) {
     console.warn('Sync failed', e);
@@ -1597,7 +1608,7 @@ function redrawEditor() {
   if (!editorStale || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
   editorStale = false;
   const y = window.scrollY;
-  renderEdit(draft.id);
+  keepSwiped(() => renderEdit(draft.id));
   window.scrollTo(0, y);
 }
 // la saisie terminée, l'éditeur rattrape ce qui a changé ailleurs entre-temps

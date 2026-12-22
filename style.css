@@ -95,6 +95,8 @@ svg { display: block; }
   transition: transform .12s;
 }
 .w-card:active { transform: scale(0.985); }
+/* ce toucher ne fait que refermer une carte balayée : rien d'autre ne doit sembler appuyé */
+.closing-tap :is(.w-card, .play-btn, .icon-btn, .fab):active { transform: none; }
 /* appui long pour réordonner : pas de sélection de texte ni de menu iOS */
 .w-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Listes de cartes (accueil, éditeur) : chaque rangée = corbeille rouge (derrière)
