@@ -2005,12 +2005,19 @@ function renderAccount() {
   let body;
   if (!sb) {
     body = `<h2>${t('account')}</h2><p class="muted">${t('offlineAccount')}</p>`;
+  } else if (user && acct.confirmDelete) {
+    body = `
+      <h2>${t('deleteAccountTitle')}</h2>
+      <p class="muted">${t('deleteAccountWarn')}</p>
+      <button class="btn danger" data-delete-confirm ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'deleteAccountConfirm')}</button>
+      <button class="btn sheet-cancel" data-delete-cancel ${busy ? 'disabled' : ''}>${t('cancel')}</button>`;
   } else if (user) {
     body = `
       <h2>${t('yourAccount')}</h2>
       <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i>${t('signedInAs', { email: esc(user.email) })}</p>
       <p class="sync-line">${syncLabel()}</p>
-      <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>`;
+      <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>
+      <button class="link-btn danger-link" data-delete-account ${busy ? 'disabled' : ''}>${t('deleteAccount')}</button>`;
   } else {
     const up = mode === 'signup';
     body = `
@@ -2049,6 +2056,9 @@ function onAccountClick(e) {
     return;
   }
   if (e.target.closest('[data-signout]')) signOut();
+  if (e.target.closest('[data-delete-account]')) { acct.confirmDelete = true; acct.error = ''; renderAccount(); }
+  if (e.target.closest('[data-delete-cancel]')) { acct.confirmDelete = false; acct.error = ''; renderAccount(); }
+  if (e.target.closest('[data-delete-confirm]')) deleteAccount();
 }
 
 async function onAccountSubmit(e) {
@@ -2103,15 +2113,36 @@ async function signOut() {
     if (acct) { acct.busy = false; acct.error = msg; renderAccount(); } else showToast(msg, { duration: 5000 });
     return;
   }
-  localStorage.removeItem(KEY_LANG_PENDING);
   // les entraînements restent dans le compte : on les retire de cet appareil
+  clearDevice();
+  showToast(t('signedOut'));
+}
+
+// Après une déconnexion ou la suppression du compte : plus rien du compte ne reste sur l'appareil
+function clearDevice() {
+  localStorage.removeItem(KEY_LANG_PENDING);
   workouts = [];
   saveWorkouts();
   localStorage.removeItem(KEY_PROGRESS);
   saveDeletes([]);
   closeAccount();
   route();
-  showToast(t('signedOut'));
+}
+
+/* Suppression du compte : la fonction delete_account (côté Supabase) supprime le compte de
+   l'utilisateur connecté, et seulement le sien ; ses entraînements suivent (ON DELETE CASCADE).
+   Les autres appareils les voient disparaître à leur prochaine synchronisation. */
+async function deleteAccount() {
+  acct.busy = true; acct.error = ''; renderAccount();
+  const { error } = navigator.onLine ? await sb.rpc('delete_account') : { error: {} };
+  if (error) {
+    const msg = authErrorMessage(error);
+    if (acct) { acct.busy = false; acct.error = msg; renderAccount(); } else showToast(msg, { duration: 5000 });
+    return;
+  }
+  await sb.auth.signOut({ scope: 'local' }); // le compte n'existe plus : on oublie sa session ici
+  clearDevice();
+  showToast(t('accountDeleted'));
 }
 
 // Déconnecté sans l'avoir demandé ici (session fermée depuis un autre appareil, ou expirée) :
