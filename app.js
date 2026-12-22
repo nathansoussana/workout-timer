@@ -115,15 +115,68 @@ const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify
 // (le nombre de tours ne s'y ajoute qu'à partir de 2, pour qu'une séance en cours avant leur arrivée reste reprenable)
 const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id)),
   ...(roundsOf(w) > 1 ? [roundsOf(w), roundRestOf(w)] : [])]);
+/* La position est aussi partagée entre les appareils du compte (colonne « progress ») : on peut commencer
+   une séance sur le téléphone et la reprendre sur l'ordinateur, et inversement.
+   Chaque position porte l'appareil qui l'a écrite (dev) et si la séance y tourne (run). Un appareil qui lance
+   ou reprend une séance la « prend » (claim) : sa position remplace celle en ligne quoi qu'il arrive. Ensuite,
+   il ne met à jour la position en ligne que tant qu'elle est encore la sienne : un appareil qui a été relayé
+   ne peut plus écraser la séance reprise ailleurs. Une séance terminée ou recommencée laisse une position
+   « effacée » (cleared), pour l'effacer aussi sur les autres appareils.
+   Une position pas encore envoyée est marquée pending. */
+const KEY_DEVICE = 'chrono.device.v1';
+const DEVICE = localStorage.getItem(KEY_DEVICE) || (() => {
+  const id = Math.random().toString(36).slice(2, 10);
+  localStorage.setItem(KEY_DEVICE, id);
+  return id;
+})();
 function getProgress(w) {
   const m = loadProgress(), pr = m[w.id];
-  if (!pr) return null;
+  if (!pr || pr.cleared) return null;
   if (pr.sig !== planSig(w) || dayOf(pr.at) !== dayOf(Date.now())) { delete m[w.id]; saveProgressMap(m); return null; }
   return pr;
 }
-function clearProgress(w) {
+// enregistre une position sur cet appareil ; une prise de séance pas encore envoyée le reste
+function setProgress(id, entry, { claim = false } = {}) {
   const m = loadProgress();
-  if (m[w.id]) { delete m[w.id]; saveProgressMap(m); }
+  const prev = m[id];
+  m[id] = { ...entry, at: Date.now(), dev: DEVICE, pending: true, claim: claim || !!(prev?.pending && prev.claim) };
+  saveProgressMap(m);
+}
+function clearProgress(w, { claim = false, run = false } = {}) {
+  setProgress(w.id, { cleared: true, run }, { claim });
+  pushProgress(w.id, true);
+}
+
+// Envoi de la position en ligne. Pendant la séance, au plus toutes les 15 s ; tout de suite à la pause,
+// en fermant, en passant en arrière-plan. Renvoie la position envoyée, ou null.
+const progressPushedAt = {};
+async function pushProgress(id, now = false) {
+  if (!sb || !user || !workouts.find((w) => w.id === id)?.synced) return null;
+  if (!now && Date.now() - (progressPushedAt[id] || 0) < 15000) return null;
+  const e = loadProgress()[id];
+  if (!e?.pending) return null;
+  progressPushedAt[id] = Date.now();
+  const { pending, claim, ...body } = e;
+  let q = sb.from('workouts').update({ progress: body }).eq('id', id);
+  // sans prise de séance : seulement si la position en ligne est encore celle de cet appareil (ou vide)
+  if (!claim) q = q.or(`progress.is.null,progress->>dev.eq.${DEVICE}`);
+  const { data, error } = await q.select('id');
+  if (error) { console.warn('Progress sync failed', error); return null; }
+  const m = loadProgress();
+  if (m[id]?.at === e.at) { m[id] = body; saveProgressMap(m); } // pas de nouvelle position entre-temps
+  if (!data.length) { scheduleSync(0); return null; } // la séance a été reprise ailleurs
+  return body;
+}
+
+// Position venue d'un autre appareil
+function applyRemoteProgress(id, rp) {
+  if (!rp) return;
+  const m = loadProgress();
+  // cette séance est ouverte ici, mais un autre appareil l'a prise depuis : pause ici, sa position l'emporte
+  const takenOver = P && P.w.id === id && P.claimed && !P.done && !P.handedOff && rp.dev !== DEVICE && rp.run;
+  if (m[id]?.pending && !takenOver) return; // la nôtre n'est pas encore envoyée : elle passera d'abord
+  if (JSON.stringify(m[id]) !== JSON.stringify(rp)) { m[id] = rp; saveProgressMap(m); }
+  if (takenOver) handOff();
 }
 // part de la séance déjà faite (préparation comprise), entre 0 et 1
 function progressRatio(w, pr) {
@@ -968,23 +1021,44 @@ function startWorkout(w) {
   } else {
     goSeg(0, now);
   }
+  // cet appareil prend la séance : les autres appareils où elle tourne se mettent en pause
+  saveProgress({ claim: true });
   loop();
 }
 
+// La séance a été reprise sur un autre appareil : pause ici, sans plus rien enregistrer
+function handOff() {
+  P.handedOff = true;
+  if (!P.paused) togglePause();
+  P.el.classList.add('handed-off');
+  showToast(t('resumedElsewhere'), { duration: 5000 });
+}
+
 // mémorise la position (appelé chaque seconde, à la pause, en sautant une phase et en fermant)
-function saveProgress() {
-  if (!P || P.done) return;
+// now : envoi en ligne immédiat (sinon au plus toutes les 15 s) ; closing : la séance s'arrête ici ;
+// claim : cet appareil (re)prend la séance
+function saveProgress({ now = true, closing = false, claim = false } = {}) {
+  if (!P || P.done || P.handedOff) return; // relayé par un autre appareil : la position est la sienne
   const ref = P.paused ? P.pausedAt : performance.now();
   const seg = P.segs[P.idx];
-  if (seg.resume) return; // préparation avant une reprise : la position mémorisée reste valable
-  if (seg.orig === 0) { clearProgress(P.w); return; } // encore dans la préparation : rien à reprendre
-  const m = loadProgress();
-  m[P.w.id] = {
-    sig: planSig(P.w), at: Date.now(), idx: seg.orig,
-    el: Math.max(0, (ref - P.segStart) / 1000),
-    active: Math.max(0, (ref - P.startTs - P.pausedTotal) / 1000),
-  };
-  saveProgressMap(m);
+  const run = !P.paused && !closing;
+  if (seg.resume && !claim) return; // préparation avant une reprise : la position mémorisée reste valable
+  if (seg.resume) {
+    const { pending, claim: c, ...pos } = loadProgress()[P.w.id] || {};
+    setProgress(P.w.id, { ...pos, run }, { claim });
+  } else if (seg.orig === 0) { // encore dans la préparation : rien à reprendre
+    const cur = loadProgress()[P.w.id];
+    if (claim || !cur?.cleared || cur.run !== run) setProgress(P.w.id, { cleared: true, run }, { claim });
+  } else {
+    setProgress(P.w.id, {
+      sig: planSig(P.w), idx: seg.orig, run,
+      el: Math.max(0, (ref - P.segStart) / 1000),
+      active: Math.max(0, (ref - P.startTs - P.pausedTotal) / 1000),
+    }, { claim });
+  }
+  const sent = pushProgress(P.w.id, now || claim);
+  // la prise de séance est confirmée en ligne : à partir de là, une prise par un autre appareil met en pause ici
+  if (claim) sent.then((b) => { if (b && P) P.claimed = true; });
 }
 
 function restartWorkout() {
@@ -1139,7 +1213,7 @@ function draw(now) {
   if (sec !== P.lastSec) {
     const first = P.lastSec === null;
     P.lastSec = sec;
-    saveProgress();
+    saveProgress({ now: false }); // chaque seconde ici ; en ligne, au plus toutes les 15 s
     // au-delà d'une minute : « 1:30 » plutôt que « 90 », en plus petit pour tenir dans l'anneau
     const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
     u.time.textContent = txt;
@@ -1157,6 +1231,9 @@ function draw(now) {
 
 function togglePause() {
   const now = performance.now();
+  // relancée ici après avoir été reprise ailleurs : cet appareil reprend la main
+  const takeBack = P.paused && P.handedOff;
+  if (takeBack) { P.handedOff = false; P.el.classList.remove('handed-off'); }
   if (P.paused) {
     const d = now - P.pausedAt;
     P.segStart += d;
@@ -1170,7 +1247,7 @@ function togglePause() {
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
-  saveProgress();
+  if (takeBack) { P.claimed = false; saveProgress({ claim: true }); } else saveProgress();
 }
 
 function skip(dir) {
@@ -1188,8 +1265,8 @@ function skip(dir) {
 }
 
 function finish(now) {
+  if (!P.handedOff) clearProgress(P.w); // relayé : la séance appartient à l'autre appareil
   P.done = true;
-  clearProgress(P.w);
   P.el.classList.remove('warn', 'paused');
   drawProgress(P.total);
   const active = (now - P.startTs - P.pausedTotal) / 1000;
@@ -1202,7 +1279,7 @@ function finish(now) {
 
 function closePlayer({ keepProgress = true, exitFullscreen = true } = {}) {
   if (!P) return;
-  if (keepProgress) saveProgress();
+  if (keepProgress) saveProgress({ closing: true });
   cancelAnimationFrame(P.raf);
   P.el.remove();
   document.removeEventListener('keydown', onPlayerKey);
@@ -1337,7 +1414,14 @@ async function sync() {
       dirty.forEach((w) => { w.synced = true; if (w.updatedAt === stamps.get(w)) w.dirty = false; });
       for (const r of sent) rows.set(r.id, r); // ce qui vient d'être envoyé est désormais la version en ligne
     }
-    // 4. fusion
+    // 4. positions des séances en cours : d'abord celles d'ici pas encore envoyées, puis celles d'ailleurs
+    for (const [id, e] of Object.entries(loadProgress())) {
+      if (!e.pending || !rows.has(id)) continue;
+      const sentProgress = await pushProgress(id, true);
+      if (sentProgress) rows.get(id).progress = sentProgress;
+    }
+    for (const r of rows.values()) if ('progress' in r) applyRemoteProgress(r.id, r.progress);
+    // 5. fusion
     const before = draft && !draft._new ? JSON.stringify(toRow(draft)) : null;
     mergeRemote([...rows.values()]);
     saveWorkouts();

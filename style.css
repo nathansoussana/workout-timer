@@ -279,6 +279,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 .toast button { color: var(--rest); font-weight: 800; padding: 4px 6px; }
 .toast.leaving { animation: toast-out .18s ease-in forwards; pointer-events: none; }
+/* au-dessus du chrono plein écran (ex. « Reprise sur un autre appareil ») */
+.player ~ .toast { z-index: 110; }
 @keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
 @media (prefers-reduced-motion: reduce) { .toast, .toast.leaving { animation-duration: .01s; } }
 

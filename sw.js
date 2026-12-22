@@ -1,5 +1,5 @@
 // Service worker : permet l'utilisation hors ligne (réseau d'abord, cache en secours)
-const CACHE = 'workout-timer-v70';
+const CACHE = 'workout-timer-v71';
 const ASSETS = ['./', './index.html', './style.css', './i18n.js', './app.js', './manifest.json', './icon.svg', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
