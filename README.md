@@ -8,6 +8,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 
 - Workouts made of exercises, work and rest durations, breaks and rounds
 - Full-screen timer with a progress ring, countdown beeps and vibration
+- Overview of the current session: past, current and upcoming exercises
 - Resume a session where you left off, even on another device
 - Optional account to sync workouts across devices; works offline and without an account
 - English, French or German; light and dark mode

@@ -26,6 +26,8 @@ const ICON = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.2 6h.01M4.2 12h.01M4.2 18h.01"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
@@ -1039,6 +1041,7 @@ function startWorkout(w) {
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
+      <button class="icon-btn" data-overview aria-label="${t('overview')}">${ICON.list}</button>
     </div>
     <div class="p-main">
       <div class="p-head">
@@ -1171,6 +1174,7 @@ function onPlayerClick(e) {
     return;
   }
   if (P.done) return;
+  if (tgt.closest('[data-overview]')) { openOverview(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
   // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
@@ -1182,6 +1186,7 @@ function onPlayerKey(e) {
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
   else if (e.key === 'ArrowLeft') skip(-1);
+  else if (e.key === 'Escape' && P.overview) closeOverview();
   else if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
 }
 
@@ -1233,6 +1238,82 @@ function goSeg(i, ts) {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
+  updateOverview();
+}
+
+/* ---------- Aperçu de la séance ----------
+   Un panneau avec la liste des exercices : passés, en cours et à venir. Il informe seulement :
+   la séance continue derrière, et toucher une ligne ne change rien.
+   Les repos habituels n'y figurent pas, seulement les pauses ajoutées et celles entre les tours. */
+function openOverview() {
+  if (!P || P.done || P.overview) return;
+  const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
+  const many = roundsOf(P.w) > 1;
+  let round = 0;
+  const items = rows.map((s) => {
+    const title = many && s.round !== round ? `<li class="ov-round">${t('sayRound', { n: s.round })}</li>` : '';
+    round = s.round;
+    return title + (s.type === 'work'
+      ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span></li>`
+      : `<li class="ov-row ov-pause"><span class="ov-num">${ICON.check}</span><span class="ov-name">${t('pauseItem')}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`);
+  }).join('');
+  const el = document.createElement('div');
+  el.className = 'sheet-backdrop';
+  el.innerHTML = `
+    <div class="sheet enter overview" role="dialog" aria-modal="true" aria-label="${t('overview')}">
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
+      <div class="ov-head">
+        <div class="ov-time"></div>
+        <div class="ov-now"><strong></strong><span class="ov-sub"></span><span class="ov-paused">${t('paused')}</span></div>
+      </div>
+      <ol class="ov-list" tabindex="-1">${items}</ol>
+    </div>`;
+  el.addEventListener('click', (e) => {
+    e.stopPropagation(); // rien de ce qui est touché ici n'agit sur le chrono
+    if (e.target === el || e.target.closest('[data-close-sheet]')) closeOverview();
+  });
+  P.el.appendChild(el);
+  const list = $('.ov-list', el);
+  P.overview = { el, list, rows: [...list.querySelectorAll('.ov-row')].map((li, k) => ({ li, seg: rows[k] })), at: null, moved: false };
+  for (const type of ['touchmove', 'wheel', 'mousedown']) list.addEventListener(type, () => { if (P?.overview) P.overview.moved = true; }, { passive: true });
+  $('.ov-time', el).textContent = P.ui.time.textContent;
+  updateOverview();
+  $('[data-close-sheet]', el).focus({ preventScroll: true });
+}
+function closeOverview() {
+  if (!P?.overview) return;
+  P.overview.el.remove();
+  P.overview = null;
+  $('[data-overview]', P.el).focus({ preventScroll: true });
+}
+// à chaque changement de phase : l'en-tête, les coches et la ligne mise en évidence
+// (pendant un repos ou la préparation : l'exercice ou la pause qui suit)
+function updateOverview() {
+  const o = P.overview;
+  if (!o) return;
+  $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
+  $('.ov-sub', o.el).innerHTML = P.ui.next.innerHTML;
+  const old = o.at;
+  o.at = null;
+  for (const r of o.rows) {
+    const k = P.segs.indexOf(r.seg);
+    const here = !o.at && k >= P.idx;
+    if (here) o.at = r.li;
+    r.li.classList.toggle('past', k < P.idx);
+    r.li.classList.toggle('now', k === P.idx);
+    r.li.classList.toggle('soon', here && k > P.idx);
+    if (k === P.idx) r.li.setAttribute('aria-current', 'step'); else r.li.removeAttribute('aria-current');
+  }
+  if (!o.at || o.at === old) return;
+  // la liste suit la séance, sauf si l'utilisateur l'a fait défiler pour regarder ailleurs
+  const box = o.list.getBoundingClientRect();
+  if (old && o.moved) {
+    const r = old.getBoundingClientRect();
+    if (r.bottom < box.top || r.top > box.bottom) return;
+  }
+  o.moved = false;
+  const top = o.list.scrollTop + o.at.getBoundingClientRect().top - box.top - box.height * .3;
+  o.list.scrollTo({ top, behavior: old && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
 }
 
 /* ---------- Barre de progression : temps écoulé / restant ----------
@@ -1363,6 +1444,7 @@ function draw(now) {
     const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
     u.time.textContent = txt;
     u.time.dataset.len = txt.length;
+    if (P.overview) $('.ov-time', P.overview.el).textContent = txt;
     const warn = sec <= 3;
     P.el.classList.toggle('warn', warn);
     if (warn && !first && !P.paused) {
@@ -1411,6 +1493,7 @@ function skip(dir) {
 
 function finish(now) {
   if (!P.handedOff) clearProgress(P.w); // relayé : la séance appartient à l'autre appareil
+  closeOverview();
   P.done = true;
   P.el.classList.remove('warn', 'paused');
   drawProgress(P.total);
