@@ -463,6 +463,8 @@ function renderEdit(id) {
     }
     const del = tgt.closest('[data-del-ex]');
     if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
+    const dupEx = tgt.closest('[data-dup-ex]');
+    if (dupEx) { duplicateExercise(dupEx.closest('.ex-row').dataset.id); return; }
     // une carte balayée : toucher ailleurs la referme
     closeSwiped();
     const nameEl = tgt.closest('div.ex-name');
@@ -643,8 +645,10 @@ function renderExList(animate = true) {
   const last = items.length - 1 - [...items].reverse().findIndex((x) => !isPause(x));
   let num = 0;
   list.innerHTML = items.map((ex, i) => {
-    const del = `<button class="del hover-trash" data-del-ex aria-label="${t('delete')}">${ICON.trash}</button>`;
-    const swipeDel = `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
+    const del = `<button class="del hover-trash hover-dup" data-dup-ex aria-label="${t('duplicate')}">${ICON.copy}</button>`
+      + `<button class="del hover-trash" data-del-ex aria-label="${t('delete')}">${ICON.trash}</button>`;
+    const swipeDel = `<button class="swipe-btn swipe-dup" data-dup-ex tabindex="-1" aria-label="${t('duplicate')}">${ICON.copy}</button>`
+      + `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
       return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
     }
@@ -706,6 +710,23 @@ function removeExercise(id) {
   const msg = t(isPause(removed) ? 'pauseDeleted' : 'exerciseDeleted');
   showToast(msg, { action: t('undo'), onAction: () => {
     draft.exercises.splice(idx, 0, removed);
+    persist();
+    renderExList();
+  } });
+}
+
+// Copie d'un exercice ou d'une pause, placée juste en dessous (même nom, même durée)
+function duplicateExercise(id) {
+  const idx = draft.exercises.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  const copy = { ...draft.exercises[idx], id: uid() };
+  draft.exercises.splice(idx + 1, 0, copy);
+  persist();
+  renderExList();
+  showToast(t(isPause(copy) ? 'pauseDuplicated' : 'exerciseDuplicated'), { action: t('undo'), onAction: () => {
+    const i = draft.exercises.indexOf(copy);
+    if (i < 0) return;
+    draft.exercises.splice(i, 1);
     persist();
     renderExList();
   } });

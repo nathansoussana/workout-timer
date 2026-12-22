@@ -115,9 +115,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 .ex-row .swipe-del { width: 48px; height: 48px; right: 10px; }
 .swipe-btn .ico { width: 24px; height: 24px; }
-.ex-row .swipe-del .ico { width: 21px; height: 21px; }
+.ex-row .swipe-del .ico, .ex-row .swipe-dup .ico { width: 21px; height: 21px; }
 /* Dupliquer : gris, discret à côté de la corbeille rouge */
 .swipe-dup { right: 70px; background: color-mix(in srgb, var(--muted) 38%, var(--bg)); color: var(--text); }
+.ex-row .swipe-dup { width: 48px; height: 48px; right: 76px; }
 .open > .swipe-btn { pointer-events: auto; }
 /* ordinateur : corbeille discrète au survol de la carte ; téléphone : jamais (on balaie) */
 .hover-trash { display: none !important; }
@@ -128,7 +129,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .swipe-face:hover .hover-trash, .hover-trash:focus-visible { opacity: 1; }
   .hover-trash:hover { color: var(--danger) !important; }
   .hover-dup:hover { color: var(--text) !important; }
-  .hover-dup { margin-right: -10px; }
+  .w-card .hover-dup { margin-right: -10px; }
+  .ex-item .del.hover-dup:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
 }
 .w-card .info { flex: 1; min-width: 0; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
