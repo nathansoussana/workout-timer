@@ -337,7 +337,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   font-size: var(--name-size); font-weight: 900; letter-spacing: -0.02em; line-height: 1.1;
   text-align: center; max-width: 100%; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-  padding-bottom: .12em; margin-bottom: -.12em; /* sinon le bas des « g » et des « p » est coupé */
+  /* marge intérieure : sinon le bas des « g » et des « p » est coupé, et le dernier point de « … » aussi */
+  padding: 0 .16em .12em; margin-bottom: -.12em;
 }
 .p-next {
   font-size: var(--next-size); line-height: 1.4; color: var(--muted); text-align: center;
