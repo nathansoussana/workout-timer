@@ -525,22 +525,8 @@ function duplicateWorkout(w, { fromHome = false } = {}) {
   workouts.splice(idx + 1, 0, copy);
   saveWorkouts();
   scheduleSync();
-  const toast = () => showToast(t('workoutDuplicated'), { action: t('undo'), onAction: () => removeCopy(copy.id, w.id) });
-  if (fromHome) { renderHome({ animate: true }); toast(); return; }
-  // un changement d'écran ferme la notification en cours : on l'affiche une fois la copie ouverte
-  window.addEventListener('hashchange', toast, { once: true });
+  if (fromHome) { renderHome({ animate: true }); return; }
   location.hash = '#/edit/' + copy.id;
-}
-function removeCopy(id, originalId) {
-  const copy = workouts.find((x) => x.id === id);
-  if (!copy) return;
-  markDeleted(copy);
-  workouts = workouts.filter((x) => x !== copy);
-  saveWorkouts();
-  scheduleSync();
-  if (P) return;
-  if (location.hash === '#/edit/' + id) location.hash = '#/edit/' + originalId;
-  else if (!location.hash.startsWith('#/edit/')) renderHome({ animate: true });
 }
 
 function restoreWorkout(w, idx) {
@@ -723,13 +709,6 @@ function duplicateExercise(id) {
   draft.exercises.splice(idx + 1, 0, copy);
   persist();
   renderExList();
-  showToast(t(isPause(copy) ? 'pauseDuplicated' : 'exerciseDuplicated'), { action: t('undo'), onAction: () => {
-    const i = draft.exercises.indexOf(copy);
-    if (i < 0) return;
-    draft.exercises.splice(i, 1);
-    persist();
-    renderExList();
-  } });
 }
 
 // Petite notification en bas de l'écran. Avec un bouton (« Annuler »), elle reste plus longtemps.
