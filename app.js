@@ -12,6 +12,37 @@ const STEP = 5;             // pas des réglages effort / repos
 const LIMITS = { work: [5, 300], rest: [0, 300] };
 const KEY = 'chrono.workouts.v1';
 
+/* ---------- Animations ----------
+   Avec « Réduire les animations » (réglage de l'appareil), tout est immédiat : ici, et dans style.css. */
+const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const play = (el, frames, duration, easing) => el.animate(frames, { duration: calmMotion() ? 0 : duration, easing });
+// Listes de cartes : on note la place de chaque rangée avant de redessiner, puis chacune glisse de l'ancienne à la nouvelle
+const rowTops = (list) => new Map([...(list?.children || [])].map((li) => [li.dataset.id, li.getBoundingClientRect().top]));
+function slideRows(list, before) {
+  if (!list || !before.size) return;
+  for (const li of list.children) {
+    const old = before.get(li.dataset.id);
+    if (old === undefined) { play(li, [{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], 220, 'ease-out'); continue; }
+    const delta = old - li.getBoundingClientRect().top;
+    if (delta) play(li, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
+  }
+}
+// petite sortie d'une rangée, avant de redessiner la liste sans elle
+function leaveRow(li, done) {
+  li.inert = true;
+  play(li, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], 160, 'ease-in')
+    .onfinish = () => { li.style.opacity = '0'; done(); };
+}
+// ferme un panneau ou le chrono en douceur ; pendant ce temps, il ne réagit plus à rien
+function fadeAway(el, ms) {
+  if (calmMotion()) { el.remove(); return; }
+  el.inert = true;
+  el.querySelector('.sheet.enter')?.classList.remove('enter');
+  el.classList.add('closing');
+  setTimeout(() => el.remove(), ms);
+}
+const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
+
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
   // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
@@ -246,7 +277,8 @@ function dropIfEmpty(w) {
 /* =========================================================
    Accueil
    ========================================================= */
-function renderHome() {
+function renderHome({ animate = false } = {}) {
+  const before = animate ? rowTops($('.w-row')?.parentElement) : new Map();
   draft = null;
   swiped = null;
   const cards = workouts.map((w) => {
@@ -281,7 +313,8 @@ function renderHome() {
     </div>
     ${workouts.length ? `<button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>` : ''}`;
 
-  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: renderHome });
+  slideRows($('.list'), before);
+  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome() });
 
   app.onclick = (e) => {
     const del = e.target.closest('[data-delete-workout]');
@@ -454,7 +487,9 @@ function deleteWorkout(w, { fromHome = false } = {}) {
   saveWorkouts();
   scheduleSync();
   if (fromHome) {
-    renderHome();
+    const row = $(`.w-row[data-id="${w.id}"]`);
+    // redessiné seulement si on est encore sur l'accueil une fois la carte partie
+    if (row) leaveRow(row, () => { if (!P && !location.hash.startsWith('#/edit/')) renderHome({ animate: true }); });
     showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
     return;
   }
@@ -489,7 +524,7 @@ function duplicateWorkout(w, { fromHome = false } = {}) {
   saveWorkouts();
   scheduleSync();
   const toast = () => showToast(t('workoutDuplicated'), { action: t('undo'), onAction: () => removeCopy(copy.id, w.id) });
-  if (fromHome) { renderHome(); toast(); return; }
+  if (fromHome) { renderHome({ animate: true }); toast(); return; }
   // un changement d'écran ferme la notification en cours : on l'affiche une fois la copie ouverte
   window.addEventListener('hashchange', toast, { once: true });
   location.hash = '#/edit/' + copy.id;
@@ -503,7 +538,7 @@ function removeCopy(id, originalId) {
   scheduleSync();
   if (P) return;
   if (location.hash === '#/edit/' + id) location.hash = '#/edit/' + originalId;
-  else if (!location.hash.startsWith('#/edit/')) renderHome();
+  else if (!location.hash.startsWith('#/edit/')) renderHome({ animate: true });
 }
 
 function restoreWorkout(w, idx) {
@@ -514,7 +549,7 @@ function restoreWorkout(w, idx) {
   workouts.splice(Math.min(idx, workouts.length), 0, w);
   saveWorkouts();
   scheduleSync();
-  if (!P && !location.hash.startsWith('#/edit/')) renderHome();
+  if (!P && !location.hash.startsWith('#/edit/')) renderHome({ animate: true });
 }
 
 function stepperHTML(key, label, color, val) {
@@ -589,7 +624,7 @@ function keepAddVisible(smooth = false) {
     const bar = $('.bottom-bar');
     if (bar) limit = Math.min(limit, bar.getBoundingClientRect().top);
     const over = target.getBoundingClientRect().bottom + 12 - limit;
-    if (over > 0) window.scrollBy({ top: over, behavior: smooth ? 'smooth' : 'auto' });
+    if (over > 0) window.scrollBy({ top: over, behavior: smooth && !calmMotion() ? 'smooth' : 'auto' });
   });
 }
 // à l'ouverture du clavier, la zone visible rétrécit : on recale si on est en train de saisir
@@ -600,9 +635,7 @@ window.visualViewport?.addEventListener('resize', () => {
 function renderExList(animate = true) {
   const list = $('#ex-list');
   swiped = null;
-  // FLIP : on mémorise la position de chaque exercice avant de redessiner la liste
-  const before = new Map();
-  if (animate) for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top);
+  const before = animate ? rowTops(list) : new Map();
 
   // une pause avant le premier exercice ou après le dernier n'a pas d'effet : on l'affiche grisée
   const items = draft.exercises;
@@ -632,16 +665,7 @@ function renderExList(animate = true) {
   }).join('');
   updateSummary();
 
-  if (!animate || !before.size) return;
-  for (const li of list.children) {
-    const old = before.get(li.dataset.id);
-    if (old === undefined) {
-      li.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
-      continue;
-    }
-    const delta = old - li.getBoundingClientRect().top;
-    if (delta) li.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  }
+  slideRows(list, before);
 }
 
 function editExerciseName(div) {
@@ -673,8 +697,7 @@ function removeExercise(id) {
   if (li && !li.dataset.leaving) {
     // petite sortie animée avant la suppression
     li.dataset.leaving = '1';
-    li.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], { duration: 160, easing: 'ease-in' })
-      .onfinish = () => { li.style.opacity = '0'; removeExercise(id); };
+    leaveRow(li, () => removeExercise(id));
     return;
   }
   const [removed] = draft.exercises.splice(idx, 1);
@@ -1026,9 +1049,9 @@ function launch(w) {
   document.body.appendChild(el);
   resumeSheet = el;
 }
-function closeResumeSheet() { resumeSheet?.remove(); resumeSheet = null; }
+function closeResumeSheet() { if (resumeSheet) fadeAway(resumeSheet, SHEET_OUT_MS); resumeSheet = null; }
 
-function startWorkout(w) {
+function startWorkout(w, { enter = true } = {}) {
   if (!w || !exercisesOf(w).length) return;
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
@@ -1038,7 +1061,7 @@ function startWorkout(w) {
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
   if (resume) segs.splice(pr.idx, 0, { type: 'prep', dur: PREP, resume: true });
   const el = document.createElement('div');
-  el.className = 'player phase-prep' + (roundsOf(w) > 1 ? ' has-rounds' : '');
+  el.className = 'player phase-prep' + (enter ? ' enter' : '') + (roundsOf(w) > 1 ? ' has-rounds' : '');
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
@@ -1161,8 +1184,8 @@ function restartWorkout() {
   const w = P.w;
   clearProgress(w);
   // on reste en plein écran : seules la croix et « Terminer » le quittent
-  closePlayer({ keepProgress: false, exitFullscreen: false });
-  startWorkout(w);
+  closePlayer({ keepProgress: false, restarting: true });
+  startWorkout(w, { enter: false });
 }
 
 function onPlayerClick(e) {
@@ -1251,7 +1274,6 @@ const OV_MS = 450;     // durée d'un changement d'étape, ou d'un retour à l'�
 const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à l'étape en cours
 const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les autres lignes (.ov-row)
 const OV_GAP = 10;     // l'étape en cours est tout en haut de la liste, à cette distance du bord ; les étapes passées sont au-dessus, hors de l'écran
-const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function openOverview() {
   if (!P || P.done || P.overview) return;
@@ -1321,10 +1343,7 @@ function closeOverview() {
   const { el } = P.overview;
   P.overview = null;
   $('[data-overview]', P.el).focus({ preventScroll: true });
-  if (calmMotion()) { el.remove(); return; }
-  $('.sheet', el).classList.remove('enter');
-  el.classList.add('closing'); // le panneau redescend, sans bloquer le chrono
-  setTimeout(() => el.remove(), 240);
+  fadeAway(el, SHEET_OUT_MS); // le panneau redescend, sans bloquer le chrono
 }
 
 // tirer l'en-tête vers le bas ferme le panneau ; relâché trop tôt, il remonte
@@ -1645,15 +1664,16 @@ function finish(now) {
   releaseWakeLock();
 }
 
-function closePlayer({ keepProgress = true, exitFullscreen = true } = {}) {
+// restarting : une nouvelle séance suit aussitôt ; on reste en plein écran, et sans fondu (l'accueil apparaîtrait un instant)
+function closePlayer({ keepProgress = true, restarting = false } = {}) {
   if (!P) return;
   if (keepProgress) saveProgress({ closing: true });
   cancelAnimationFrame(P.raf);
-  P.el.remove();
+  if (restarting) P.el.remove(); else fadeAway(P.el, PLAYER_OUT_MS);
   document.removeEventListener('keydown', onPlayerKey);
   document.body.style.overflow = '';
   releaseWakeLock();
-  if (exitFullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (!restarting && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   P = null;
   route();
 }
@@ -1867,7 +1887,7 @@ function openAccount() {
   document.body.appendChild(acct.el);
   renderAccount();
 }
-function closeAccount() { acct?.el.remove(); acct = null; }
+function closeAccount() { if (acct) fadeAway(acct.el, SHEET_OUT_MS); acct = null; }
 
 function renderAccount() {
   if (!acct) return;

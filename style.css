@@ -193,7 +193,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .rr-wrap.open { grid-template-rows: 1fr; opacity: 1; }
 .rr-inner { overflow: hidden; min-height: 0; }
 .rr-line { border-top: 1px solid var(--line); }
-@media (prefers-reduced-motion: reduce) { .rr-wrap { transition: none; } }
 .rc-lbl { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
 .rc-step { display: flex; align-items: center; gap: 4px; flex: none; }
 /* même largeur sur les deux lignes : les − et + s'alignent en colonne */
@@ -289,7 +288,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* au-dessus du chrono plein écran (ex. « Reprise sur un autre appareil ») */
 .player ~ .toast { z-index: 110; }
 @keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
-@media (prefers-reduced-motion: reduce) { .toast, .toast.leaving { animation-duration: .01s; } }
 
 /* ---------- Player ---------- */
 .player {
@@ -307,6 +305,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   opacity: var(--glow); transition: background .4s, opacity .4s;
   pointer-events: none;
 }
+/* ouverture et fermeture : un fondu très court */
+.player.enter { animation: fade-in .18s ease-out; }
+.player.closing { pointer-events: none; animation: player-out .18s ease-in forwards; }
+@keyframes player-out { to { opacity: 0; } }
 .player.phase-work { --c: var(--work); }
 .player.phase-rest { --c: var(--rest); }
 .player.phase-prep { --c: var(--prep); }
@@ -407,7 +409,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-ctrl .pp .ico { width: 32px; height: 32px; }
 
 .p-paused {
-  position: absolute; inset: 0; display: none; place-items: end center;
+  position: absolute; inset: 0; display: grid; place-items: end center;
+  opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
   /* au-dessus de la barre de progression et des boutons */
   padding-bottom: calc(env(safe-area-inset-bottom) + 160px + 4.5vh);
   background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
@@ -416,15 +419,18 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-paused > div { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .p-restart { pointer-events: auto; color: var(--text); font-weight: 700; font-size: 16px; padding: 10px 18px; border-radius: 22px; text-decoration: underline; text-underline-offset: 3px; }
 .p-paused span { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
-.player.paused .p-paused { display: grid; }
-.player.paused .p-ctrl, .player.paused .p-top { z-index: 2; }
+.player.paused .p-paused { opacity: 1; visibility: visible; }
+.p-ctrl { z-index: 2; } /* les boutons restent nets au-dessus du voile */
 
 .p-end {
   position: absolute; inset: 0; z-index: 5;
   display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   background: var(--bg); text-align: center; padding: 30px;
 }
-.player.done .p-end { display: flex; animation: toast-in .3s ease-out; }
+.player.done .p-end { display: flex; animation: end-in .35s cubic-bezier(.2,.8,.2,1); }
+.player.done .p-end > * { animation: end-rise .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes end-in { from { opacity: 0; } }
+@keyframes end-rise { from { transform: translateY(24px); } }
 .p-end .trophy { font-size: 80px; }
 .p-end h2 { font-size: 40px; font-weight: 900; }
 .p-end .stats { color: var(--muted); font-size: 18px; margin-bottom: 18px; }
@@ -564,6 +570,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .overview .sheet-close { top: 22px; }
 }
 @media (min-width: 600px) { @keyframes sheet-down { to { transform: translateY(30px); opacity: 0; } } }
+
+/* « Réduire les animations » : tout est immédiat, dans toute l'app (les animations finissent quand même, l'app attend leur fin) */
 @media (prefers-reduced-motion: reduce) {
-  .overview, .overview * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
 }
