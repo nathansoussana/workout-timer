@@ -936,7 +936,14 @@ function announce(i) {
   const parts = [];
   if (seg.type === 'prep') {
     parts.push(t('getReady'));
-    if (nextWork) parts.push(t(seg.resume ? 'nextUp' : 'sayFirst', { name: name(nextWork) }));
+    // « Premier exercice : Pompes » au début ; « Reprise : Gainage » (ou « Reprise : Repos. Ensuite : Squats ») à la reprise
+    const nx = P.segs[i + 1];
+    if (!seg.resume) { if (nextWork) parts.push(t('sayFirst', { name: name(nextWork) })); }
+    else if (nx.type === 'work') parts.push(t('resumeAt', { name: name(nx) }));
+    else {
+      parts.push(t('resumeAt', { name: t(nx.pause ? 'pauseItem' : 'rest') }));
+      if (nextWork) parts.push(t('nextUp', { name: name(nextWork) }));
+    }
   } else if (seg.type === 'work') {
     // premier exercice d'un tour (y compris le tour 1) : on annonce le tour avant l'exercice
     if (roundsOf(P.w) > 1 && seg.rank === 1) parts.push(t('sayRound', { n: seg.round }));
@@ -1211,7 +1218,7 @@ function goSeg(i, ts) {
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
   // au-dessus du titre : le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine)
-  if (roundsOf(P.w) > 1) u.round.textContent = t('roundN', { n: seg.round ?? P.segs[i + 1]?.round ?? 1, total: roundsOf(P.w) });
+  if (roundsOf(P.w) > 1) u.round.textContent = t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 });
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
@@ -1221,7 +1228,7 @@ function goSeg(i, ts) {
     u.name.textContent = t('getReady'); // même titre au début et à la reprise : le bouton touché dit déjà lequel
     const nx = P.segs[i + 1]; // l'exercice, le repos ou la pause qui suit
     const label = nx.type === 'work' ? exName(nx) : esc(t(nx.pause ? 'pauseItem' : 'rest'));
-    u.next.innerHTML = t('nextUp', { name: `<b>${label}</b>` });
+    u.next.innerHTML = t(seg.resume ? 'resumeAt' : nx.type === 'work' ? 'sayFirst' : 'nextUp', { name: `<b>${label}</b>` });
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
     // pendant l'effort, juste le rang de l'exercice : « 3 / 30 », ou « Exercice 1 / 3 » dans son tour
