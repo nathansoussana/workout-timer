@@ -488,6 +488,12 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
 .seg-ctl button { padding: 8px 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
 .seg-ctl button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+/* téléphone : les langues occupent toute la largeur, sans déborder sur les petits écrans */
+@media (max-width: 480px) {
+  .seg-ctl { width: 100%; gap: 2px; }
+  .seg-ctl button { flex: 1 1 auto; padding: 8px 2px; }
+}
+@media (max-width: 350px) { .seg-ctl button { font-size: 14px; } }
 
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
