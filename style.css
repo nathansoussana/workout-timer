@@ -116,8 +116,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ex-row .swipe-del { width: 48px; height: 48px; right: 10px; }
 .swipe-btn .ico { width: 24px; height: 24px; }
 .ex-row .swipe-del .ico { width: 21px; height: 21px; }
-/* Dupliquer : clair comme le bouton « + » (créer), à gauche de la corbeille */
-.swipe-dup { right: 70px; background: var(--text); color: var(--bg); }
+/* Dupliquer : gris, discret à côté de la corbeille rouge */
+.swipe-dup { right: 70px; background: color-mix(in srgb, var(--muted) 38%, var(--bg)); color: var(--text); }
 .open > .swipe-btn { pointer-events: auto; }
 /* ordinateur : corbeille discrète au survol de la carte ; téléphone : jamais (on balaie) */
 .hover-trash { display: none !important; }
