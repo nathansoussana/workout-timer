@@ -498,7 +498,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 
 /* ---------- Aperçu de la séance (dans le chrono) ---------- */
 .overview { display: flex; flex-direction: column; height: min(76vh, 640px); padding: 0; overflow: hidden; }
-.ov-head { flex: none; display: flex; align-items: center; gap: 16px; padding: 18px 72px 16px 20px; border-bottom: 1px solid var(--line); }
+.ov-head { position: relative; flex: none; display: flex; align-items: center; gap: 16px; padding: 18px 72px 16px 20px; border-bottom: 1px solid var(--line); }
 .ov-time {
   flex: none; min-width: 2.1ch; color: var(--c); font-size: 40px; line-height: 1.1; font-weight: 800;
   letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
@@ -512,24 +512,58 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .player.paused .ov-sub { display: none; }
 .player.paused .ov-paused { display: block; }
 .ov-list {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: 0; list-style: none; position: relative;
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; outline: 0; list-style: none; position: relative; z-index: 0;
   padding: 10px 12px calc(env(safe-area-inset-bottom) + 20px);
 }
 .ov-round {
   padding: 18px 12px 6px; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
 }
 .ov-round:first-child { padding-top: 6px; }
-.ov-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 14px; font-size: 17px; font-weight: 600; }
-.ov-num { flex: none; width: 26px; display: grid; place-items: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ov-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 14px; font-size: 17px; font-weight: 600; transition: color .3s; }
+.ov-num { flex: none; width: 26px; display: grid; place-items: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color .3s; }
+/* le numéro et la coche sont superposés : l'un s'efface pendant que l'autre apparaît */
+.ov-num > * { grid-area: 1 / 1; transition: opacity .3s; }
 .ov-num i { font-style: normal; }
-.ov-num .ico { display: none; width: 18px; height: 18px; }
+.ov-num .ico { width: 18px; height: 18px; opacity: 0; }
 .ov-name { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .ov-dur { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
 .ov-pause { min-height: 34px; padding-block: 4px; font-size: 15px; color: var(--rest); }
-.ov-row.past { color: var(--muted); font-weight: 500; }
-.ov-row.past .ov-num i { display: none; }
-.ov-row.past .ov-num .ico { display: block; }
-/* en cours : fond de la couleur de la phase */
-.ov-row.now { background: color-mix(in srgb, var(--c) 16%, transparent); font-weight: 800; }
+.ov-row.past { color: var(--muted); }
+.ov-row.past .ov-num i { opacity: 0; }
+.ov-row.past .ov-num .ico { opacity: 1; }
 .ov-row.now .ov-num { color: var(--c); font-weight: 800; }
 .ov-pause.now { color: var(--c); }
+/* ligne « Repos » : sa hauteur est animée par l'app */
+.ov-extra { min-height: 0; padding-block: 0; overflow: hidden; }
+/* surlignage de l'étape en cours : un seul fond, qui glisse d'une ligne à l'autre */
+.ov-mark {
+  position: absolute; z-index: -1; top: 0; left: 12px; right: 12px; border-radius: 14px; pointer-events: none;
+  background: color-mix(in srgb, var(--c) 16%, transparent); transition: background-color .3s;
+}
+.ov-back {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 1;
+  display: flex; align-items: center; gap: 8px; padding: 11px 18px 11px 14px; border-radius: 24px; white-space: nowrap;
+  background: var(--text); color: var(--bg); font-size: 15px; font-weight: 700; box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transform: translate(-50%, 10px); transition: opacity .2s, transform .2s, visibility .2s;
+}
+.ov-back.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.ov-back .ico { width: 18px; height: 18px; transition: transform .2s; }
+.ov-back.down .ico { transform: rotate(180deg); }
+/* la croix reste au-dessus de l'en-tête, qui se tire */
+.overview .sheet-close { z-index: 1; }
+/* fermeture : le panneau redescend, depuis l'endroit où le doigt l'a laissé */
+.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out .24s ease-in forwards; }
+.closing .sheet { animation: sheet-down .24s ease-in forwards; }
+@keyframes backdrop-out { to { background-color: transparent; } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+@media (max-width: 599px) {
+  .ov-head { touch-action: none; padding-top: 24px; }
+  .ov-head::before {
+    content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--line);
+  }
+  .overview .sheet-close { top: 22px; }
+}
+@media (min-width: 600px) { @keyframes sheet-down { to { transform: translateY(30px); opacity: 0; } } }
+@media (prefers-reduced-motion: reduce) {
+  .overview, .overview * { transition: none !important; animation: none !important; }
+}

@@ -22,6 +22,7 @@ const ICON = {
   pause: svg('<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>', 'fill'),
   next: svg('<path d="M5 5.5v13l9.5-6.5z"/><rect x="16.5" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
   prev: svg('<path d="M19 5.5v13L9.5 12z"/><rect x="4.9" y="5" width="2.6" height="14" rx="1"/>', 'fill'),
+  up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
@@ -1244,7 +1245,14 @@ function goSeg(i, ts) {
 /* ---------- Aperçu de la séance ----------
    Un panneau avec la liste des exercices : passés, en cours et à venir. Il informe seulement :
    la séance continue derrière, et toucher une ligne ne change rien.
-   Les repos habituels n'y figurent pas, seulement les pauses ajoutées et celles entre les tours. */
+   Les repos habituels n'y figurent pas, seulement les pauses ajoutées et celles entre les tours.
+   Le surlignage, la ligne « Repos » et le défilement avancent ensemble, image par image (stepOverview). */
+const OV_MS = 320, OV_BACK_MS = 450; // durée d'un changement d'étape ; d'un retour à l'étape en cours
+const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à l'étape en cours
+const OV_REST_H = 34;  // hauteur de la ligne « Repos » dépliée
+const OV_ANCHOR = 0.3; // hauteur de l'étape en cours dans la liste (0 : en haut, 1 : en bas)
+const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function openOverview() {
   if (!P || P.done || P.overview) return;
   const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
@@ -1266,37 +1274,92 @@ function openOverview() {
         <div class="ov-time"></div>
         <div class="ov-now"><strong></strong><span class="ov-sub"></span><span class="ov-paused">${t('paused')}</span></div>
       </div>
-      <ol class="ov-list" tabindex="-1">${items}</ol>
+      <ol class="ov-list" tabindex="-1">${items}<li class="ov-mark" role="presentation"></li></ol>
+      <button class="ov-back" data-ov-back>${ICON.up} ${t('currentStep')}</button>
     </div>`;
+  const list = $('.ov-list', el);
+  const o = {
+    el, list, mark: $('.ov-mark', el), back: $('.ov-back', el),
+    rows: [...list.querySelectorAll('.ov-row')].map((li, k) => ({ li, seg: rows[k] })),
+    at: null,        // ligne de l'étape en cours
+    extras: [],      // lignes « Repos » qui se déplient ou se replient : { li, h, from, to }
+    markTop: 0, markH: 0, anim: null,
+    exploring: false, // l'utilisateur fait défiler : la liste ne bouge plus toute seule
+    holding: false, lastUser: 0, lastSet: 0,
+  };
   el.addEventListener('click', (e) => {
     e.stopPropagation(); // rien de ce qui est touché ici n'agit sur le chrono
     if (e.target === el || e.target.closest('[data-close-sheet]')) closeOverview();
+    else if (e.target.closest('[data-ov-back]')) returnToStep();
   });
+  const explore = () => {
+    if (P?.overview !== o) return;
+    o.exploring = true;
+    o.lastUser = performance.now();
+    showBack();
+  };
+  for (const type of ['touchmove', 'wheel']) list.addEventListener(type, explore, { passive: true });
+  // un défilement qui ne vient pas de l'app (élan du doigt, barre de défilement, clavier)
+  list.addEventListener('scroll', () => { if (Math.abs(list.scrollTop - o.lastSet) > 2) explore(); }, { passive: true });
+  list.addEventListener('touchstart', () => { o.holding = true; }, { passive: true });
+  for (const type of ['touchend', 'touchcancel']) {
+    list.addEventListener(type, () => { o.holding = false; o.lastUser = performance.now(); }, { passive: true });
+  }
+  bindSheetDrag($('.ov-head', el), $('.sheet', el));
   P.el.appendChild(el);
-  const list = $('.ov-list', el);
-  P.overview = { el, list, rows: [...list.querySelectorAll('.ov-row')].map((li, k) => ({ li, seg: rows[k] })), at: null, moved: false };
-  for (const type of ['touchmove', 'wheel', 'mousedown']) list.addEventListener(type, () => { if (P?.overview) P.overview.moved = true; }, { passive: true });
+  P.overview = o;
   $('.ov-time', el).textContent = P.ui.time.textContent;
-  updateOverview();
+  updateOverview(true);
+  // écran tourné ou fenêtre redimensionnée : tout se remet en place
+  new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list);
   $('[data-close-sheet]', el).focus({ preventScroll: true });
 }
+
 function closeOverview() {
   if (!P?.overview) return;
-  P.overview.el.remove();
+  const { el } = P.overview;
   P.overview = null;
   $('[data-overview]', P.el).focus({ preventScroll: true });
+  if (calmMotion()) { el.remove(); return; }
+  $('.sheet', el).classList.remove('enter');
+  el.classList.add('closing'); // le panneau redescend, sans bloquer le chrono
+  setTimeout(() => el.remove(), 240);
 }
-// à chaque changement de phase : l'en-tête, les coches et la ligne mise en évidence
-function updateOverview() {
+
+// tirer l'en-tête vers le bas ferme le panneau ; relâché trop tôt, il remonte
+function bindSheetDrag(head, sheet) {
+  let y0 = null, t0 = 0, dy = 0;
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button || matchMedia('(min-width: 600px)').matches) return; // grand écran : le panneau est au centre
+    y0 = e.clientY; t0 = performance.now(); dy = 0;
+    sheet.style.transition = 'none';
+    try { head.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ }
+  });
+  head.addEventListener('pointermove', (e) => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.clientY - y0);
+    sheet.style.transform = dy ? `translateY(${dy}px)` : '';
+  });
+  const end = (e) => {
+    if (y0 === null) return;
+    y0 = null;
+    const speed = dy / Math.max(1, performance.now() - t0); // px par ms
+    if (e.type === 'pointerup' && (dy > 110 || (dy > 30 && speed > .5))) { closeOverview(); return; }
+    sheet.style.transition = calmMotion() ? 'none' : 'transform .25s cubic-bezier(.2,.8,.2,1)';
+    sheet.style.transform = '';
+  };
+  head.addEventListener('pointerup', end);
+  head.addEventListener('pointercancel', end);
+}
+
+// à chaque changement de phase : l'en-tête, les coches et la ligne en cours
+function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
   $('.ov-sub', o.el).innerHTML = P.ui.next.innerHTML;
-  // l'utilisateur a-t-il fait défiler la liste loin de l'étape en cours ?
-  const old = o.at, box = o.list.getBoundingClientRect(), r0 = old?.getBoundingClientRect();
-  const away = o.moved && r0 && (r0.bottom < box.top || r0.top > box.bottom);
-  o.extra?.remove();
-  o.extra = o.at = null;
+  for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
+  o.at = null;
   let next = null;
   for (const r of o.rows) {
     const k = P.segs.indexOf(r.seg), now = k === P.idx;
@@ -1309,16 +1372,76 @@ function updateOverview() {
   if (!o.at && next) {
     // repos habituel ou préparation : absents de la liste, ils y ont une ligne le temps qu'ils durent
     const li = document.createElement('li');
-    li.className = 'ov-row ov-pause now';
+    li.className = 'ov-row ov-pause ov-extra now';
     li.setAttribute('aria-current', 'step');
     li.innerHTML = `<span class="ov-num"></span><span class="ov-name">${P.ui.name.innerHTML}</span>`;
     next.before(li);
-    o.extra = o.at = li;
+    o.extras.push({ li, h: 0, to: OV_REST_H });
+    o.at = li;
   }
-  if (!o.at || away) return;
-  o.moved = false;
-  const top = o.list.scrollTop + o.at.getBoundingClientRect().top - box.top - box.height * .3;
-  o.list.scrollTo({ top, behavior: old && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+  glideOverview(opening || P.jump ? 0 : OV_MS);
+}
+
+function returnToStep() {
+  P.overview.exploring = false;
+  glideOverview(OV_BACK_MS);
+}
+
+// lance le mouvement vers l'étape en cours, à partir de ce qui est affiché (même au milieu d'un autre mouvement)
+function glideOverview(ms) {
+  const o = P.overview;
+  for (const x of o.extras) x.from = x.h;
+  o.anim = { t0: performance.now(), ms: calmMotion() ? 0 : ms, top: o.markTop, h: o.markH, scroll: o.list.scrollTop };
+  stepOverview(o.anim.t0);
+}
+
+function stepOverview(now) {
+  const o = P.overview, a = o.anim, { list } = o;
+  if (!a) {
+    if (o.exploring && !o.holding && now - o.lastUser > OV_IDLE) returnToStep();
+    return;
+  }
+  const p = a.ms ? Math.min(1, Math.max(0, (now - a.t0) / a.ms)) : 1;
+  const ease = 1 - (1 - p) ** 3;
+  const mix = (from, to) => from + (to - from) * ease;
+  const scroll = list.scrollTop;
+  let shift = 0; // ce que les lignes au-dessus de l'écran gagnent ou perdent en hauteur
+  for (const x of o.extras) {
+    const h = mix(x.from, x.to);
+    if (x.li.offsetTop < scroll) shift += h - x.h;
+    x.h = h;
+    x.li.style.height = h + 'px';
+    x.li.style.opacity = h / OV_REST_H;
+  }
+  const top = o.at.offsetTop;
+  const height = o.extras.some((x) => x.li === o.at) ? OV_REST_H : o.at.offsetHeight;
+  o.markTop = mix(a.top, top);
+  o.markH = mix(a.h, height);
+  o.mark.style.transform = `translateY(${o.markTop}px)`;
+  o.mark.style.height = o.markH + 'px';
+  if (!o.exploring) {
+    const max = list.scrollHeight - list.clientHeight;
+    list.scrollTop = mix(a.scroll, Math.min(max, Math.max(0, top - list.clientHeight * OV_ANCHOR)));
+    o.lastSet = list.scrollTop;
+  } else if (shift && !o.holding && now - o.lastUser > 200) {
+    // ce que l'utilisateur regarde ne bouge pas (sauf en plein élan : corriger l'arrêterait net)
+    list.scrollTop = scroll + shift;
+    o.lastSet = list.scrollTop;
+  }
+  if (p === 1) {
+    o.anim = null;
+    o.extras = o.extras.filter((x) => x.to || x.li.remove());
+  }
+  showBack();
+}
+
+// bouton « En cours » : seulement si l'étape en cours est sortie de l'écran ; sa flèche indique de quel côté elle est
+function showBack() {
+  const { at, list, back, exploring } = P.overview;
+  const above = at.offsetTop + at.offsetHeight <= list.scrollTop;
+  const below = at.offsetTop >= list.scrollTop + list.clientHeight;
+  back.classList.toggle('on', exploring && (above || below));
+  if (above || below) back.classList.toggle('down', below);
 }
 
 /* ---------- Barre de progression : temps écoulé / restant ----------
@@ -1414,7 +1537,11 @@ function progressPos(el) {
 function loop() {
   if (!P) return;
   P.raf = requestAnimationFrame(loop);
-  tick(performance.now());
+  const now = performance.now();
+  P.jump = now - (P.frame ?? now) > 1000; // retour d'arrière-plan : l'aperçu va droit au bon endroit
+  P.frame = now;
+  tick(now);
+  if (P.overview) stepOverview(now);
 }
 
 function tick(now) {
