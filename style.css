@@ -349,8 +349,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 
 /* « Recommencer » pendant la préparation d'une reprise : sous le cercle, sans le décaler */
-.p-below { position: relative; width: 100%; height: 0; margin-top: -3vh; }
-.p-resume-restart { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; white-space: nowrap; }
 
 .p-progress { width: 100%; max-width: 640px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
 .p-bar { position: relative; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
@@ -430,6 +428,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 .sheet input:focus { border-color: var(--work); }
 .sheet .btn { width: 100%; margin-top: 4px; }
+.resume-sheet .btn + .btn { margin-top: 10px; }
+.resume-sheet .btn .ico { width: 18px; height: 18px; }
 .sheet-close { position: absolute; top: 18px; right: 16px; }
 .link-btn { display: block; margin: 16px auto 0; padding: 8px; color: var(--muted); font-size: 15px; }
 .link-btn b { color: var(--text); }

@@ -24,7 +24,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - 10-second get-ready countdown before the first exercise
 - 3-2-1 countdown with beeps and vibration at the end of each phase
 - Pause by tapping anywhere. ⏭ skips to the next phase; ⏮ restarts the current phase, or goes back to the previous one if it has just started
-- Closing the timer mid-session remembers where you were (on this device, until 4 a.m. local time, so an evening session can still be resumed after midnight, as long as the workout is not changed): the card shows a progress bar and Play resumes after a 10-second get-ready countdown. Restart is offered during that countdown, and "Restart workout" on the pause screen
+- Closing the timer mid-session remembers where you were (on this device, until 4 a.m. local time, so an evening session can still be resumed after midnight, as long as the workout is not changed): the card shows a progress bar. Play then opens a panel from the bottom of the screen that says where you were ("You were at Squats · Round 2 / 3", time left), with Resume (after a 10-second get-ready countdown) and Restart; tapping outside closes it. "Restart workout" is also on the pause screen
 - Deleting an exercise, a break or a workout shows a short message with Undo; the account icon's dot turns red when syncing fails
 - English, French or German, chosen in the account sheet; the choice is saved in the account and follows the user to all their devices
 - Light and dark mode following the device settings

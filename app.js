@@ -201,7 +201,7 @@ function renderHome() {
     // une carte balayée (bouton Supprimer visible) : toucher ailleurs la referme, sans rien ouvrir
     if (closeSwiped()) return;
     const play = e.target.closest('[data-play]');
-    if (play) { startWorkout(workouts.find((w) => w.id === play.dataset.play)); return; }
+    if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
     if (e.target.closest('[data-account]')) { openAccount(); return; }
     if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
     const card = e.target.closest('.w-card');
@@ -283,7 +283,7 @@ function renderEdit(id) {
   app.onclick = (e) => {
     const tgt = e.target;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
-    if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } startWorkout(draft); return; }
+    if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
     if (tgt.closest('[data-delete]')) { deleteWorkout(draft); return; }
     if (tgt.closest('[data-add-pause]')) {
       draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
@@ -793,6 +793,41 @@ function buildSegments(w) {
   return [{ type: 'prep', dur: PREP }, ...plan(w)];
 }
 
+/* ---------- Séance en cours : reprendre ou recommencer ----------
+   Play sur un entraînement interrompu ouvre un panneau qui monte du bas de l'écran :
+   où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer. */
+let resumeSheet = null;
+function launch(w) {
+  if (!w || !exercisesOf(w).length) return;
+  const pr = getProgress(w);
+  const segs = buildSegments(w);
+  if (!pr || pr.idx <= 0 || pr.idx >= segs.length) { startWorkout(w); return; }
+  // l'exercice où l'on reprend (pendant un repos, celui qui suit)
+  const at = segs.slice(pr.idx).find((x) => x.type === 'work');
+  const left = segs.slice(pr.idx).reduce((s, x) => s + x.dur, 0) - pr.el;
+  const where = [t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })];
+  if (roundsOf(w) > 1) where.push(t('roundN', { n: at.round, total: roundsOf(w) }));
+  closeResumeSheet();
+  const el = document.createElement('div');
+  el.className = 'sheet-backdrop';
+  el.innerHTML = `
+    <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
+      <h2>${esc(w.name || t('untitled'))}</h2>
+      <p class="muted">${where.join(' · ')}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
+      <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
+      <button class="btn" data-sheet-restart>${t('restart')}</button>
+    </div>`;
+  el.addEventListener('click', (e) => {
+    if (e.target === el || e.target.closest('[data-close-sheet]')) { closeResumeSheet(); return; }
+    if (e.target.closest('[data-sheet-resume]')) { closeResumeSheet(); startWorkout(w); return; }
+    if (e.target.closest('[data-sheet-restart]')) { closeResumeSheet(); clearProgress(w); startWorkout(w); }
+  });
+  document.body.appendChild(el);
+  resumeSheet = el;
+}
+function closeResumeSheet() { resumeSheet?.remove(); resumeSheet = null; }
+
 function startWorkout(w) {
   if (!w || !exercisesOf(w).length) return;
   unlockAudio();
@@ -821,9 +856,6 @@ function startWorkout(w) {
             stroke-dasharray="${C}" stroke-dashoffset="0"/>
         </svg>
         <div class="p-time" id="p-time"></div>
-      </div>
-      <div class="p-below">
-        <button class="p-restart p-resume-restart" data-restart hidden>${t('restart')}</button>
       </div>
     </div>
     <div class="p-progress">
@@ -955,7 +987,6 @@ function goSeg(i, ts) {
   const pauseLabel = () => t('nextUp', { name: `<b>${esc(t('pauseItem'))}</b>` });
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
-  $('.p-resume-restart', P.el).hidden = !seg.resume;
 
   // au-dessus du titre : le tour en cours (ou celui qui arrive, pendant la préparation et la pause entre deux tours)
   if (roundsOf(P.w) > 1) u.round.textContent = t('roundN', { n: seg.round ?? P.segs[i + 1]?.round ?? 1, total: roundsOf(P.w) });
