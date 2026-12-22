@@ -308,6 +308,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 
 .p-top { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 14px); left: 20px; }
 .p-top .icon-btn { background: var(--soft); }
+.p-top-r { left: auto; right: 20px; }
 
 .p-main {
   flex: 1; width: 100%; min-height: 0; overflow: hidden;

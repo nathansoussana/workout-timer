@@ -14,6 +14,9 @@ const KEY = 'chrono.workouts.v1';
 
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
+  // une tête qui parle (la voix, pas les bips) ; barrée quand la voix est coupée
+  voiceOn: svg('<path d="M4.5 20v-3.2A7 7 0 1 1 15 10.4l1.4 2.8-1.6.5v2.1a1.6 1.6 0 0 1-1.6 1.6H11V20"/><path d="M18.5 8.5a4.5 4.5 0 0 1 0 5.5M20.8 6.3a8 8 0 0 1 0 9.9"/>'),
+  voiceOff: svg('<path d="M4.5 20v-3.2A7 7 0 1 1 15 10.4l1.4 2.8-1.6.5v2.1a1.6 1.6 0 0 1-1.6 1.6H11V20"/><path d="M3 3l18 18"/>'),
   // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
   stepMinus: svg('<path d="M6 12h12"/>', 'pm'),
   stepPlus: svg('<path d="M12 6v12M6 12h12"/>', 'pm'),
@@ -95,7 +98,8 @@ function plan(w) {
   // les tours ; chaque phase sait à quel tour elle appartient
   const segs = [];
   for (let r = 1; r <= roundsOf(w) && one.length; r++) {
-    if (r > 1 && roundRestOf(w)) segs.push({ type: 'rest', dur: roundRestOf(w), pause: true, roundBreak: true, round: r });
+    // la pause entre deux tours clôt le tour qui se termine : le suivant commence avec son premier exercice
+    if (r > 1 && roundRestOf(w)) segs.push({ type: 'rest', dur: roundRestOf(w), pause: true, roundBreak: true, round: r - 1 });
     for (const x of one) segs.push({ ...x, round: r });
   }
   return segs;
@@ -879,6 +883,84 @@ const cue = {
   finish: () => { tone(880, 0.18); tone(1100, 0.18, 0.2); tone(1320, 0.6, 0.4); vibrate([150, 80, 150, 80, 300]); },
 };
 
+/* ---------- Annonces vocales ----------
+   Le nom de l'exercice au début de l'effort, le suivant au début du repos. Voix de l'appareil (synthèse vocale
+   du navigateur), dans la langue de l'app. Activées par défaut ; le choix est gardé sur l'appareil et, avec un
+   compte, dans ses métadonnées (comme la langue). */
+const KEY_VOICE = 'chrono.voice.v1';
+let voiceOn = localStorage.getItem(KEY_VOICE) !== '0';
+const speech = window.speechSynthesis;
+const VOICE_LOCALE = { fr: 'fr-FR', en: 'en-US', de: 'de-DE' };
+let voiceCache = null, sayTimer = 0;
+speech?.addEventListener?.('voiceschanged', () => { voiceCache = null; });
+// la meilleure voix disponible dans la langue de l'app (les voix « premium » / « améliorées » d'abord)
+function pickVoice() {
+  if (voiceCache?.lang === lang) return voiceCache.voice;
+  const loc = VOICE_LOCALE[lang].toLowerCase();
+  const score = (v) => {
+    const l = v.lang.toLowerCase().replace('_', '-');
+    if (!l.startsWith(lang)) return -1;
+    return (l === loc ? 4 : 0) + (/premium|enhanced|natural|neural|siri/i.test(v.name) ? 8 : 0) + (v.default ? 2 : 0) + (v.localService ? 1 : 0);
+  };
+  const best = (speech?.getVoices() || []).map((v) => [score(v), v]).filter(([s]) => s >= 0).sort((a, b) => b[0] - a[0])[0];
+  voiceCache = { lang, voice: best?.[1] || null };
+  return voiceCache.voice;
+}
+// dit le texte après un court délai (le temps du bip de changement de phase) ; un nouvel appel coupe le précédent
+function say(text, delay = 600) {
+  clearTimeout(sayTimer);
+  if (!speech) return;
+  speech.cancel();
+  if (!voiceOn || !text) return;
+  sayTimer = setTimeout(() => {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) u.voice = v;
+    u.lang = v?.lang || VOICE_LOCALE[lang];
+    speech.speak(u);
+  }, delay);
+}
+// Sur iOS, la voix doit d'abord être lancée par un geste de l'utilisateur (le bouton Démarrer)
+function unlockSpeech() {
+  if (!speech || !voiceOn) return;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  speech.speak(u);
+}
+// annonce de la phase i du chrono
+function announce(i) {
+  if (P.paused) { say(''); return; }
+  const seg = P.segs[i];
+  const name = (s) => s?.item.name ?? '';
+  const nextWork = P.segs.slice(i + 1).find((x) => x.type === 'work');
+  const parts = [];
+  if (seg.type === 'prep') {
+    parts.push(t('getReady'));
+    if (nextWork) parts.push(t(seg.resume ? 'nextUp' : 'sayFirst', { name: name(nextWork) }));
+  } else if (seg.type === 'work') {
+    // premier exercice d'un tour (y compris le tour 1) : on annonce le tour avant l'exercice
+    if (roundsOf(P.w) > 1 && seg.rank === 1) parts.push(t('sayRound', { n: seg.round }));
+    const last = !nextWork && P.segs.filter((x) => x.type === 'work').length > 1;
+    parts.push(last ? t('sayLast', { name: name(seg) }) : name(seg));
+  } else {
+    parts.push(t(seg.pause ? 'pauseItem' : 'rest'));
+    // pause entre deux tours : « Ensuite : Tour 2, Pompes »
+    const newRound = nextWork && seg.roundBreak;
+    if (nextWork) parts.push(t('nextUp', { name: newRound ? `${t('sayRound', { n: nextWork.round })}, ${name(nextWork)}` : name(nextWork) }));
+  }
+  say(parts.join('. '));
+}
+// choix de l'utilisateur (fromAccount : reçu du compte, choisi sur un autre appareil)
+function setVoice(on, { fromAccount = false } = {}) {
+  if (on === voiceOn) return;
+  voiceOn = on;
+  localStorage.setItem(KEY_VOICE, on ? '1' : '0');
+  if (!on) say('');
+  const b = P && $('[data-voice]', P.el);
+  if (b) { b.innerHTML = on ? ICON.voiceOn : ICON.voiceOff; b.setAttribute('aria-pressed', on); }
+  if (!fromAccount && user) { localStorage.setItem(KEY_LANG_PENDING, '1'); syncLang(); }
+}
+
 let wakeLock = null;
 async function requestWakeLock() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* non supporté */ }
@@ -940,6 +1022,7 @@ function closeResumeSheet() { resumeSheet?.remove(); resumeSheet = null; }
 function startWorkout(w) {
   if (!w || !exercisesOf(w).length) return;
   unlockAudio();
+  unlockSpeech();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
   const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
   // reprise : une préparation de 10 s est insérée juste avant l'endroit où l'on s'était arrêté
@@ -951,6 +1034,9 @@ function startWorkout(w) {
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
+    </div>
+    <div class="p-top p-top-r">
+      <button class="icon-btn" data-voice aria-label="${t('voiceAnnouncements')}" aria-pressed="${voiceOn}">${voiceOn ? ICON.voiceOn : ICON.voiceOff}</button>
     </div>
     <div class="p-main">
       <div class="p-head">
@@ -1076,6 +1162,12 @@ function onPlayerClick(e) {
     closePlayer();
     return;
   }
+  if (tgt.closest('[data-voice]')) {
+    setVoice(!voiceOn);
+    showToast(t(voiceOn ? 'voiceOnMsg' : 'voiceOffMsg'));
+    if (voiceOn) unlockSpeech(); // silencieux : la voix reprendra à la prochaine phase
+    return;
+  }
   if (P.done) return;
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
@@ -1118,7 +1210,7 @@ function goSeg(i, ts) {
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
-  // au-dessus du titre : le tour en cours (ou celui qui arrive, pendant la préparation et la pause entre deux tours)
+  // au-dessus du titre : le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine)
   if (roundsOf(P.w) > 1) u.round.textContent = t('roundN', { n: seg.round ?? P.segs[i + 1]?.round ?? 1, total: roundsOf(P.w) });
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
@@ -1141,6 +1233,7 @@ function goSeg(i, ts) {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
+  announce(i);
 }
 
 /* ---------- Barre de progression : temps écoulé / restant ----------
@@ -1243,6 +1336,7 @@ function togglePause() {
   } else {
     P.paused = true;
     P.pausedAt = now;
+    say(''); // en pause : silence
   }
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
@@ -1274,12 +1368,14 @@ function finish(now) {
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
   cue.finish();
+  say(t('sayDone'), 1000);
   releaseWakeLock();
 }
 
 function closePlayer({ keepProgress = true, exitFullscreen = true } = {}) {
   if (!P) return;
   if (keepProgress) saveProgress({ closing: true });
+  say('');
   cancelAnimationFrame(P.raf);
   P.el.remove();
   document.removeEventListener('keydown', onPlayerKey);
@@ -1654,10 +1750,13 @@ async function syncLang() {
       // sinon on relit le compte : la langue a pu être changée sur un autre appareil
       const { data, error } = await sb.auth.getUser();
       if (error) throw error;
-      const remote = data.user?.user_metadata?.lang;
+      const meta = data.user?.user_metadata || {};
+      const remote = meta.lang;
       if (localStorage.getItem(KEY_LANG_PENDING)) await pushLang(); // choisie pendant la lecture
-      else if (isLang(remote)) setLangFromAccount(remote);
-      else await pushLang(); // compte sans langue : on y enregistre celle de cet appareil
+      else if (isLang(remote)) {
+        setLangFromAccount(remote);
+        if (typeof meta.voice === 'boolean') setVoice(meta.voice, { fromAccount: true }); // voix choisie ailleurs
+      } else await pushLang(); // compte sans langue : on y enregistre celle de cet appareil
     }
   } catch (e) {
     console.warn('Language sync failed', e);
@@ -1667,10 +1766,11 @@ async function syncLang() {
 }
 
 async function pushLang() {
-  const sent = lang;
-  const { error } = await sb.auth.updateUser({ data: { lang: sent } });
+  // la langue et la voix (activée ou non) partent ensemble
+  const sent = lang, sentVoice = voiceOn;
+  const { error } = await sb.auth.updateUser({ data: { lang: sent, voice: sentVoice } });
   if (error) throw error;
-  if (lang === sent) localStorage.removeItem(KEY_LANG_PENDING);
+  if (lang === sent && voiceOn === sentVoice) localStorage.removeItem(KEY_LANG_PENDING);
   else await pushLang(); // la langue a encore changé pendant l'envoi
 }
 
