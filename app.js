@@ -14,6 +14,9 @@ const KEY = 'chrono.workouts.v1';
 
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
+  // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
+  stepMinus: svg('<path d="M6 12h12"/>', 'pm'),
+  stepPlus: svg('<path d="M12 6v12M6 12h12"/>', 'pm'),
   // triangle centré optiquement (centre de gravité légèrement à droite du centre géométrique)
   play: svg('<path d="M7 5.6v12.8a1.2 1.2 0 0 0 1.84 1.02l10.3-6.4a1.2 1.2 0 0 0 0-2.04l-10.3-6.4A1.2 1.2 0 0 0 7 5.6z"/>', 'fill'),
   pause: svg('<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>', 'fill'),
@@ -260,18 +263,24 @@ function renderEdit(id) {
       </div>
 
       <div class="rounds-row">
-        <span class="rc-lbl">${t('rounds')}</span>
-        <div class="rc-step">
-          <button data-rounds="-1" aria-label="${t('decrease')}">−</button>
-          <span id="val-rounds"></span>
-          <button data-rounds="1" aria-label="${t('increase')}">+</button>
-        </div>
-        <div class="rr-line" id="rr-line">
-          <span class="rc-lbl">${t('roundRest')}</span>
+        <div class="rc-line">
+          <span class="rc-lbl">${t('rounds')}</span>
           <div class="rc-step">
-            <button data-rr="-1" aria-label="${t('decrease')}">−</button>
-            <span id="val-rr"></span>
-            <button data-rr="1" aria-label="${t('increase')}">+</button>
+            <button data-rounds="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
+            <span id="val-rounds"></span>
+            <button data-rounds="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
+          </div>
+        </div>
+        <div class="rr-wrap ${roundsOf(w) > 1 ? 'open' : ''}" id="rr-line" ${roundsOf(w) > 1 ? '' : 'inert'}>
+          <div class="rr-inner">
+            <div class="rc-line rr-line">
+              <span class="rc-lbl">${t('roundRest')}</span>
+              <div class="rc-step">
+                <button data-rr="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
+                <span id="val-rr"></span>
+                <button data-rr="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -406,9 +415,9 @@ function stepperHTML(key, label, color, val) {
     <div class="stepper" style="--c:${color}">
       <div class="lbl">${label}</div>
       <div class="row">
-        <button data-step="${key}" data-dir="-1" aria-label="${t('decrease')}">−</button>
+        <button data-step="${key}" data-dir="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
         <span class="val" id="val-${key}">${fmtSet(val)}</span>
-        <button data-step="${key}" data-dir="1" aria-label="${t('increase')}">+</button>
+        <button data-step="${key}" data-dir="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
       </div>
     </div>`;
 }
@@ -448,7 +457,9 @@ function updateSummary() {
   $('#val-rounds').textContent = R;
   $('[data-rounds="-1"]').disabled = R <= 1;
   $('[data-rounds="1"]').disabled = R >= ROUNDS_MAX;
-  $('#rr-line').hidden = R < 2;
+  // la ligne « Pause entre les tours » se déplie sous « Tours », qui ne bouge pas
+  $('#rr-line').classList.toggle('open', R > 1);
+  $('#rr-line').inert = R < 2;
   $('#val-rr').textContent = fmtSet(roundRestOf(draft));
   $('[data-rr="-1"]').disabled = roundRestOf(draft) <= ROUND_REST.min;
   $('[data-rr="1"]').disabled = roundRestOf(draft) >= ROUND_REST.max;
@@ -505,9 +516,9 @@ function renderExList(animate = true) {
         <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}</div>
         <div class="pause-step">
-          <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>−</button>
+          <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>${ICON.stepMinus}</button>
           <span>${fmtSet(ex.dur)}</span>
-          <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>+</button>
+          <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>${ICON.stepPlus}</button>
         </div>
         ${del}
       </div></li>`;
