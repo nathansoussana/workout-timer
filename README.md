@@ -2,7 +2,7 @@
 
 A simple interval workout timer that runs in the browser and can be installed on a phone's home screen.
 
-**Live app:** https://nathansoussana.github.io/workout-timer/
+**Live app:** https://intervals-app.com
 
 ## Features
 
