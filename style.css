@@ -519,22 +519,22 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   padding: 18px 12px 6px; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
 }
 .ov-round:first-child { padding-top: 6px; }
-.ov-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 14px; font-size: 17px; font-weight: 600; transition: color .3s; }
+.ov-row { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-radius: 14px; font-size: 17px; font-weight: 600; transition: color .3s; }
 .ov-num { flex: none; width: 26px; display: grid; place-items: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color .3s; }
 /* le numéro et la coche sont superposés : l'un s'efface pendant que l'autre apparaît */
 .ov-num > * { grid-area: 1 / 1; transition: opacity .3s; }
 .ov-num i { font-style: normal; }
 .ov-num .ico { width: 18px; height: 18px; opacity: 0; }
-.ov-name { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+.ov-name { flex: 1; min-width: 0; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-dur { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
-.ov-pause { min-height: 34px; padding-block: 4px; font-size: 15px; color: var(--rest); }
+.ov-pause { color: var(--rest); }
 .ov-row.past { color: var(--muted); }
 .ov-row.past .ov-num i { opacity: 0; }
 .ov-row.past .ov-num .ico { opacity: 1; }
 .ov-row.now .ov-num { color: var(--c); font-weight: 800; }
 .ov-pause.now { color: var(--c); }
 /* ligne « Repos » : sa hauteur est animée par l'app */
-.ov-extra { min-height: 0; padding-block: 0; overflow: hidden; }
+.ov-extra { overflow: hidden; }
 /* surlignage de l'étape en cours : un seul fond, qui glisse d'une ligne à l'autre */
 .ov-mark {
   position: absolute; z-index: -1; top: 0; left: 12px; right: 12px; border-radius: 14px; pointer-events: none;

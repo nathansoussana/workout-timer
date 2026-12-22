@@ -1249,7 +1249,7 @@ function goSeg(i, ts) {
    Le surlignage, la ligne « Repos » et le défilement avancent ensemble, image par image (stepOverview). */
 const OV_MS = 320, OV_BACK_MS = 450; // durée d'un changement d'étape ; d'un retour à l'étape en cours
 const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à l'étape en cours
-const OV_REST_H = 34;  // hauteur de la ligne « Repos » dépliée
+const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les autres lignes (.ov-row)
 const OV_ANCHOR = 0.3; // hauteur de l'étape en cours dans la liste (0 : en haut, 1 : en bas)
 const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
