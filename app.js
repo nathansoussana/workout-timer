@@ -1180,7 +1180,10 @@ function startWorkout(w, { enter = true } = {}) {
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
       <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
-    <div class="p-paused"><span>${t('paused')}</span></div>
+    <div class="p-paused">
+      <span class="p-state" role="status">${t('paused')}</span>
+      <button class="p-back" data-back-to hidden></button>
+    </div>
     <div class="p-end">
       <div class="trophy">🎉</div>
       <h2>${t('wellDone')}</h2>
@@ -1286,6 +1289,7 @@ function onPlayerClick(e) {
   }
   if (P.done) return;
   if (tgt.closest('[data-overview]')) { openOverview(); return; }
+  if (tgt.closest('[data-back-to]')) { if (P.paused && P.mark) returnToMark(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
   // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
@@ -1302,6 +1306,7 @@ function onPlayerKey(e) {
 }
 
 function goSeg(i, ts) {
+  if (P.paused) { P.pausedTotal += ts - P.pausedAt; P.pausedAt = ts; } // étape changée en pause : la pause continue d'ici
   // la préparation d'une reprise ne sert qu'une fois : en la quittant, on la retire de la séance,
   // pour que ⏮ ramène ensuite à la vraie phase précédente (et pas à cette préparation cachée)
   const cur = P.segs[P.idx];
@@ -1316,7 +1321,6 @@ function goSeg(i, ts) {
   if (P.resumeAt?.idx === i) { ts -= P.resumeAt.el * 1000; P.resumeAt = null; }
   P.idx = i;
   P.segStart = ts;
-  if (P.paused) P.pausedAt = ts;
   P.lastSec = null;
   const seg = P.segs[i], u = P.ui;
   // prochain exercice après la phase k (null s'il n'y en a plus)
@@ -1809,14 +1813,50 @@ function togglePause() {
     P.paused = true;
     P.pausedAt = now;
   }
+  P.mark = null;
+  if (P.paused) showPauseState(); // au départ, le texte reste le temps que le voile s'efface
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
   if (takeBack) { P.claimed = false; P.alone = false; saveProgress({ claim: true }); } else saveProgress();
 }
 
+/* Avancer ou reculer pendant une pause : le voile dit où l'on est arrivé, et un bouton ramène
+   à la seconde où l'on s'était arrêté. Relancer la séance fait oublier cet endroit. */
+function markPause() {
+  if (!P.paused || P.mark) return;
+  let seg = P.segs[P.idx], el = Math.max(0, (P.pausedAt - P.segStart) / 1000);
+  if (seg.resume) { seg = P.segs[P.idx + 1]; el = P.resumeAt?.el || 0; } // préparation d'une reprise : l'endroit où elle mène
+  P.mark = { seg, el };
+}
+function returnToMark() {
+  const { seg, el } = P.mark, now = performance.now();
+  goSeg(P.segs.indexOf(seg), now);
+  P.segStart = now - el * 1000;
+  P.mark = null;
+  showPauseState();
+  draw(now);
+  saveProgress();
+}
+const segName = (seg) => (seg.type === 'work' ? seg.item.name : t(seg.type === 'prep' ? 'getReady' : seg.pause ? 'pauseItem' : 'rest'));
+const segLeft = (seg, el) => fmtClock(Math.max(1, Math.ceil(seg.dur - el - 1e-6)));
+function showPauseState() {
+  const seg = P.segs[P.idx], el = (P.pausedAt - P.segStart) / 1000;
+  // revenu soi-même au même endroit : plus rien à proposer
+  if (P.mark?.seg === seg && Math.abs(P.mark.el - el) < .5) P.mark = null;
+  const m = P.mark, state = $('.p-state', P.el), back = $('.p-back', P.el);
+  state.classList.toggle('at', !!m);
+  state.innerHTML = m ? `<b>${esc(segName(seg))}</b><i>${segLeft(seg, el)}</i>` : t('paused');
+  back.hidden = !m || m.seg.type === 'prep'; // avant le premier exercice, il n'y a rien à retrouver
+  if (!back.hidden) {
+    const label = m.seg.type === 'work' ? t('backTo', { name: esc(m.seg.item.name) }) : t(m.seg.pause ? 'backToBreak' : 'backToRest');
+    back.innerHTML = `<b>${label}</b><i>${segLeft(m.seg, m.el)}</i>`;
+  }
+}
+
 function skip(dir) {
   const now = performance.now();
+  markPause();
   const elapsed = ((P.paused ? P.pausedAt : now) - P.segStart) / 1000;
   if (dir > 0) {
     if (P.idx >= P.segs.length - 1) { finish(now); return; }
@@ -1825,6 +1865,7 @@ function skip(dir) {
     // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
+  if (P.paused) showPauseState();
   draw(now);
   saveProgress();
 }

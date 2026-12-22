@@ -406,14 +406,21 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-ctrl .pp .ico { width: 32px; height: 32px; }
 
 .p-paused {
-  position: absolute; inset: 0; display: grid; place-items: end center;
+  position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 10px;
   opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
   /* au-dessus de la barre de progression et des boutons */
   padding-bottom: calc(env(safe-area-inset-bottom) + 160px + 4.5vh);
   background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
   pointer-events: none; z-index: 1;
 }
-.p-paused span { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
+.p-state { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
+/* après ⏮ ou ⏭ : l'étape où l'on est arrivé, et de quoi revenir ; le nom se coupe, jamais le temps */
+.p-state.at, .p-back { display: flex; gap: 8px; max-width: calc(100% - 40px); white-space: nowrap; }
+.p-state.at { font-size: 20px; letter-spacing: 0; }
+.p-back { pointer-events: auto; padding: 12px 18px; border-radius: 24px; font-size: 16px; color: var(--rest); }
+.p-back[hidden] { display: none; }
+.p-paused b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.p-paused i { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
 .player.paused .p-paused { opacity: 1; visibility: visible; }
 .p-ctrl { z-index: 2; } /* les boutons restent nets au-dessus du voile */
 
