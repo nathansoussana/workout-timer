@@ -1128,6 +1128,7 @@ function startWorkout(w, { enter = true } = {}) {
 
   el.addEventListener('click', onPlayerClick);
   bindScrub($('[data-scrub]', el));
+  bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
   document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1336,6 +1337,26 @@ function openOverview() {
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
   new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list, { box: 'border-box' });
   $('[data-close-sheet]', el).focus({ preventScroll: true });
+}
+
+// glisser un doigt vers le haut, n'importe où sur le chrono, ouvre l'aperçu (tirer son en-tête vers le bas le ferme)
+const SWIPE_UP = 50;    // distance à parcourir, en px
+const HOME_EDGE = 40;   // bas de l'écran : réservé au geste de l'iPhone pour quitter l'app
+function bindSwipeUp(el) {
+  let from = null;
+  const passive = { passive: true };
+  el.addEventListener('touchstart', (e) => {
+    const p = e.touches[0];
+    from = e.touches.length === 1 && P && !P.done && !P.overview && p.clientY < innerHeight - HOME_EDGE
+      && !e.target.closest('[data-scrub]') ? { x: p.clientX, y: p.clientY } : null;
+  }, passive);
+  el.addEventListener('touchmove', (e) => {
+    if (!from) return;
+    const up = from.y - e.touches[0].clientY, side = Math.abs(e.touches[0].clientX - from.x);
+    if (side > 30 && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
+    if (up >= SWIPE_UP && up > side * 1.5) { from = null; openOverview(); }
+  }, passive);
+  for (const type of ['touchend', 'touchcancel']) el.addEventListener(type, () => { from = null; }, passive);
 }
 
 function closeOverview() {
