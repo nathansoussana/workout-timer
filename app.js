@@ -1061,7 +1061,7 @@ function startWorkout(w, { enter = true } = {}) {
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
   if (resume) segs.splice(pr.idx, 0, { type: 'prep', dur: PREP, resume: true });
   const el = document.createElement('div');
-  el.className = 'player phase-prep' + (enter ? ' enter' : '') + (roundsOf(w) > 1 ? ' has-rounds' : '');
+  el.className = 'player phase-prep' + (enter ? ' enter' : '');
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
@@ -1069,7 +1069,6 @@ function startWorkout(w, { enter = true } = {}) {
     </div>
     <div class="p-main">
       <div class="p-head">
-        <div class="p-round" id="p-round"></div>
         <div class="p-name" id="p-name"></div>
         <div class="p-next" id="p-next"></div>
       </div>
@@ -1120,7 +1119,7 @@ function startWorkout(w, { enter = true } = {}) {
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
     ui: {
-      name: $('#p-name', el), round: $('#p-round', el),
+      name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
       bar: $('#p-bar', el), elapsed: $('#p-elapsed', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
@@ -1241,8 +1240,9 @@ function goSeg(i, ts) {
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
 
-  // au-dessus du titre : le tour en cours (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine)
-  if (roundsOf(P.w) > 1) u.round.textContent = t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 });
+  // avec plusieurs tours, le sous-titre commence par le tour en cours : « Tour 2 · 3 / 5 »
+  // (celui qui arrive, pendant la préparation ; la pause entre deux tours appartient au tour qui se termine)
+  P.roundLabel = roundsOf(P.w) > 1 ? esc(t('sayRound', { n: seg.round ?? P.segs[i + 1]?.round ?? 1 })) : '';
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
@@ -1256,12 +1256,13 @@ function goSeg(i, ts) {
   } else if (seg.type === 'work') {
     u.name.innerHTML = exName(seg);
     // pendant l'effort, juste le rang de l'exercice : « 3 / 30 » ; avec plusieurs tours, son rang dans le tour
-    // (le tour est indiqué au-dessus du titre)
     u.next.textContent = `${seg.rank} / ${seg.count}`;
   } else {
     u.name.textContent = t(seg.pause ? 'pauseItem' : 'rest');
     u.next.innerHTML = pauseNext ? pauseLabel() : t('nextUp', { name: `<b>${exName(nextWork(i))}</b>` });
   }
+  P.subNext = u.next.innerHTML; // sans le tour : l'aperçu compose son propre sous-titre
+  if (P.roundLabel) u.next.innerHTML = `${P.roundLabel} · ${u.next.innerHTML}`;
   updateOverview();
 }
 
@@ -1380,8 +1381,8 @@ function updateOverview(opening = false) {
   // le tour en cours (comme au-dessus du titre du chrono), puis le rang de l'exercice ;
   // pendant un repos ou la préparation, la liste montre déjà ce qui suit
   const sub = [];
-  if (roundsOf(P.w) > 1) sub.push(esc(P.ui.round.textContent));
-  if (P.segs[P.idx].type === 'work') sub.push(P.ui.next.innerHTML);
+  if (P.roundLabel) sub.push(P.roundLabel);
+  if (P.segs[P.idx].type === 'work') sub.push(P.subNext);
   $('.ov-sub', o.el).innerHTML = sub.join(' · ');
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;

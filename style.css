@@ -343,13 +343,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .p-next b { color: var(--text); font-weight: 700; }
-/* « Tour 2 », petit, au-dessus du titre ; sa place n'existe que pour les séances en plusieurs tours */
-.p-round {
-  display: none; font-size: calc(var(--next-size) * .72); line-height: 1.3; font-weight: 700;
-  letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
-}
-.has-rounds .p-round { display: block; }
-.has-rounds .p-head { height: calc(var(--name-size) * 1.1 * 2 + var(--next-size) * 1.4 + var(--next-size) * .72 * 1.3 + 16px); }
 
 .ring-wrap { position: relative; flex: none; width: min(76vw, 42vh, 460px); aspect-ratio: 1; }
 .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
