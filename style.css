@@ -425,7 +425,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* le flou est posé sur le contenu, pas sur le voile (backdrop-filter) : l'iPhone y garde une image figée,
    et ne montrait pas l'étape changée pendant la pause */
 .p-head, .ring-wrap { transition: filter .18s; }
-.player.paused .p-head, .player.paused .ring-wrap { filter: blur(3px); }
+.player.paused .p-head, .player.paused .ring-wrap { filter: blur(3px); will-change: filter; } /* will-change : flou calculé par la puce graphique */
+/* en pause, ⏮ et ⏭ changent l'étape d'un coup : pas de fondu de couleur, qui semblerait un retard derrière le flou */
+.player.paused::before, .player.paused .ring-wrap .prog { transition: none; }
 .p-ctrl { z-index: 2; } /* les boutons restent nets au-dessus du voile */
 
 .p-end {
