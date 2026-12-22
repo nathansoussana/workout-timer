@@ -184,7 +184,7 @@ function getProgress(w) {
 // (run : si l'une d'elles tourne ailleurs, elle s'y met en pause)
 function dropOtherSessions(id) {
   for (const [other, e] of Object.entries(loadProgress())) {
-    if (other !== id && !e.cleared) clearProgress({ id: other }, { claim: true, run: true });
+    if (other !== id && !e.cleared) clearProgress({ id: other }, { claim: true, run: true, other: true });
   }
 }
 // enregistre une position sur cet appareil ; une prise de séance pas encore envoyée le reste
@@ -194,8 +194,9 @@ function setProgress(id, entry, { claim = false } = {}) {
   m[id] = { ...entry, at: Date.now(), dev: DEVICE, pending: true, claim: claim || !!(prev?.pending && prev.claim) };
   saveProgressMap(m);
 }
-function clearProgress(w, { claim = false, run = false } = {}) {
-  setProgress(w.id, { cleared: true, run }, { claim });
+// other : effacée parce qu'un autre entraînement a commencé (l'appareil mis en pause le dira ainsi)
+function clearProgress(w, { claim = false, run = false, other = false } = {}) {
+  setProgress(w.id, { cleared: true, run, ...(other && { other }) }, { claim });
   pushProgress(w.id, true);
 }
 
@@ -228,7 +229,7 @@ function applyRemoteProgress(id, rp) {
   const takenOver = P && P.w.id === id && P.claimed && !P.done && !P.handedOff && rp.dev !== DEVICE && rp.run;
   if (m[id]?.pending && !takenOver) return; // la nôtre n'est pas encore envoyée : elle passera d'abord
   if (JSON.stringify(m[id]) !== JSON.stringify(rp)) { m[id] = rp; saveProgressMap(m); }
-  if (takenOver) handOff();
+  if (takenOver) handOff(rp.other);
 }
 // part de la séance déjà faite (préparation comprise), entre 0 et 1
 function progressRatio(w, pr) {
@@ -1202,12 +1203,13 @@ function startWorkout(w, { enter = true } = {}) {
   loop();
 }
 
-// La séance a été reprise sur un autre appareil : pause ici, sans plus rien enregistrer
-function handOff() {
+// La séance a été reprise sur un autre appareil, ou un autre entraînement y a commencé (other) :
+// pause ici, sans plus rien enregistrer
+function handOff(other) {
   P.handedOff = true;
   if (!P.paused) togglePause();
   P.el.classList.add('handed-off');
-  showToast(t('resumedElsewhere'), { duration: 5000 });
+  showToast(t(other ? 'otherStartedElsewhere' : 'resumedElsewhere'), { duration: 5000 });
 }
 
 // mémorise la position (appelé chaque seconde, à la pause, en sautant une phase et en fermant)
@@ -2126,10 +2128,23 @@ function authErrorMessage(error) {
   return (lang === 'en' && error.message) || t('errGeneric');
 }
 
+// synchronise, en attendant aussi celle qui serait déjà en cours (10 s au plus, si le réseau ne répond pas)
+async function syncFully() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await Promise.race([wait(10000), (async () => { await sync(); while (syncing) await wait(50); })()]);
+}
+
 async function signOut() {
-  acct.busy = true; renderAccount();
-  await sync();
-  await sb.auth.signOut();
+  acct.busy = true; acct.error = ''; renderAccount();
+  // tout doit être dans le compte avant de vider cet appareil : sinon, on reste connecté
+  await syncFully();
+  const unsaved = loadDeletes().length || workouts.some((w) => w.dirty || !w.synced);
+  const { error } = unsaved ? {} : await sb.auth.signOut();
+  if (unsaved || error) {
+    const msg = unsaved ? t('errUnsaved') : authErrorMessage(error);
+    if (acct) { acct.busy = false; acct.error = msg; renderAccount(); } else showToast(msg, { duration: 5000 });
+    return;
+  }
   localStorage.removeItem(KEY_LANG_PENDING);
   // les entraînements restent dans le compte : on les retire de cet appareil
   workouts = [];
