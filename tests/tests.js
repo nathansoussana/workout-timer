@@ -254,7 +254,9 @@ module.exports = {
     const look = () => a.get(() => [getComputedStyle(document.body).backgroundColor === 'rgb(14, 16, 20)' ? 'dark' : 'light',
       getComputedStyle(document.documentElement).colorScheme, [...document.querySelectorAll('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches).content].join(' '));
     const DARK = 'dark dark #0e1014', LIGHT = 'light light #f3f4f7';
-    const choose = async (id) => { await a.tap('[data-page=theme]'); await a.tap(`[data-theme-pick=${id}]`); };
+    const choose = async (id) => { await a.tap('[data-page=theme]'); await a.tap(`[data-theme-pick=${id}]`);
+      eq(await a.get(() => document.querySelector('[data-theme-pick][aria-pressed=true]').dataset.themePick), id);
+      await a.tap('.sheet [data-back]'); };
     eq(await look(), LIGHT);
     await a.tap('[data-account]');
     await choose('dark');
@@ -282,6 +284,9 @@ module.exports = {
     await a.tap('[data-page=lang]');
     eq(await a.text('[data-lang][aria-pressed=true]'), 'Français');
     await a.tap('[data-lang=de]');
+    eq(await a.text('[data-lang][aria-pressed=true]'), 'Deutsch');
+    eq(await a.text('.sheet h2'), 'Sprache');
+    await a.tap('.sheet [data-back]');
     eq(await a.text('[data-page=lang] em'), 'Deutsch');
     eq(await a.text('.bar h1'), 'Trainings');
     await a.page.reload();

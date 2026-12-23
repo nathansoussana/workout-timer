@@ -2421,12 +2421,12 @@ function onAccountClick(e) {
   const go = e.target.closest('[data-page]');
   if (go?.dataset.page === 'sessions') { closeAccount(); location.hash = '#/sessions'; return; }
   if (go) { showPage(go.dataset.page); return; }
+  // un thème ou une langue choisis : on reste sur la page, la coche se déplace
   const look = e.target.closest('[data-theme-pick]');
-  if (look) { chooseTheme(look.dataset.themePick); showPage('menu'); return; }
+  if (look) { chooseTheme(look.dataset.themePick); renderAccount(); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
-    acct.page = 'menu'; // la ligne « Langue » y montre le choix
-    if (pick.dataset.lang === lang) renderAccount(); else chooseLang(pick.dataset.lang);
+    chooseLang(pick.dataset.lang);
     return;
   }
   if (e.target.closest('[data-forgot]')) { goToStep('forgot'); return; }
