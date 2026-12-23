@@ -24,15 +24,26 @@ const summary = async (a) => [await a.text('.s-nav h2'), ...await a.page.locator
 // le trackpad, comme il l'envoie : une distance toutes les 16 ms (positive vers la droite), puis l'élan quand les doigts se lèvent
 const FINGERS = [4, 12, 25, 40, 55, 60, 60];
 const coast = (d) => { const l = []; for (; d > .5; d *= .93) l.push(Math.round(d)); return l; };
-const trackpad = (a, list) => a.get((l) => {
-  let at = performance.now();
-  for (const d of l) {
-    const e = new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true });
-    Object.defineProperty(e, 'timeStamp', { value: at += 16 });
-    document.querySelector('#app .s-sum').dispatchEvent(e);
-    if (d && !e.defaultPrevented) throw new Error('the browser would go back');
+// rend où en est la période une fois qu'elle a rejoint les doigts, encore posés : [décalage, tenue]
+// (plusieurs listes : les doigts marquent un court arrêt entre chacune)
+const trackpad = (a, ...lists) => a.get(async (all) => {
+  const x = () => Math.round(parseFloat(document.querySelector('#app .s-sum').style.translate) || 0), out = [];
+  for (const l of all) {
+    let at = performance.now();
+    for (const d of l) {
+      const e = new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'timeStamp', { value: at += 16 });
+      document.querySelector('#app .s-sum').dispatchEvent(e);
+      if (d && !e.defaultPrevented) throw new Error('the browser would go back');
+    }
+    for (let last = null, now = performance.now(); gestureActive && performance.now() - now < 180 && x() !== last;) {
+      last = x();
+      for (let i = 0; i < 2; i++) await new Promise((r) => { requestAnimationFrame(r); });
+    }
+    out.push([x(), gestureActive].join());
   }
-}, list);
+  return out.join(' ');
+}, lists);
 const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation comprise
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
@@ -642,7 +653,7 @@ module.exports = {
       await a.down(x, y);
       for (let i = 0; i < 10; i++) await a.move(x += 10 * dir, y);
     };
-    const drop = async () => { await a.up(); await a.wait(400); };
+    const drop = async () => { await a.up(); await a.wait(1100); };
     await drag(-1); // vers le futur : rien
     eq(await together(-12, -6), 4);
     eq(await a.get(() => new DOMMatrix(getComputedStyle(document.querySelector('[data-go]')).transform).m41), 0);
@@ -677,34 +688,34 @@ module.exports = {
     await a.page.waitForFunction(() => parseFloat(document.querySelector('.s-sum').style.translate));
     const held = await shift();
     ok(held < 0 && held >= -24, String(held));
-    await a.wait(600);
+    await a.wait(1100);
     eq(await shift(), 0);
     eq(await summary(a), DEC);
     // un petit geste revient
     await wheel([-8], [-8], [-6]);
-    eq(await shift(), 16); // 6 px pour reconnaître le geste, puis exactement les doigts
+    await a.page.waitForFunction(() => document.querySelector('.s-sum').style.translate === '16px'); // 6 px pour reconnaître le geste, puis exactement les doigts
     eq(await a.text('.s-ghost h2'), 'Novembre 2026');
-    await a.wait(600);
+    await a.wait(1100);
     eq(await shift(), 0);
     eq(await a.count('.s-ghost'), 0);
     eq(await summary(a), DEC);
     // défiler de haut en bas, même un peu de travers, ne change rien
     await wheel([-5, 40], [-60, 80], [-60, 20]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await summary(a), DEC);
     // vers la droite, avec un long élan : une seule période
     await trackpad(a, [...FINGERS, ...coast(60)]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await summary(a), NOV);
     eq(await shift(), 0);
     eq(await a.get(() => gestureActive), false);
     // de retour, puis hors de la période : rien
     await wheel([50], [90]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await summary(a), DEC);
     await a.page.mouse.move(...await a.center('.s-item'));
     await wheel([-60], [-60]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await summary(a), DEC);
   } },
   'sessions: the old period leaves from where it was while the new one comes in': { async run(a) {
@@ -717,7 +728,7 @@ module.exports = {
       return { old: frames('.s-ghost').join(), now: frames('#app').join(), y: y('.s-ghost') - y('#app'),
         w: document.querySelector('#app .screen').clientWidth, clicks: getComputedStyle(document.querySelector('.s-ghost')).pointerEvents };
     });
-    eq(JSON.stringify(r), JSON.stringify({ old: `30,${30 + r.w}`, now: `${30 - r.w},0`, y: 0, w: r.w, clicks: 'none' })); // côte à côte
+    eq(JSON.stringify(r), JSON.stringify({ old: `30,${r.w}`, now: `${30 - r.w},0`, y: 0, w: r.w, clicks: 'none' })); // côte à côte
     ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not get wider');
     // rien ne dépasse de la colonne, même sur un grand écran, et rien ne s'efface
     eq(await a.get(() => ['#app', '.s-ghost'].map((r) => {
@@ -727,50 +738,79 @@ module.exports = {
     // changer très vite ne laisse jamais deux anciennes périodes
     await a.get(() => { document.querySelector('[data-go="-1"]').click(); document.querySelector('[data-go="1"]').click(); });
     eq(await a.count('.s-ghost'), 1);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await a.count('.s-ghost'), 0);
     eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
   } },
   'sessions: the trackpad behaves like the finger': { only: 'mouse', async run(a) {
     await openSessions(a);
     const shift = () => a.get(() => Math.round(parseFloat(getComputedStyle(document.querySelector('.s-sum')).translate) || 0));
-    const month = () => a.text('.s-nav h2'), held = () => a.get(() => gestureActive);
+    const month = () => a.text('.s-nav h2');
     const drag = Array(10).fill(20); // 200 px, à vitesse constante
     // les doigts freinent, s'arrêtent un instant : la période attend sous eux, même loin
-    await trackpad(a, [...drag, ...drag, 14, 5, 1]);
-    ok(await held());
-    eq(await shift(), 414);
-    await a.wait(100);
-    ok(await held(), 'a short stop does not let go');
-    // ils reviennent en arrière et lâchent près du départ : rien ne change
-    await trackpad(a, [...drag, ...drag].map((d) => -d));
-    eq(await shift(), 14);
-    await a.wait(600);
+    // puis ils reviennent en arrière et lâchent près du départ : rien ne change
+    eq(await trackpad(a, [...drag, ...drag, 14, 5, 1], [...drag, ...drag].map((d) => -d)), '414,true 14,true');
+    await a.wait(1100);
     eq(await shift(), 0);
     eq(await month(), 'Décembre 2026');
     // lâcher loin, sans élan : la période change
     await trackpad(a, drag);
     eq(await month(), 'Décembre 2026');
-    await a.wait(600);
+    await a.wait(1100);
     eq(await month(), 'Novembre 2026');
     // un coup sec et court suffit
     await trackpad(a, [6, 14, 22, ...coast(20)]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await month(), 'Octobre 2026');
     // tirer vers la droite puis lancer vers la gauche : elle revient, sans partir de l'autre côté avec l'élan
     await trackpad(a, [...drag, -20, -40, -40, ...coast(38).map((d) => -d)]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await shift(), 0);
     eq(await month(), 'Octobre 2026');
+  } },
+  'sessions: let go, the period goes on at the speed of the fingers': { async run(a) {
+    await a.open({ edit: false });
+    const r = await a.get(() => [[-300, .5], [-300, 2], [-600, 0], [40, .3], [40, -.1], [-300, 6]].map(([from, v]) => {
+      const p = landing(from, v), step = 1000 / 60;
+      return { creep: p.length - 1 - p.findIndex((x) => Math.abs(x) < 5), start: Math.abs((p[1] - p[0]) / step - v) < .3 * Math.max(1, Math.abs(v)), end: p.at(-1),
+        over: from < 0 ? Math.max(...p) <= 0 : Math.min(...p) >= 0 };
+    }));
+    ok(r.slice(0, 5).every((x) => x.start), 'no jump in speed: ' + JSON.stringify(r));
+    ok(r.every((x) => x.creep <= 6), 'the last pixels do not drag on: ' + JSON.stringify(r));
+    ok(r.every((x) => x.end === 0 && x.over), 'it stops in place, without going past: ' + JSON.stringify(r));
+  } },
+  'sessions: a fast trackpad gesture brakes into place, never past it': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    for (const [fingers, month] of [[[10, 40, 80, 110, 120, 120], 'Novembre 2026'], [[20, 80, 160, 220, 240, 200], 'Octobre 2026']]) {
+      const r = await a.get(async (l) => {
+        for (let d = l.at(-1) * .94; d > .5; d *= .94) l.push(Math.round(d)); // l'élan
+        const title = () => document.querySelector('#app h2').textContent, before = title(), xs = [];
+        for (let i = 0; i < Math.max(60, l.length); i++) {
+          await new Promise((r) => { requestAnimationFrame(r); });
+          if (l[i]) document.querySelector('#app .s-sum').dispatchEvent(new WheelEvent('wheel', { deltaX: -l[i], bubbles: true, cancelable: true }));
+          // la période qui part : à l'écran, puis par-dessus la nouvelle
+          const e = document.querySelector((title() === before ? '#app' : '.s-ghost') + ' .s-sum');
+          if (e) xs.push(e.getBoundingClientRect().x);
+        }
+        return { width: document.querySelector('#app .screen').clientWidth, xs: xs.map((x) => Math.round(x - xs[0])) };
+      }, fingers);
+      ok(r.xs.every((x, i) => !i || x >= r.xs[i - 1]), 'it never goes back: ' + r.xs.join(' '));
+      ok(Math.max(...r.xs) <= r.width, 'nor too far: ' + r.xs.join(' '));
+      await a.wait(600);
+      eq(await a.text('.s-nav h2'), month, 'one period per gesture');
+    }
+    // déjà arrivée, ou lâchée en s'éloignant : elle ne repart pas
+    eq(await a.get(() => landing(0, 6).join()), '0,0');
+    ok(await a.get(() => Math.max(...landing(20, 5)) < 40));
   } },
   'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
     await openSessions(a);
     await trackpad(a, [...FINGERS, ...coast(60).slice(0, 20), ...FINGERS, ...coast(60)]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await a.text('.s-nav h2'), 'Octobre 2026');
     // et dans l'autre sens
     await trackpad(a, [...FINGERS, ...coast(60).slice(0, 20), ...[...FINGERS, ...coast(60)].map((d) => -d)]);
-    await a.wait(600);
+    await a.wait(1100);
     eq(await a.text('.s-nav h2'), 'Octobre 2026');
   } },
   'sessions: tapping elsewhere closes a swiped one': { only: 'touch', async run(a) {

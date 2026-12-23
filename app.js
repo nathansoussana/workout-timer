@@ -1259,7 +1259,14 @@ const within = (list, [from, to]) => list.filter((s) => s.at >= from && s.at < t
 const monthCount = () => within(mySessions(), period('month', Date.now())).length;
 
 const capital = (s) => s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
-const fmtDate = (d, o) => capital(new Intl.DateTimeFormat(lang, o).format(d));
+// créer un format de date est lent : chacun ne l'est qu'une fois
+const dateFormats = new Map();
+function dateFormat(o) {
+  const key = lang + JSON.stringify(o);
+  if (!dateFormats.has(key)) dateFormats.set(key, new Intl.DateTimeFormat(lang, o));
+  return dateFormats.get(key);
+}
+const fmtDate = (d, o) => capital(dateFormat(o).format(d));
 function periodTitle(unit, [from, to]) {
   if (unit === 'year') return String(from.getFullYear());
   if (unit === 'month') return fmtDate(from, { month: 'long', year: 'numeric' });
@@ -1284,7 +1291,7 @@ const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
 // Jours d'entraînement de la semaine (avec leur durée) ou du mois, ou temps de chaque mois de l'année.
 // Un jour ou un mois où l'on s'est entraîné est un bouton.
 function sessionsViz(unit, list, from, to) {
-  const letter = (d, o) => new Intl.DateTimeFormat(lang, o).format(d);
+  const letter = (d, o) => dateFormat(o).format(d);
   if (unit === 'year') {
     const months = Array.from({ length: 12 }, (_, i) => new Date(from.getFullYear(), i, 1))
       .map((d) => { const l = within(list, period('month', d)); return { d, n: l.length, secs: sumSecs(l) }; });
@@ -1323,12 +1330,30 @@ const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 const PERIOD_TIME = 380, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
-let thrown = null; // vitesse des doigts qui viennent de lâcher la période, en px par ms
-// la fin du mouvement part à la vitesse des doigts, puis ralentit
-function glide(left, speed) {
-  const v = Math.max(speed, .01), ms = Math.max(220, Math.min(420, 3 * left / v));
-  const slope = Math.max(1.2, Math.min(3.5, v * ms / Math.max(left, 1)));
-  return [ms, `cubic-bezier(.25,${(.25 * slope).toFixed(3)},.3,1)`];
+let handover = null; // la période lâchée par les doigts : { speed (px par ms), view, page } de la voisine, déjà prête
+// la fin du mouvement, de « from » jusqu'à 0 : elle part exactement à la vitesse des doigts et se pose sans traîner
+// (une arrivée trop lente avance pixel par pixel, et se voit). Rend ses positions, une toutes les 1/60 s.
+function landing(from, speed) {
+  const far = Math.abs(from);
+  if (far < 1) return [from, 0]; // déjà arrivée : la vitesse qui reste ne la fait pas repartir
+  let toward = -speed * Math.sign(from); // vitesse vers l'arrivée
+  if (toward < 0) { toward = Math.max(toward, -far / 200); speed = -toward * Math.sign(from); } // elle s'éloignait : à peine un peu plus loin, puis elle revient
+  const longest = Math.min(480, 300 + far / 2), ms = toward > 0 ? Math.min(longest, 2.2 * far / toward) : longest;
+  const path = [from], n = Math.max(1, Math.round(Math.max(ms, 240) * .06)), time = n / .06;
+  for (let i = 1; i < n; i++) {
+    const u = i / n;
+    path.push(ms >= 240
+      ? from * (1 - 10 * u ** 3 + 15 * u ** 4 - 6 * u ** 5) + speed * time * (u - 6 * u ** 3 + 8 * u ** 4 - 3 * u ** 5) // départ et arrivée en douceur
+      : from * (1 - u) ** (toward * time / far)); // vite et presque arrivée : elle ne fait que freiner, sans dépasser
+  }
+  return [...path, 0];
+}
+const pathTime = (path) => (path.length - 1) * 1000 / 60;
+// comme play, mais compte dès l'image en cours : le mouvement ne marque pas d'arrêt en changeant de main
+function playOn(el, frames, ms, ease = 'linear', fill = 'none') {
+  const a = el.animate(frames, { duration: calmMotion() ? 0 : ms, easing: ease, fill });
+  if (document.timeline.currentTime !== null) a.startTime = document.timeline.currentTime;
+  return a;
 }
 // deux périodes côte à côte, comme deux pages d'un calendrier ; elles ne dépassent pas de la colonne (.sessions dans style.css)
 const at = (x) => ({ transform: `translateX(${x}px)` });
@@ -1349,24 +1374,26 @@ function keepOldPeriod() {
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
   return { page, box, x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
 }
-function leavePeriod({ page, box, x }, dx, [ms, ease]) {
+function leavePeriod({ page, box }, dx, { ms, ease, path }) {
   clearGhosts();
   if (calmMotion()) return;
   const ghost = ghostPage(page, box);
   for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
-    el.animate(dx ? [at(x), at(x - dx)] : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
+    playOn(el, dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], ms, ease, 'forwards');
   }
   setTimeout(() => ghost.remove(), ms);
 }
 function slideViz(old, bottom, gone) {
   const viz = $('.s-viz', app), end = $('.s-list, .s-none', app);
   const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
-  const motion = dx ? (thrown === null ? [PERIOD_TIME, PERIOD_EASE] : glide(Math.abs(x + dx), thrown)) : [110, 'ease-out'];
+  // path : le chemin de la nouvelle période ; l'ancienne fait le même, une largeur plus loin
+  const motion = !dx ? { ms: 110, ease: 'ease-out' } : { ms: PERIOD_TIME, ease: PERIOD_EASE, path: [x + dx, 0] };
+  if (dx && handover) { motion.path = landing(x + dx, handover.speed); motion.ms = pathTime(motion.path); motion.ease = 'linear'; }
   leavePeriod(gone, dx, motion);
   for (const el of periodParts()) {
-    if (dx) play(el, [at(x + dx), at(0)], ...motion);
+    if (dx) playOn(el, motion.path.map(at), motion.ms, motion.ease);
     else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
   for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
@@ -1430,11 +1457,15 @@ function renderSessions({ keep = false } = {}) {
   draft = null;
   swiped = null;
   if (!keep || !shown) shown = { unit: 'month', at: Date.now() };
-  const { unit } = shown, { html, from, to, rows } = sessionsPage(shown);
+  const { unit } = shown, { html, from, to, rows } = handover?.view || sessionsPage(shown);
   const old = keep ? drawn : null, bottom = $('.s-list, .s-none', app)?.getBoundingClientRect().top;
   const changed = old && bottom !== undefined && (old.unit !== unit || old.from !== +from), gone = changed && keepOldPeriod();
   drawn = { unit, from: +from };
-  app.innerHTML = html;
+  if (handover) { // la voisine, déjà dessinée sous les doigts
+    handover.page.removeAttribute('style');
+    for (const el of periodParts(handover.page)) el.removeAttribute('style');
+    app.replaceChildren(handover.page);
+  } else app.innerHTML = html;
 
   if (changed) slideViz(old, bottom, gone);
   if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
@@ -1458,6 +1489,11 @@ function renderSessions({ keep = false } = {}) {
    exactement le doigt, et sa voisine arrive à côté d'elle ; sans rien de ce côté, elle résiste et revient.
    Même chose à deux doigts sur le trackpad : dragPeriod sert aux deux. */
 const FAR = 60; // distance qui change de période en lâchant, en px (ou un coup sec, d'au moins 25 px)
+// dans le dernier quart, la période ralentit de plus en plus vers sa place, au lieu de buter contre elle
+function slowEnd(far, width) {
+  const free = width * .75, rest = width - free;
+  return far <= free ? far : width - rest * Math.exp(-(far - free) / rest);
+}
 function dragPeriod() {
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { width } = box, parts = periodParts();
   let x = 0, side = 0, next = null; // next : la voisine { ghost, parts }
@@ -1465,14 +1501,18 @@ function dragPeriod() {
   clearGhosts();
   // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
   const place = (els, to) => { for (const el of els) el.style.translate = `${to}px`; };
-  const back = (els, from, to) => {
+  const back = (els, path, offset) => {
     for (const el of els) {
-      el.style.translate = `${to}px`;
-      play(el, [{ translate: `${from}px` }, { translate: `${to}px` }], 300, PERIOD_EASE);
+      el.style.translate = `${offset}px`;
+      el.style.willChange = '';
+      playOn(el, path.map((v) => ({ translate: `${v + offset}px` })), pathTime(path));
     }
   };
+  for (const el of parts) el.style.willChange = 'translate'; // dessinées à part : les déplacer ne redessine rien
+  let raf = 0, goal = 0, soft = 0, then = 0; // pour follow
   const drag = {
     width,
+    shown: () => x,
     move(dx) {
       if (!page.isConnected) return;
       if (Math.sign(dx) !== side) {
@@ -1481,31 +1521,51 @@ function dragPeriod() {
         next = null;
         if (side && !$(`[data-go="${-side}"]`, app).disabled) { // vers la droite : la période d'avant
           const [from, to] = period(shown.unit, shown.at), holder = document.createElement('div');
-          holder.innerHTML = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to }).html;
+          const view = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to });
+          holder.innerHTML = view.html;
           const ghost = ghostPage(holder.firstElementChild, box);
-          next = { ghost, parts: periodParts(ghost) };
+          next = { ghost, view, page: ghost.firstElementChild, parts: periodParts(ghost) };
+          for (const el of next.parts) el.style.willChange = 'translate';
         }
       }
       // rien de ce côté : cela résiste de plus en plus, même avec un grand élan
-      x = next ? Math.max(-width, Math.min(width, dx)) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
+      x = next ? side * slowEnd(Math.abs(dx), width) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
       place(parts, x);
       if (next) place(next.parts, x - side * width);
     },
+    // suit en lissant : le trackpad envoie ses distances par paquets irréguliers, l'écran avance à chaque image
+    follow(dx) {
+      goal = dx;
+      if (raf) return;
+      then = performance.now();
+      const step = () => {
+        const now = performance.now();
+        soft += (goal - soft) * (1 - Math.exp(-Math.max(1, now - then) / 22));
+        then = now;
+        if (Math.abs(goal - soft) < .3) soft = goal;
+        drag.move(soft);
+        raf = soft === goal ? 0 : requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    },
     // lâché, à cette vitesse (positive vers la droite) ; lift : où et à quelle vitesse les doigts se sont levés, si l'élan a continué
     end(speed, { cancel = false, lift = { x, v: speed } } = {}) {
+      cancelAnimationFrame(raf);
+      if (raf && !side) drag.move(Math.sign(goal) * .1); // geste fini avant la première image : la voisine n'est pas encore là
       gestureActive = false;
       const v = lift.v * side, far = lift.x * side;
       if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
-        thrown = Math.max(0, speed * side);
+        handover = { speed: Math.max(0, speed * side) * side, view: next.view, page: next.page };
         $(`[data-go="${-side}"]`, app).click();
-        thrown = null;
+        handover = null;
         document.activeElement?.blur?.();
       } else {
-        if (page.isConnected) back(parts, x, 0);
+        const path = landing(x, speed);
+        if (page.isConnected) back(parts, path, 0);
         if (next) {
           const { ghost } = next;
-          back(next.parts, x - side * width, -side * width);
-          setTimeout(() => ghost.remove(), calmMotion() ? 0 : 300);
+          back(next.parts, path, -side * width);
+          setTimeout(() => ghost.remove(), calmMotion() ? 0 : pathTime(path));
         }
       }
       catchUp();
@@ -1555,7 +1615,8 @@ app.addEventListener('pointerdown', (e) => {
 const PAN_HOLD = 220;  // sans élan : silence après lequel les doigts sont considérés comme levés, en ms
 const PAN_QUIET = 140; // silence qui termine l'élan
 const COAST = [.6, .98]; // d'une mesure à l'autre, l'élan garde cette part de sa vitesse
-let pan = null; // geste en cours : { axis, dx, dy, drag, x, lift, … }, puis { doneAt, low } une fois lâché
+let coastEnd = -1e4; // fin du dernier élan
+let pan = null; // geste en cours : { axis, dx, dy, drag, x, lift, … }, puis { doneAt, low, rising } une fois lâché
 // vitesse des deux derniers événements ensemble (un seul est trop irrégulier) ; rien entre deux mesures
 function panSpeed(dx, now) {
   pan.sum += dx;
@@ -1566,10 +1627,11 @@ function panSpeed(dx, now) {
 }
 function dropPan(speed, coasting, now) {
   pan.drag.end(speed, coasting ? { lift: pan.lift } : {});
-  Object.assign(pan, { drag: null, doneAt: now, low: pan.v });
+  Object.assign(pan, { drag: null, doneAt: now, low: pan.v, rising: !coasting });
 }
 function endPan() {
   clearTimeout(pan.timer);
+  if (pan.doneAt) coastEnd = performance.now();
   if (pan.drag) dropPan(0, pan.coast >= 3, 0); // un élan trop court pour être reconnu avant
   pan = null;
 }
@@ -1584,12 +1646,15 @@ app.addEventListener('wheel', (e) => {
     const v = panSpeed(dx, now);
     if (v !== null) {
       const same = v * Math.sign(pan.low);
-      if (now - pan.doneAt > 60 && Math.abs(v) > .3 && (same < 0 || same > Math.abs(pan.low) * 1.8)) endPan();
-      else if (same >= 0 && same < Math.abs(pan.low)) pan.low = v || Math.sign(pan.low) * .01;
+      if (pan.rising && same >= Math.abs(pan.low) * .8) pan.low = Math.abs(v) > Math.abs(pan.low) ? v : pan.low; // les doigts poussent encore
+      else if (now - pan.doneAt > 60 && Math.abs(v) > .3 && (same < 0 || same > Math.abs(pan.low) * 1.8)) endPan();
+      else if (same >= 0 && same < Math.abs(pan.low)) { pan.low = v || Math.sign(pan.low) * .01; pan.rising = false; }
     }
   }
   if (!pan) {
     if (!e.target.closest('.s-viz, .s-nav, .s-sum')) return;
+    // les derniers soubresauts d'un élan ne sont pas un geste
+    if (now - coastEnd < 600 && Math.abs(dx) < 4 && Math.abs(dx) > Math.abs(dy)) { e.preventDefault(); return; }
     pan = { axis: '', dx: 0, dy: 0, drag: null, x: 0, start: 0, v: 0, coast: 0, lift: { x: 0, v: 0 }, sum: 0, count: 0, t: now - 16, timer: 0, doneAt: 0, low: 0 };
   }
   clearTimeout(pan.timer);
@@ -1607,14 +1672,17 @@ app.addEventListener('wheel', (e) => {
     pan.start = Math.sign(pan.dx) * 6; // comme au doigt : elle part de sa place, sans sauter
   }
   pan.x = pan.dx - pan.start;
-  pan.drag.move(pan.x);
+  pan.drag.follow(pan.x);
   if (v === null) return;
   const kept = pan.v ? v / pan.v : 0;
   pan.v = v;
   if (kept >= COAST[0] && kept <= COAST[1]) pan.coast++;
   else { pan.coast = 0; pan.lift = { x: pan.x, v }; }
-  if (pan.coast < 4) return;
-  dropPan(v, true, now);
+  // lancée vite, et assez loin pour devoir déjà freiner : on n'attend pas qu'elle arrive au bout
+  const shown = pan.drag.shown(), left = pan.drag.width - Math.abs(shown);
+  const braking = v * shown > 0 && Math.abs(v) > 1.2 && Math.abs(shown) > FAR && 2.2 * left / Math.abs(v) < 260;
+  if (pan.coast < 4 && !braking) return;
+  dropPan(v, pan.coast >= 4, now);
   clearTimeout(pan.timer);
   pan.timer = setTimeout(endPan, PAN_QUIET);
 }, { passive: false });
