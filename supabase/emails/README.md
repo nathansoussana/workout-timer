@@ -10,7 +10,7 @@ Ces modèles ne sont pas envoyés par le site : ils sont à coller dans Supabase
 Objet, le même pour les deux :
 
 ```
-{{ if eq .Data.lang "fr" }}Ton code Intervals : {{ .Token }}{{ else if eq .Data.lang "de" }}Dein Intervals-Code: {{ .Token }}{{ else if eq .Data.lang "es" }}Tu código de Intervals: {{ .Token }}{{ else }}Your Intervals code: {{ .Token }}{{ end }}
+{{ $l := printf "%v" .Data.lang }}{{ if eq $l "fr" }}Ton code Intervals : {{ .Token }}{{ else if eq $l "de" }}Dein Intervals-Code: {{ .Token }}{{ else if eq $l "es" }}Tu código de Intervals: {{ .Token }}{{ else }}Your Intervals code: {{ .Token }}{{ end }}
 ```
 
-La langue est celle choisie dans l'app (`user_metadata.lang`) ; l'anglais sert pour toutes les autres.
+La langue est celle choisie dans l'app (`user_metadata.lang`) ; l'anglais sert pour toutes les autres. `printf` évite une erreur quand un compte n'a pas de langue enregistrée.
