@@ -113,7 +113,7 @@ svg { display: block; }
   min-height: 100%;
   max-width: 640px;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 120px);
+  padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 100px); /* bas : juste de quoi passer au-dessus du bouton ou de la barre */
 }
 
 /* ---------- Header ---------- */
@@ -221,6 +221,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .btn:active { transform: scale(0.97); }
 
 /* ---------- Historique ---------- */
+/* une période qui glisse reste dans la colonne, même sur un grand écran */
+.sessions { overflow-x: clip; padding-bottom: max(32px, env(safe-area-inset-bottom) + 16px); } /* rien n'est posé en bas de cette page */
 .sessions .title-sm { margin-right: 56px; }
 .sessions .empty .ico { display: block; width: 52px; height: 52px; margin: 0 auto 16px; stroke-width: 1.5; }
 .seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
@@ -369,7 +371,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 
 .add-row { display: flex; gap: 8px; margin-bottom: 10px; }
 .add-pause {
-  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; margin-bottom: 26px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px;
   border-radius: 14px; color: var(--rest); font-weight: 700; font-size: 16px;
   background: color-mix(in srgb, var(--rest) 10%, transparent);
 }

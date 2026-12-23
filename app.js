@@ -1330,10 +1330,8 @@ function glide(left, speed) {
   const slope = Math.max(1.2, Math.min(3.5, v * ms / Math.max(left, 1)));
   return [ms, `cubic-bezier(.25,${(.25 * slope).toFixed(3)},.3,1)`];
 }
-// deux périodes côte à côte, comme deux pages d'un calendrier. Sur un grand écran, une période s'efface en
-// s'éloignant de la colonne ; sur un téléphone, elle sort simplement de l'écran
-const dim = (x, width) => (innerWidth > width + 40 ? Math.max(0, 1 - Math.abs(x) / width) : 1);
-const at = (x, width) => ({ transform: `translateX(${x}px)`, opacity: dim(x, width) });
+// deux périodes côte à côte, comme deux pages d'un calendrier ; elles ne dépassent pas de la colonne (.sessions dans style.css)
+const at = (x) => ({ transform: `translateX(${x}px)` });
 // une page d'historique posée par-dessus l'autre, dont on ne voit que la période
 function ghostPage(page, box) {
   const ghost = document.createElement('div');
@@ -1357,8 +1355,8 @@ function leavePeriod({ page, box, x }, dx, [ms, ease]) {
   const ghost = ghostPage(page, box);
   for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
-    el.style.translate = el.style.opacity = '';
-    el.animate(dx ? [at(x, box.width), at(x - dx, box.width)] : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
+    el.style.translate = '';
+    el.animate(dx ? [at(x), at(x - dx)] : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
   }
   setTimeout(() => ghost.remove(), ms);
 }
@@ -1368,7 +1366,7 @@ function slideViz(old, bottom, gone) {
   const motion = dx ? (thrown === null ? [PERIOD_TIME, PERIOD_EASE] : glide(Math.abs(x + dx), thrown)) : [110, 'ease-out'];
   leavePeriod(gone, dx, motion);
   for (const el of periodParts()) {
-    if (dx) play(el, [at(x + dx, width), at(0, width)], ...motion);
+    if (dx) play(el, [at(x + dx), at(0)], ...motion);
     else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
   for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
@@ -1466,11 +1464,11 @@ function dragPeriod() {
   gestureActive = true;
   clearGhosts();
   // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
-  const place = (els, to) => { for (const el of els) { el.style.translate = `${to}px`; el.style.opacity = dim(to, width); } };
+  const place = (els, to) => { for (const el of els) el.style.translate = `${to}px`; };
   const back = (els, from, to) => {
     for (const el of els) {
-      el.style.translate = `${to}px`; el.style.opacity = '';
-      play(el, [{ translate: `${from}px`, opacity: dim(from, width) }, { translate: `${to}px`, opacity: dim(to, width) }], 300, PERIOD_EASE);
+      el.style.translate = `${to}px`;
+      play(el, [{ translate: `${from}px` }, { translate: `${to}px` }], 300, PERIOD_EASE);
     }
   };
   const drag = {
@@ -1493,12 +1491,12 @@ function dragPeriod() {
       place(parts, x);
       if (next) place(next.parts, x - side * width);
     },
-    // lâché, à cette vitesse (positive vers la droite)
-    end(speed, cancel = false) {
+    // lâché, à cette vitesse (positive vers la droite) ; lift : où et à quelle vitesse les doigts se sont levés, si l'élan a continué
+    end(speed, { cancel = false, lift = { x, v: speed } } = {}) {
       gestureActive = false;
-      const v = speed * side, far = Math.abs(x);
+      const v = lift.v * side, far = lift.x * side;
       if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
-        thrown = Math.max(0, v);
+        thrown = Math.max(0, speed * side);
         $(`[data-go="${-side}"]`, app).click();
         thrown = null;
         document.activeElement?.blur?.();
@@ -1542,7 +1540,7 @@ app.addEventListener('pointerdown', (e) => {
     if (ev.pointerId !== e.pointerId) return;
     stop();
     if (!drag) return;
-    drag.end(speed.get(), ev.type !== 'pointerup');
+    drag.end(speed.get(), { cancel: ev.type !== 'pointerup' });
     muteNextClick(); // le jour sous le doigt ne s'ouvre pas
   };
   window.addEventListener('pointermove', move);
@@ -1550,20 +1548,29 @@ app.addEventListener('pointerdown', (e) => {
   window.addEventListener('pointercancel', end);
 });
 
-/* Le trackpad. Le navigateur n'envoie que du défilement (wheel), sans dire quand les doigts se lèvent : on le devine
-   quand le mouvement ne fait plus que ralentir (l'élan), ou après un court silence. L'élan qui suit est ignoré :
-   un geste ne change qu'une période. */
-const PAN_STOP = 110;  // silence qui veut dire que les doigts sont levés ou arrêtés, en ms
+/* Le trackpad, au plus près du doigt : la période le suit, attend s'il s'arrête, peut revenir, et les mêmes règles
+   décident quand on lâche. Mais le navigateur n'envoie que du défilement (wheel), sans dire quand les doigts se lèvent.
+   On le reconnaît à l'élan, qui ralentit régulièrement (des doigts qui freinent le font plus vite, ou par à-coups), sinon
+   à un silence. La décision se prend sur l'instant où l'élan a commencé, et ce qu'il en reste est ignoré. */
+const PAN_HOLD = 220;  // sans élan : silence après lequel les doigts sont considérés comme levés, en ms
 const PAN_QUIET = 140; // silence qui termine l'élan
-let pan = null; // geste en cours : { axis, dx, dy, drag, speed, step, peak, slower, timer }, puis { doneAt, side, low } une fois lâché
-function dropPan(now) {
-  const { drag, speed, step } = pan;
-  drag.end(speed.get());
-  Object.assign(pan, { drag: null, doneAt: now, side: Math.sign(step), low: Math.abs(step) });
+const COAST = [.6, .98]; // d'une mesure à l'autre, l'élan garde cette part de sa vitesse
+let pan = null; // geste en cours : { axis, dx, dy, drag, x, lift, … }, puis { doneAt, low } une fois lâché
+// vitesse des deux derniers événements ensemble (un seul est trop irrégulier) ; rien entre deux mesures
+function panSpeed(dx, now) {
+  pan.sum += dx;
+  if (++pan.count % 2) return null;
+  const v = pan.sum / Math.max(4, now - pan.t);
+  pan.sum = 0; pan.t = now;
+  return v;
+}
+function dropPan(speed, coasting, now) {
+  pan.drag.end(speed, coasting ? { lift: pan.lift } : {});
+  Object.assign(pan, { drag: null, doneAt: now, low: pan.v });
 }
 function endPan() {
   clearTimeout(pan.timer);
-  if (pan.drag) dropPan(0);
+  if (pan.drag) dropPan(0, pan.coast >= 3, 0); // un élan trop court pour être reconnu avant
   pan = null;
 }
 app.addEventListener('wheel', (e) => {
@@ -1571,41 +1578,45 @@ app.addEventListener('wheel', (e) => {
   if (location.hash !== '#/sessions' || e.ctrlKey || e.shiftKey || window.visualViewport?.scale > 1.01) return;
   if (gestureActive && !pan?.drag) return; // un doigt ou la souris tient déjà quelque chose
   const unit = e.deltaMode ? 16 : 1, dx = -e.deltaX * unit, dy = e.deltaY * unit; // dx > 0 : les doigts vont vers la droite
-  // une fois lâché, l'élan ne fait que ralentir : s'il repart nettement, c'est un nouveau geste
+  const now = e.timeStamp;
   if (pan?.doneAt) {
-    const pull = dx * pan.side;
-    if (e.timeStamp - pan.doneAt > 200 && Math.abs(dx) > 20 && (pull < 0 || pull > pan.low * 3)) endPan();
-    else pan.low = Math.min(pan.low, Math.max(0, pull));
+    // l'élan ne fait que ralentir : s'il repart nettement, ou dans l'autre sens, c'est un nouveau geste
+    const v = panSpeed(dx, now);
+    if (v !== null) {
+      const same = v * Math.sign(pan.low);
+      if (now - pan.doneAt > 60 && Math.abs(v) > .3 && (same < 0 || same > Math.abs(pan.low) * 1.8)) endPan();
+      else if (same >= 0 && same < Math.abs(pan.low)) pan.low = v || Math.sign(pan.low) * .01;
+    }
   }
   if (!pan) {
     if (!e.target.closest('.s-viz, .s-nav, .s-sum')) return;
-    pan = { axis: '', dx: 0, dy: 0, drag: null, speed: speedometer(), step: 0, peak: 0, slower: 0, timer: 0, doneAt: 0, side: 0, low: 0 };
-    pan.speed.add(0);
+    pan = { axis: '', dx: 0, dy: 0, drag: null, x: 0, start: 0, v: 0, coast: 0, lift: { x: 0, v: 0 }, sum: 0, count: 0, t: now - 16, timer: 0, doneAt: 0, low: 0 };
   }
   clearTimeout(pan.timer);
-  pan.timer = setTimeout(endPan, pan.doneAt ? PAN_QUIET : PAN_STOP);
+  pan.timer = setTimeout(endPan, pan.doneAt ? PAN_QUIET : PAN_HOLD);
   if (pan.axis === 'y') return;
   if (pan.axis === 'x' || Math.abs(dx) > Math.abs(dy)) e.preventDefault(); // pas de retour à la page d'avant
   if (pan.doneAt) return;
   pan.dx += dx; pan.dy += dy;
+  const v = panSpeed(dx, now);
   if (!pan.axis) {
     if (Math.max(Math.abs(pan.dx), Math.abs(pan.dy)) < 6) return;
     pan.axis = Math.abs(pan.dx) > Math.abs(pan.dy) ? 'x' : 'y';
     if (pan.axis === 'y') return;
     pan.drag = dragPeriod();
+    pan.start = Math.sign(pan.dx) * 6; // comme au doigt : elle part de sa place, sans sauter
   }
-  const force = Math.abs(dx), last = Math.abs(pan.step);
-  if (force > last || dx * pan.step < 0) pan.slower = 0; else if (force < last) pan.slower++;
-  pan.peak = Math.max(pan.peak, force);
-  if (dx) pan.step = dx;
-  pan.speed.add(pan.dx);
-  pan.drag.move(pan.dx);
-  const lifted = pan.slower >= 3 && force < pan.peak * .7;
-  if (lifted || Math.abs(pan.dx) > pan.drag.width * .6) {
-    dropPan(e.timeStamp);
-    clearTimeout(pan.timer);
-    pan.timer = setTimeout(endPan, PAN_QUIET);
-  }
+  pan.x = pan.dx - pan.start;
+  pan.drag.move(pan.x);
+  if (v === null) return;
+  const kept = pan.v ? v / pan.v : 0;
+  pan.v = v;
+  if (kept >= COAST[0] && kept <= COAST[1]) pan.coast++;
+  else { pan.coast = 0; pan.lift = { x: pan.x, v }; }
+  if (pan.coast < 4) return;
+  dropPan(v, true, now);
+  clearTimeout(pan.timer);
+  pan.timer = setTimeout(endPan, PAN_QUIET);
 }, { passive: false });
 
 function deleteSession(row) {
