@@ -539,12 +539,9 @@ module.exports = {
     eq(await a.get(() => mySessions().map((s) => s.secs).join()), '90');
     eq(cloud.tables.sessions.map((s) => s.secs).join(), '90');
   } },
-  'sessions: the back arrow returns to the menu, or home after a workout': { async run(a) {
+  'sessions: the back arrow always returns home, from the menu or after a workout': { async run(a) {
     await openSessions(a);
     await a.tap('.sessions [data-back]');
-    eq(await a.count(SHEET), 1);
-    eq(await a.count('.menu-row'), 4);
-    await a.tap('[data-close-sheet]');
     eq(await a.count(SHEET), 0);
     eq(await a.count('.w-row'), 1);
     await a.tap('[data-play]');
