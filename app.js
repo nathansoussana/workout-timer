@@ -284,6 +284,7 @@ let draft = null;
    ========================================================= */
 const onHome = () => !/^#\/(edit\/|sessions$)/.test(location.hash);
 function route() {
+  addTyped();
   dropIfEmpty(draft);
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) renderEdit(decodeURIComponent(m[1]));
@@ -522,16 +523,12 @@ function renderEdit(id) {
   });
   $('#add-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const inp = $('#add-input');
-    const name = inp.value.trim();
-    if (!name) return;
-    draft.exercises.push({ id: uid(), name });
-    inp.value = '';
-    persist();
+    if (!addTyped()) return;
     renderExList();
-    inp.focus();
+    $('#add-input').focus();
     keepAddVisible();
   });
+  $('#add-input').addEventListener('input', updateSummary); // un premier exercice tapé suffit pour démarrer
   // pendant la saisie : le champ reste visible au-dessus du clavier et de la barre du bas
   $('#add-input').addEventListener('focus', () => setTimeout(() => keepAddVisible(true), 50));
   // toucher « + » ne doit pas fermer le clavier entre deux exercices
@@ -552,10 +549,11 @@ function renderEdit(id) {
     if (leaving && naming) { e.preventDefault(); return; }
     if ((leaving || closing) && !tgt.closest('button, input')) return;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
-    if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
-    if (tgt.closest('[data-duplicate]')) { duplicateWorkout(draft); return; }
-    if (tgt.closest('[data-delete]')) { deleteWorkout(draft); return; }
+    if (tgt.closest('#launch')) { if (addTyped()) renderExList(); if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
+    if (tgt.closest('[data-duplicate]')) { addTyped(); duplicateWorkout(draft); return; }
+    if (tgt.closest('[data-delete]')) { $('#add-input').value = ''; deleteWorkout(draft); return; }
     if (tgt.closest('[data-add-pause]')) {
+      addTyped();
       const added = { id: uid(), type: 'pause', dur: PAUSE_DEFAULT };
       draft.exercises.push(added);
       openDur = added.id; // une nouvelle pause s'ouvre prête à régler ; ensuite, sa carte se comporte comme les autres
@@ -619,6 +617,19 @@ function renderEdit(id) {
     },
     afterDrop: () => renderExList(false),
   });
+}
+
+// Exercice tapé dans le champ d'ajout, pas encore ajouté : il l'est aussi en démarrant, en ajoutant une pause,
+// en dupliquant ou en quittant l'éditeur. Rien de ce qui est tapé n'est perdu.
+function addTyped() {
+  const inp = $('#add-input'), name = inp?.value.trim();
+  if (!name || !draft) return false;
+  inp.value = '';
+  const here = location.hash;
+  draft.exercises.push({ id: uid(), name });
+  persist();
+  if (location.hash !== here && !here.startsWith('#/edit/')) history.replaceState(null, '', here); // un nouvel entraînement prend son adresse : on est déjà parti ailleurs
+  return true;
 }
 
 function deleteWorkout(w, { fromHome = false } = {}) {
@@ -762,7 +773,7 @@ function updateSummary() {
   const n = exercisesOf(draft).length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
   $('#sum-detail').textContent = n ? exMeta(draft) : t('addSomeExercises');
-  $('#launch').disabled = !n;
+  $('#launch').disabled = !n && !$('#add-input').value.trim();
   const R = roundsOf(draft);
   $('#val-rounds').textContent = R;
   $('[data-rounds="-1"]').disabled = R <= 1;
@@ -1641,7 +1652,8 @@ function onPlayerClick(e) {
 }
 
 function onPlayerKey(e) {
-  if (!P || P.done) return;
+  if (!P) return;
+  if (P.done) { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer(); return; }
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
   else if (e.key === 'ArrowLeft') skip(-1);
@@ -2370,8 +2382,10 @@ function refreshEditor(before) {
 function redrawEditor() {
   if (!editorStale || onCard() || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
   editorStale = false;
-  const y = window.scrollY;
+  const y = window.scrollY, typed = $('#add-input').value;
   renderEdit(draft.id);
+  $('#add-input').value = typed; // tapé, pas encore ajouté
+  updateSummary();
   window.scrollTo(0, y);
 }
 // la saisie terminée, l'éditeur rattrape ce qui a changé ailleurs entre-temps

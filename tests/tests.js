@@ -194,6 +194,36 @@ module.exports = {
   } },
 
   /* ---------- Cartes balayées ---------- */
+  'add field: an exercise typed but not added is never lost': { async run(a) {
+    const names = () => a.get(() => workouts[0].exercises.map((x) => x.name || 'pause').join());
+    await a.open();
+    await a.page.fill('#add-input', 'Dips');
+    await a.tap('[data-add-pause]');
+    eq(await names(), 'Squats,pause,Burpees,Dips,pause');
+    await a.page.fill('#add-input', 'Abdos');
+    await a.tap('[data-back]');
+    eq(await names(), 'Squats,pause,Burpees,Dips,pause,Abdos');
+    // un nouvel entraînement, sans rien d'autre : il démarre, ou il est gardé en partant
+    await a.get(() => { location.hash = '#/edit/new'; });
+    await a.wait(200);
+    ok(await a.page.locator('#launch').isDisabled());
+    await a.page.fill('#add-input', 'Gainage');
+    await a.get(() => { history.back(); });
+    await a.wait(300);
+    eq(await a.count('.w-row'), 2);
+    eq(await names(), 'Gainage');
+    await a.get(() => { location.hash = '#/edit/new'; });
+    await a.wait(200);
+    await a.page.fill('#add-input', 'Corde');
+    await a.tap('#launch');
+    eq(await a.get(() => P.w.exercises.map((x) => x.name).join()), 'Corde');
+  } },
+  'escape: closes the last screen': { only: 'mouse', async run(a) {
+    await a.open({ edit: false });
+    await a.get(() => { startWorkout(workouts[0]); finish(performance.now()); });
+    await a.key('Escape');
+    eq(await a.inPlayer(), false);
+  } },
   'swipe: tapping another card closes it, a button works at the first tap': { only: 'touch', async run(a) {
     await a.open({ workouts: two, edit: false });
     await a.swipe(card(1) + ' h2 + .meta');
