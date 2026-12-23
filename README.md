@@ -11,7 +11,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - Overview of the current session: past, current and upcoming exercises
 - Resume a session where you left off, even on another device
 - Optional account to sync workouts across devices; works offline and without an account
-- English, French or German; light, dark or system theme
+- English, French or German; light and dark mode
 
 ## Install on a phone
 
