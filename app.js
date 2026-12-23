@@ -1331,7 +1331,7 @@ const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 const PERIOD_TIME = 320, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
-let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste
+let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste (trackpad) ou { speed } la vitesse du doigt, en px par ms
 let arriving = null; // au trackpad : termine le changement une fois la période à sa place, ou plus tôt s'il le faut
 const arrive = () => { while (arriving) arriving(); };
 // la fin du mouvement, de « from » jusqu'à 0 : elle part exactement à la vitesse des doigts et se pose sans traîner
@@ -1351,14 +1351,15 @@ function landing(from, speed) {
   }
   return [...path, 0];
 }
-const pathTime = (path) => (path.length - 1) * 1000 / 60;
-// comme play, mais compte dès l'image en cours : le mouvement ne marque pas d'arrêt en changeant de main
-function playOn(el, frames, ms, ease = 'linear', fill = 'none') {
-  const a = el.animate(frames, { duration: calmMotion() ? 0 : ms, easing: ease, fill });
-  if (document.timeline.currentTime !== null) a.startTime = document.timeline.currentTime;
-  return a;
+// au doigt, la fin du mouvement est une animation du navigateur : elle part à la vitesse du doigt, au moins vivement, puis
+// ralentit. Sur téléphone, elle est plus vive et plus fluide que le même mouvement avancé image par image.
+function throwCurve(left, speed) {
+  const v = Math.max(speed, .01), ms = Math.max(220, Math.min(420, 3 * left / v));
+  const slope = Math.max(1.2, Math.min(3.5, v * ms / Math.max(left, 1)));
+  return { ms, ease: `cubic-bezier(.25,${(.25 * slope).toFixed(3)},.3,1)` };
 }
-// la suite d'un geste, le long de « path » : avancée image par image, comme sous les doigts. Confiée à une animation du
+const pathTime = (path) => (path.length - 1) * 1000 / 60;
+// au trackpad, la suite d'un geste, le long de « path » : avancée image par image, comme sous les doigts. Confiée à une animation du
 // navigateur, elle se figeait puis sautait dans Safari, qui met une ou deux images à la démarrer
 const PARTS_MOVE = 'transform, translate'; // dessinées à part : les déplacer ne redessine rien
 const gliding = new WeakMap(); // élément → le mouvement en cours
@@ -1418,7 +1419,7 @@ function leavePeriod({ page, box }, dx, { ms, ease, path, glided }) {
   } else for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
-    playOn(el, dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], ms, ease, 'forwards');
+    el.animate(dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
   }
   setTimeout(() => ghost.remove(), ms);
 }
@@ -1427,11 +1428,12 @@ function slideViz(old, bottom, gone) {
   const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
   // path : le chemin de la nouvelle période ; l'ancienne fait le même, une largeur plus loin
   const motion = !dx ? { ms: 110, ease: 'ease-out' } : { ms: PERIOD_TIME, ease: PERIOD_EASE, path: [x + dx, 0] };
-  if (dx && handover) { motion.path = handover.path; motion.ms = pathTime(motion.path) + 50; motion.glided = true; }
+  if (dx && handover && !handover.path) Object.assign(motion, throwCurve(Math.abs(x + dx), handover.speed));
+  else if (dx && handover) { motion.path = handover.path; motion.ms = pathTime(motion.path) + 50; motion.glided = true; }
   leavePeriod(gone, dx, motion);
   if (motion.glided) glide(periodParts(), motion.path);
   else for (const el of periodParts()) {
-    if (dx) playOn(el, motion.path.map(at), motion.ms, motion.ease);
+    if (dx) play(el, motion.path.map(at), motion.ms, motion.ease);
     else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
   if (!handover) for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
@@ -1542,8 +1544,17 @@ function dragPeriod() {
   clearGhosts();
   // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
   const place = (els, to) => { for (const el of els) el.style.translate = `${to}px`; };
-  const back = (els, speed, offset) => {
+  const back = (els, speed, offset, native) => {
     if (!els.length) return 0;
+    if (native) { // au doigt
+      for (const el of els) {
+        const from = el.style.translate;
+        el.style.translate = offset ? `${offset}px` : '';
+        el.style.willChange = '';
+        play(el, [{ translate: from }, { translate: `${offset}px` }], 300, PERIOD_EASE);
+      }
+      return 300;
+    }
     const now = getComputedStyle(els[0]), from = new DOMMatrix(now.transform).m41 + (parseFloat(now.translate) || 0) - offset;
     for (const el of els) el.style.translate = offset ? `${offset}px` : '';
     const path = landing(from, speed);
@@ -1570,7 +1581,8 @@ function dragPeriod() {
   const drag = {
     width,
     shown: () => x,
-    move(dx) {
+    // exact : sous le doigt, sans ralentir près du bord
+    move(dx, exact = false) {
       if (!page.isConnected) return;
       if (Math.sign(dx) !== side) {
         side = Math.sign(dx);
@@ -1586,7 +1598,7 @@ function dragPeriod() {
         }
       }
       // rien de ce côté : cela résiste de plus en plus, même avec un grand élan
-      x = next ? side * slowEnd(Math.abs(dx), width) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
+      x = next ? side * (exact ? Math.min(width, Math.abs(dx)) : slowEnd(Math.abs(dx), width)) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
       place(parts, x);
       if (next) place(next.parts, x - side * width);
     },
@@ -1614,15 +1626,15 @@ function dragPeriod() {
       gestureActive = false;
       const v = lift.v * side, far = lift.x * side;
       if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
-        const base = new DOMMatrix(getComputedStyle(parts[0]).transform).m41; // un changement encore en cours
-        const path = landing(x + base - side * width, Math.max(0, speed * side) * side), { view, page: to, parts: theirs } = next;
+        const { view, page: to, parts: theirs } = next, base = new DOMMatrix(getComputedStyle(parts[0]).transform).m41; // un changement encore en cours
+        const path = landing(x + base - side * width, Math.max(0, speed * side) * side);
         const change = (path) => {
-          handover = { path, view, page: to };
+          handover = { path, speed: Math.max(0, speed * side), view, page: to };
           $(`[data-go="${-side}"]`, app).click();
           handover = null;
           document.activeElement?.blur?.();
         };
-        if (!later || calmMotion()) change(path);
+        if (!later || calmMotion()) change();
         else {
           for (const el of [...parts, ...theirs]) el.style.translate = '';
           const finish = () => {
@@ -1639,10 +1651,10 @@ function dragPeriod() {
           glide(parts, path.map((v) => v + side * width), () => { if (arriving === finish) finish(); }, now); // dans l'image même de l'arrivée
         }
       } else {
-        if (page.isConnected) back(parts, speed, 0);
+        if (page.isConnected) back(parts, speed, 0, !later);
         if (next) {
           const { ghost } = next;
-          const ms = back(next.parts, speed, -side * width);
+          const ms = back(next.parts, speed, -side * width, !later);
           setTimeout(() => ghost.remove(), calmMotion() ? 0 : ms);
         }
       }
@@ -1669,7 +1681,7 @@ app.addEventListener('pointerdown', (e) => {
       drag = dragPeriod();
       grabbed = x0 + Math.sign(dx) * 10; // elle part de sa place, sans sauter jusqu'au doigt
     }
-    drag.move(ev.clientX - grabbed);
+    drag.move(ev.clientX - grabbed, true);
   };
   const stop = () => {
     window.removeEventListener('pointermove', move);
@@ -2149,14 +2161,12 @@ function openOverview({ dragged = false } = {}) {
   if (!P || P.done || P.overview) return;
   const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
   const many = roundsOf(P.w) > 1;
-  // les durées ne sont indiquées que si elles changent d'un exercice à l'autre
-  const works = rows.filter((s) => s.type === 'work'), mixed = works.some((s) => s.dur !== works[0].dur);
   let round = 0;
   const items = rows.map((s) => {
     const title = many && s.round !== round ? `<li class="ov-round">${t('sayRound', { n: s.round })}</li>` : '';
     round = s.round;
     return title + (s.type === 'work'
-      ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span>${mixed ? `<span class="ov-dur">${fmtSet(s.dur)}</span>` : ''}</li>`
+      ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`
       : `<li class="ov-row ov-pause"><span class="ov-num">${ICON.check}</span><span class="ov-name">${t('pauseItem')}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`);
   }).join('');
   const el = document.createElement('div');

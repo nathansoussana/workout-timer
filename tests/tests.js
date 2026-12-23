@@ -91,6 +91,12 @@ module.exports = {
     await a.tap('[data-overview]');
     eq((await a.page.locator('.ov-dur').allTextContents()).join(), '40s,1:30');
   } },
+  'duration: shown for every exercise in the overview, also when they are all the same': { async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-play]');
+    await a.tap('[data-overview]');
+    eq((await a.page.locator('.ov-row:not(.ov-extra)').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(), '1 Squats 40s,Pause 1:00,2 Burpees 40s');
+  } },
   'duration: changing it drops the interrupted session': { async run(a) {
     await a.open();
     await a.tap('#launch');
@@ -923,6 +929,23 @@ module.exports = {
     eq(await a.count('.s-ghost'), 0);
     eq(await a.count('.sessions'), 0);
   } },
+  'sessions: let go by the finger, the period leaves at once at its speed, then slows down': { only: 'touch', async run(a) {
+    await openSessions(a);
+    // une animation du navigateur (plus fluide sur téléphone), qui part au moins vivement
+    for (const [left, speed] of [[240, .2], [240, 1], [120, 2]]) {
+      const { ms, ease } = await a.get(([l, v]) => throwCurve(l, v), [left, speed]);
+      ok(ms >= 220 && ms <= 420, ms + ' ms');
+      const [x, y] = ease.match(/[\d.]+/g).map(Number), start = y / x * left / ms;
+      ok(start >= speed * .95 && y / x >= 1.19, 'starts at ' + start.toFixed(2) + ' for ' + speed);
+    }
+    const [x, y] = await a.center('.s-sum');
+    await a.down(x - 100, y);
+    for (let i = 1; i <= 12; i++) await a.move(x - 100 + i * 14, y);
+    await a.touch('touchEnd');
+    eq(await a.get(() => ['#app', '.s-ghost'].map((r) => document.querySelector(r + ' .s-sum').getAnimations().length).join()), '1,1');
+    await a.wait(700);
+    eq(await a.get(() => document.querySelector('#app h2').textContent), 'Novembre 2026');
+  } },
   'sessions: let go by the finger, the old period leaves for good and never comes back over the new one': { only: 'touch', async run(a) {
     await openSessions(a);
     for (const [dir, title] of [[1, 'Novembre 2026'], [-1, 'Décembre 2026']]) {
@@ -1076,7 +1099,7 @@ module.exports = {
     eq(await bars(5, 16), '100,16,0');
     await a.tap('[data-overview]'); // le détail est dans la liste ; l'en-tête ne garde que le nom, et « En pause »
     eq(await a.get(() => document.querySelector('.ov-now').innerText.replace(/\s+/g, ' ').trim()), 'Squats EN PAUSE');
-    eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats');
+    eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats 40s');
     await a.key('Escape');
     await a.wait(300);
     const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));
