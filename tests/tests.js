@@ -474,7 +474,7 @@ module.exports = {
     for (let i = 1; i <= 10; i++) await a.move(x, r.y + 12 + i * 15);
     await a.touch('touchEnd');
     const thrown = await closing();
-    eq(thrown.easing, 'cubic-bezier(0.3, 0.45, 0.6, 1)');
+    ok(thrown.easing.startsWith('cubic-bezier('), thrown.easing);
     ok(thrown.duration >= 120 && thrown.duration <= 240, String(thrown.duration));
     await a.wait(400);
     eq(await a.count('.sheet-backdrop'), 0);
@@ -482,6 +482,24 @@ module.exports = {
     await a.wait(200);
     await a.get(() => { document.querySelector('[data-close-sheet]').click(); });
     eq((await closing()).easing, 'ease-in');
+  } },
+  'menu: a panel starts at the speed of the finger, slow or fast': { only: 'touch', async run(a) {
+    await a.open({ edit: false });
+    const start = (left, v) => a.get(([left, v]) => { // vitesse de départ de la courbe, en px par ms
+      const el = document.createElement('div');
+      keepMomentum(el, left, v);
+      const [x, y] = el.style.getPropertyValue('--out-curve').match(/[\d.]+/g).map(Number);
+      return y / x * left / parseFloat(el.style.getPropertyValue('--out'));
+    }, [left, v]);
+    for (const v of [0, .2, .7, 1.4]) ok(Math.abs(await start(200, v) - v) < .02, 'speed ' + v);
+  } },
+  'home: the empty list and the workout brought back fade in': { async run(a) {
+    await a.open({ edit: false });
+    const fades = (sel) => a.get((sel) => { const e = document.querySelector(sel); return !!e && e.getAnimations().length > 0; }, sel);
+    await a.get(() => { workouts.length = 0; renderHome({ animate: true }); });
+    ok(await fades('.empty'));
+    await a.get(() => { renderHome(); });
+    eq(await fades('.empty'), false);
   } },
   'escape: closes the overview without leaving the session': { async run(a) {
     await a.open();

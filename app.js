@@ -377,6 +377,8 @@ function renderHome({ animate = false } = {}) {
     ${workouts.length ? `<button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>` : ''}`;
 
   slideRows($('.list'), before);
+  // la dernière carte est partie, ou la première revient : pas de rangée à faire glisser, un simple fondu
+  if (animate && (!workouts.length || !before.size)) play($('.empty, .list'), [{ opacity: 0 }, {}], 220, 'ease-out');
   if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome() });
 
   app.onclick = (e) => {
@@ -1318,12 +1320,13 @@ function showDay(day) {
 // tout ce qui appartient à la période, et bouge donc ensemble ; les flèches et le choix semaine/mois/année restent en place
 const periodParts = () => [...document.querySelectorAll('.s-nav h2 span, .s-sum, .s-viz, .s-list, .s-none')];
 // autre période : elle arrive d'un bloc, du côté où l'on va. Même moment vu de plus près ou de plus loin :
-// le graphique apparaît, et la suite glisse à sa nouvelle place
+// le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 function slideViz(old, bottom) {
   const viz = $('.s-viz'), end = $('.s-list, .s-none');
   const dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * 28 : 0;
-  for (const el of dx ? periodParts() : viz ? [viz] : []) {
+  for (const el of periodParts()) {
+    if (!dx && el === end) continue;
     play(el, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
   }
   for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
@@ -1969,7 +1972,7 @@ function bindSwipeUp(el) {
     pull = null;
     if (P?.overview !== o) return;
     const open = e.type === 'touchend' && v > -FLICK && (up > PULL || (up > 30 && v > FLICK));
-    if (open) raiseSheet(sheet); else closeOverview({ gaveUp: true });
+    if (open) raiseSheet(sheet); else { closeOverview({ gaveUp: true }); keepMomentum(o.el, up, -v, 300); }
   };
   el.addEventListener('touchend', end, passive);
   el.addEventListener('touchcancel', end, passive);
@@ -1984,17 +1987,16 @@ function closeOverview({ gaveUp = false } = {}) {
   // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
   const ms = gaveUp ? 300 : SHEET_OUT_MS;
   el.style.setProperty('--out', ms + 'ms');
-  if (gaveUp) el.style.setProperty('--out-curve', THROW_CURVE); // lâché par le doigt : pas de temps d'arrêt
   fadeAway(el, ms);
 }
 
-// lâché par le doigt, un panneau continue sur sa lancée (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse, en px par ms)
-// au lieu de repartir de l'arrêt. Jamais plus long qu'une fermeture ordinaire.
-const THROW_CURVE = 'cubic-bezier(.3,.45,.6,1)', THROW_START = 1.5; // au départ, cette courbe va 1,5 fois plus vite que sa moyenne
-function keepMomentum(el, left, v) {
-  const ms = Math.max(120, Math.min(SHEET_OUT_MS, THROW_START * left / Math.max(v, .01)));
+// lâché par le doigt, un panneau repart à la vitesse du doigt, puis finit de descendre en douceur
+// (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse vers le bas, en px par ms ; max : durée la plus longue)
+function keepMomentum(el, left, v, max = SHEET_OUT_MS) {
+  const speed = Math.max(v, 0), ms = Math.max(120, Math.min(max, 1.5 * left / Math.max(speed, .01)));
+  const slope = Math.min(1.5, speed * ms / Math.max(left, 1)); // pente de départ de la courbe : 1 = vitesse moyenne
   el.style.setProperty('--out', ms + 'ms');
-  el.style.setProperty('--out-curve', THROW_CURVE);
+  el.style.setProperty('--out-curve', `cubic-bezier(.3,${(.3 * slope).toFixed(3)},.65,.8)`);
 }
 
 // tirer un panneau vers le bas (l'aperçu : par son en-tête) le ferme ; relâché trop tôt, il remonte
