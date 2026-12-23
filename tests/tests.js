@@ -484,37 +484,69 @@ module.exports = {
     eq(await click('[data-forgot]'), 'translateX(20px)');
     eq(await click('.sheet [data-back]'), 'translateX(-20px)');
   } },
-  'menu: a panel let go by the finger keeps its speed, closed otherwise it does not change': { only: 'touch', async run(a) {
+  'menu: a panel opens from the bottom, never in place first, and closes from where it is': { async run(a) {
     await a.open({ edit: false });
-    const closing = () => a.get(() => {
-      const [x] = document.querySelector('.closing .sheet').getAnimations(), { duration } = x.effect.getTiming();
-      return { duration, easing: x.effect.getKeyframes()[0].easing };
-    });
+    // la part cachée à chaque image, telle qu'elle est dessinée
+    const watch = (sel, n) => a.get(async ([sel, n]) => {
+      const l = [], look = () => { const e = document.querySelector('.sheet-backdrop'); l.push(e ? sheetAway.get(e) : null); };
+      document.querySelector(sel).click(); look();
+      for (let i = 0; i < n; i++) { await new Promise((r) => { requestAnimationFrame(r); }); look(); }
+      return l;
+    }, [sel, n]);
+    const up = await watch('[data-account]', 5);
+    eq(up[0], 1);
+    ok(up.every((q, i) => !i || q <= up[i - 1]) && up.at(-1) > 0 && up.at(-1) < 1, up.join());
+    // fermé pendant qu'il monte : il repart de là où il est
+    const down = await watch('[data-close-sheet]', 5);
+    ok(down[0] > 0 && down[0] <= up.at(-1) && down.every((q, i) => !i || q >= down[i - 1]), up.join() + ' / ' + down.join());
+    await a.wait(500);
+    eq(await a.count('.sheet-backdrop'), 0);
+    // ouvert, plus rien n'est posé sur le panneau
     await a.tap('[data-account]');
-    await a.wait(200);
+    await a.wait(500);
+    eq(await a.get(() => { const e = document.querySelector('.sheet'); return e.style.transform + e.style.opacity + e.style.willChange + e.parentElement.style.backgroundColor; }), '');
+  } },
+  'menu: a panel let go by the finger goes on from there at the same speed, or comes back up': { only: 'touch', async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-account]');
+    await a.wait(500);
     const r = await a.page.locator('.sheet').boundingBox(), x = r.x + r.width / 2;
+    const away = () => a.get(() => { const e = document.querySelector('.sheet-backdrop'); return e ? sheetAway.get(e) : null; });
+    // à peine tiré : il remonte
+    await a.down(x, r.y + 12);
+    for (let i = 1; i <= 4; i++) await a.move(x, r.y + 12 + i * 5);
+    ok(await away() > 0);
+    await a.wait(150);
+    await a.touch('touchEnd');
+    await a.wait(500);
+    eq(await away(), 0);
+    // lancé : il ne revient jamais en arrière et disparaît
     await a.down(x, r.y + 12);
     for (let i = 1; i <= 10; i++) await a.move(x, r.y + 12 + i * 15);
+    await a.get(() => { window.path = []; const f = () => { const e = document.querySelector('.sheet-backdrop'); if (e) { path.push(sheetAway.get(e)); requestAnimationFrame(f); } }; f(); });
     await a.touch('touchEnd');
-    const thrown = await closing();
-    ok(thrown.easing.startsWith('cubic-bezier('), thrown.easing);
-    ok(thrown.duration >= 120 && thrown.duration <= 240, String(thrown.duration));
-    await a.wait(400);
+    await a.wait(700);
+    const path = await a.get(() => window.path);
+    ok(path.length > 3 && path[0] > .2 && path.every((q, i) => !i || q >= path[i - 1]), path.join());
     eq(await a.count('.sheet-backdrop'), 0);
-    await a.tap('[data-account]');
-    await a.wait(200);
-    await a.get(() => { document.querySelector('[data-close-sheet]').click(); });
-    eq((await closing()).easing, 'ease-in');
   } },
   'menu: a panel starts at the speed of the finger, slow or fast': { only: 'touch', async run(a) {
     await a.open({ edit: false });
-    const start = (left, v) => a.get(([left, v]) => { // vitesse de départ de la courbe, en px par ms
+    const start = (v) => a.get(async (v) => { // sa vitesse au départ, en px par ms
       const el = document.createElement('div');
-      keepMomentum(el, left, v);
-      const [x, y] = el.style.getPropertyValue('--out-curve').match(/[\d.]+/g).map(Number);
-      return y / x * left / parseFloat(el.style.getPropertyValue('--out'));
-    }, [left, v]);
-    for (const v of [0, .2, .7, 1.4]) ok(Math.abs(await start(200, v) - v) < .02, 'speed ' + v);
+      el.innerHTML = '<div class="sheet" style="height:400px;padding:0"></div>';
+      document.body.append(el);
+      placeSheet(el.firstChild, 200);
+      const real = window.requestAnimationFrame; let step;
+      window.requestAnimationFrame = (f) => { step = f; };
+      keepMomentum(el, 200, v);
+      window.requestAnimationFrame = real;
+      step(1000); // 1/60 s après le départ
+      const y = sheetAway.get(el) * 400 - 200;
+      el.remove();
+      return y / (1000 / 60);
+    }, v);
+    for (const v of [0, .2, .7, 1.4]) { const got = await start(v); ok(Math.abs(got - v) < .12, 'speed ' + v + ' ' + got); }
   } },
   'home: the empty list and the workout brought back fade in': { async run(a) {
     await a.open({ edit: false });

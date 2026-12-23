@@ -605,7 +605,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   background: rgba(0,0,0,.45);
 }
 .sheet { outline: 0; }
-.sheet-backdrop:has(.sheet.enter) { animation: backdrop-in .3s ease-out; }
 .sheet {
   position: relative; width: 100%; max-width: 520px;
   background: var(--card); color: var(--text);
@@ -613,7 +612,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   padding: 28px 20px calc(env(safe-area-inset-bottom) + 24px);
   box-shadow: var(--shadow);
 }
-.sheet.enter { animation: sheet-up .32s cubic-bezier(.2,.8,.2,1); }
 @media (min-width: 600px) {
   .sheet-backdrop { align-items: center; }
   .sheet { border-radius: 24px; padding-bottom: 28px; }
@@ -667,9 +665,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .sheet-head h2 { margin: 0; padding: 0; }
 
 /* ouverture : le panneau monte du bas de l'écran, l'inverse de la fermeture ; au centre sur grand écran, il apparaît en fondu */
-@keyframes sheet-up { from { transform: translateY(100%); } }
-@media (min-width: 600px) { @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } } }
-@keyframes backdrop-in { from { background-color: transparent; } }
 @keyframes fade-in { from { opacity: 0; } }
 
 /* séance interrompue : fine barre de progression en bas de la carte */
@@ -735,11 +730,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ov-back.down .ico { transform: rotate(180deg); }
 /* la croix reste au-dessus de l'en-tête, qui se tire */
 .overview .sheet-close { z-index: 1; }
-/* fermeture : le panneau redescend, depuis l'endroit où le doigt l'a laissé */
-.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out var(--out, .24s) var(--out-curve, ease-in) forwards; }
-.closing .sheet { animation: sheet-down var(--out, .24s) var(--out-curve, ease-in) forwards; }
-@keyframes backdrop-out { to { background-color: transparent; } }
-@keyframes sheet-down { to { transform: translateY(100%); } }
+/* l'ouverture et la fermeture : moveSheet dans app.js */
+.sheet-backdrop.closing { pointer-events: none; }
 @media (max-width: 599px) {
   .ov-head { touch-action: none; padding-top: 24px; }
   .ov-head::before, .sheet:not(.overview)::before {
@@ -751,7 +743,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @media (max-width: 599px) and (orientation: portrait) {
   .sheet:not(.overview, :has(input:focus)), .sheet:not(.overview, :has(input:focus)) * { touch-action: none; }
 }
-@media (min-width: 600px) { @keyframes sheet-down { to { transform: translateY(30px); opacity: 0; } } }
 
 /* « Réduire les animations » : tout est immédiat, dans toute l'app (les animations finissent quand même, l'app attend leur fin) */
 @media (prefers-reduced-motion: reduce) {
