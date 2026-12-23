@@ -37,45 +37,17 @@ function leaveRow(li, done) {
 function fadeAway(el, ms) {
   if (calmMotion()) { el.remove(); return; }
   el.inert = true;
+  const sheet = el.querySelector('.sheet.enter');
+  if (sheet) {
+    // fermé pendant qu'il monte encore : il redescend de là où il est
+    const { transform } = getComputedStyle(sheet);
+    sheet.classList.remove('enter');
+    if (transform !== 'none') sheet.style.transform = transform;
+  }
   el.classList.add('closing');
-  if (el.matches('.sheet-backdrop')) moveSheet(el, false, { ms });
-  else setTimeout(() => el.remove(), ms);
+  setTimeout(() => el.remove(), ms);
 }
-const SHEET_IN_MS = 320, SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // le chrono : comme dans style.css
-
-/* Les panneaux avancent image par image, comme l'historique : confiés à une animation du navigateur, Safari les montrait
-   une image à leur place finale avant de les faire monter, et ils sautaient quand le doigt les lâchait. */
-const sheetAway = new WeakMap(); // panneau (.sheet-backdrop) → part encore cachée : 0 en place, 1 parti
-const sheetMove = new WeakMap(); // panneau → le mouvement en cours
-function showSheet(el, away) {
-  sheetAway.set(el, away);
-  const sheet = $('.sheet', el); // relu à chaque fois : le menu a pu être redessiné
-  if (!sheet) return;
-  const wide = wideScreen(); // au centre : il se décale à peine, en fondu
-  sheet.style.transform = away ? `translateY(${wide ? away * 40 : away * sheet.offsetHeight}px)` : '';
-  sheet.style.opacity = away && wide ? 1 - away : '';
-  sheet.style.willChange = away ? 'transform' : '';
-  el.style.backgroundColor = away ? `rgba(0,0,0,${(.45 * (1 - away)).toFixed(3)})` : '';
-}
-// monte ou descend de là où il est ; slope : vitesse de départ en descendant (1 = vitesse moyenne). Descendu, il est retiré.
-function moveSheet(el, up, { ms = SHEET_IN_MS, slope = 0 } = {}) {
-  const from = sheetAway.get(el) ?? (up ? 1 : 0), run = {};
-  let start;
-  const leave = () => { if (sheetMove.get(el) === run) el.remove(); };
-  const step = (now) => {
-    if (sheetMove.get(el) !== run || !el.isConnected) return; // repris par le doigt, ou par un autre mouvement
-    start ??= now - 1000 / 60;
-    const u = Math.min(1, (now - start) / ms);
-    showSheet(el, up ? from * (1 - u) ** 4 : from + (1 - from) * (slope * u + (1 - slope) * u * u));
-    if (u < 1) requestAnimationFrame(step);
-    else { if (!up) leave(); sheetMove.delete(el); }
-  };
-  sheetMove.set(el, run);
-  if (calmMotion()) { showSheet(el, up ? 0 : 1); if (!up) leave(); return; }
-  showSheet(el, from);
-  requestAnimationFrame(step);
-  if (!up) setTimeout(leave, ms + 200); // au cas où les images s'arrêtent (onglet caché)
-}
+const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
 
 // Barre de progression en traits SVG, et non en couleurs de fond : les extensions qui assombrissent les pages
 // (Noir, Dark Reader…) foncent les fonds clairs, et la barre devenait invisible ; elles gardent les traits visibles.
@@ -1916,7 +1888,7 @@ function launch(w) {
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
   el.innerHTML = `
-    <div class="sheet resume-sheet" role="dialog" aria-modal="true">
+    <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <h2>${esc(w.name || t('untitled'))}</h2>
       <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
@@ -1932,7 +1904,6 @@ function launch(w) {
   resumeSheet = el;
   resumeSheet.opener = w.id;
   bindSheetDrag(el, () => $('.sheet', el), closeResumeSheet);
-  moveSheet(el, true);
   syncLayers();
   $('[data-sheet-resume]', el).focus({ preventScroll: true }); // Entrée reprend la séance
 }
@@ -2189,7 +2160,7 @@ function openOverview({ dragged = false } = {}) {
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
   el.innerHTML = `
-    <div class="sheet overview" role="dialog" aria-modal="true" tabindex="-1" aria-label="${t('overview')}">
+    <div class="sheet ${dragged ? '' : 'enter'} overview" role="dialog" aria-modal="true" tabindex="-1" aria-label="${t('overview')}">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="ov-head">
         <div class="ov-time"></div>
@@ -2234,7 +2205,6 @@ function openOverview({ dragged = false } = {}) {
   o.pad = parseFloat(getComputedStyle(list).paddingBottom);
   $('.ov-time', el).textContent = P.ui.time.textContent;
   updateOverview(true);
-  if (!dragged) moveSheet(el, true);
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
   new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list, { box: 'border-box' });
   // le panneau lui-même, pas la croix : ouvert au doigt, elle serait entourée comme au clavier
@@ -2246,13 +2216,17 @@ const wideScreen = () => matchMedia('(min-width: 600px)').matches; // le panneau
 const PULL = 110;       // distance qui suffit pour ouvrir ou fermer, en px…
 const FLICK = .4;       // … ou un coup sec : vitesse au relâchement, en px par ms (et au moins 30 px)
 function placeSheet(sheet, y) {
-  const el = sheet.parentElement;
-  sheetMove.delete(el);
-  showSheet(el, Math.min(1, Math.max(0, y / sheet.offsetHeight)));
+  const h = sheet.offsetHeight;
+  y = Math.min(h, Math.max(0, y));
+  sheet.style.transition = sheet.parentElement.style.transition = 'none';
+  sheet.style.transform = `translateY(${y}px)`;
+  sheet.parentElement.style.backgroundColor = `rgba(0,0,0,${(.45 * (1 - y / h)).toFixed(3)})`;
 }
-// relâché : le panneau finit de monter
+// relâché : le panneau finit de monter (sans animation si l'appareil le demande, voir style.css)
 function raiseSheet(sheet) {
-  moveSheet(sheet.parentElement, true, { ms: 300 });
+  sheet.style.transition = 'transform .3s cubic-bezier(.2,.8,.2,1)';
+  sheet.parentElement.style.transition = 'background-color .3s';
+  sheet.style.transform = sheet.parentElement.style.backgroundColor = '';
 }
 // vitesse verticale du doigt sur les derniers instants (positive vers le bas)
 function speedometer() {
@@ -2320,15 +2294,17 @@ function closeOverview({ gaveUp = false } = {}) {
   if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
   // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
   const ms = gaveUp ? 300 : SHEET_OUT_MS;
+  el.style.setProperty('--out', ms + 'ms');
   fadeAway(el, ms);
 }
 
 // lâché par le doigt, un panneau repart à la vitesse du doigt, puis finit de descendre en douceur
 // (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse vers le bas, en px par ms ; max : durée la plus longue)
 function keepMomentum(el, left, v, max = SHEET_OUT_MS) {
-  if (!el.isConnected) return; // déjà retiré : animations réduites
   const speed = Math.max(v, 0), ms = Math.max(120, Math.min(max, 1.5 * left / Math.max(speed, .01)));
-  moveSheet(el, false, { ms, slope: Math.min(1.5, speed * ms / Math.max(left, 1)) });
+  const slope = Math.min(1.5, speed * ms / Math.max(left, 1)); // pente de départ de la courbe : 1 = vitesse moyenne
+  el.style.setProperty('--out', ms + 'ms');
+  el.style.setProperty('--out-curve', `cubic-bezier(.3,${(.3 * slope).toFixed(3)},.65,.8)`);
 }
 
 // tirer un panneau vers le bas (l'aperçu : par son en-tête) le ferme ; relâché trop tôt, il remonte
@@ -2355,6 +2331,7 @@ function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
       sheet = getSheet();
       try { head.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ }
     }
+    sheet.classList.remove('enter');
     placeSheet(sheet, dy);
   });
   const end = (e) => {
@@ -3024,12 +3001,11 @@ function renderAccount() {
   const chosen = acct.shown && !swapped ? buttons().indexOf(document.activeElement) : -1;
   const opening = !acct.shown;
   acct.el.innerHTML = `
-    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1">
+    <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true" tabindex="-1">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="sheet-body">${body}</div>
     </div>`;
-  if (opening) moveSheet(acct.el, true); // une seule fois
-  acct.shown = true;
+  acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
   for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
   morphSheet(acct.el.querySelector('.sheet'), h0, swapped, dir);
   // nouvelle étape (code, adresse) : le curseur y est déjà
