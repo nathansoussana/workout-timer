@@ -418,13 +418,36 @@ module.exports = {
     const [s, ...others] = await a.get(() => loadHistory());
     eq(others.length, 0);
     eq(s.name, 'Full body');
-    ok(s.secs >= 5 && s.secs <= 7, 'got ' + s.secs);
+    eq(s.secs, 5);
     eq(await a.text('.p-count'), '1re séance ce mois-ci');
     await a.wait(500);
     await a.tap('.p-count');
     eq(await a.count('.s-row'), 1);
     eq(await a.text('.s-info small'), 'Aujourd’hui');
     eq(await a.inPlayer(), false);
+  } },
+  'sessions: getting ready does not count, at the start or when resuming': { async run(a) {
+    await a.open({ workouts: [workout({ work: 5, rest: 0, exercises: [ex('Squats'), ex('Burpees')] })] });
+    await a.tap('#launch');
+    await a.wait(500);
+    await a.tap('[data-pp]');
+    await a.wait(700);
+    await a.tap('[data-pp]');
+    await a.get(() => { P.segStart -= 8500; P.startTs -= 8500; }); // la préparation va à son terme
+    await a.page.waitForFunction(() => P.idx === 2, null, { timeout: 9000 });
+    await a.wait(1200);
+    await a.tap('.p-top [data-close]');
+    await a.tap('#launch');
+    await a.tap('[data-sheet-resume]');
+    await a.wait(700);
+    await a.tap('[data-pp]');
+    await a.tap('[data-next]'); // préparation passée pendant une pause
+    await a.wait(500);
+    await a.tap('[data-pp]');
+    await a.page.waitForSelector('.player.done', { timeout: 9000 });
+    const [s] = await a.get(() => loadHistory());
+    eq(s.secs, 10);
+    ok((await a.text('#p-stats')).endsWith('10s'));
   } },
   'sessions: one skipped through does not count': { async run(a) {
     await a.open();

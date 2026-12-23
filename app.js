@@ -1572,6 +1572,8 @@ function onPlayerKey(e) {
 }
 
 function goSeg(i, ts) {
+  // le temps passé en préparation (au début ou à la reprise) ne compte pas dans la durée de la séance
+  if (P.segs[P.idx].type === 'prep') P.startTs += (P.paused ? P.pausedAt : ts) - P.segStart;
   if (P.paused) { P.pausedTotal += ts - P.pausedAt; P.pausedAt = ts; } // étape changée en pause : la pause continue d'ici
   // la préparation d'une reprise ne sert qu'une fois : en la quittant, on la retire de la séance,
   // pour que ⏮ ramène ensuite à la vraie phase précédente (et pas à cette préparation cachée)
