@@ -48,8 +48,8 @@ function fadeAway(el, ms) {
   setTimeout(() => el.remove(), ms);
 }
 const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
-// l'aperçu, bien plus haut que les autres panneaux, prend plus de temps pour ne pas paraître plus rapide (au centre, il se déplace à peine)
-const sheetOutMs = (el) => ($('.overview', el) && !wideScreen() ? 320 : SHEET_OUT_MS);
+// l'aperçu, bien plus haut que les autres panneaux, prend plus de temps pour ne pas paraître plus rapide ; à peine en se fermant, on veut vite revenir à la séance (au centre, il se déplace à peine)
+const sheetOutMs = (el) => ($('.overview', el) && !wideScreen() ? 280 : SHEET_OUT_MS);
 
 // Barre de progression en traits SVG, et non en couleurs de fond : les extensions qui assombrissent les pages
 // (Noir, Dark Reader…) foncent les fonds clairs, et la barre devenait invisible ; elles gardent les traits visibles.
