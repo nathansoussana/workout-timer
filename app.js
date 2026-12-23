@@ -438,7 +438,7 @@ function renderEdit(id) {
         <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-delete aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       </header>
 
-      <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off">
+      <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off" enterkeyhint="done">
 
       <div class="steppers">
         ${stepperHTML('work', t('work'), 'var(--work)', w.work)}
@@ -487,6 +487,14 @@ function renderEdit(id) {
   updateSummary();
 
   $('#w-name').addEventListener('input', (e) => { draft.name = e.target.value; persist(); });
+  // comme le nom d'un exercice : Entrée termine la saisie, Échap l'annule
+  let nameBefore = w.name;
+  $('#w-name').addEventListener('focus', () => { nameBefore = draft.name; });
+  $('#w-name').addEventListener('keydown', (e) => {
+    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    if (e.key === 'Escape' && draft.name !== nameBefore) { draft.name = e.target.value = nameBefore; persist(); }
+    e.target.blur();
+  });
   $('#add-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const inp = $('#add-input');
