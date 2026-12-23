@@ -332,7 +332,7 @@ function renderHome({ animate = false } = {}) {
       <button class="swipe-btn swipe-del" data-delete-workout="${w.id}" tabindex="-1" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       <div class="w-card swipe-face" data-id="${w.id}">
         ${pr ? barSVG('w-progress', progressRatio(w, pr) * 100) : ''}
-        <div class="info">
+        <div class="info" role="button" tabindex="0">
           <h2>${esc(w.name || t('untitled'))}</h2>
           <div class="meta">${exMeta(w)} · <b>${fmtDur(totalSeconds(w))}</b></div>
         </div>
@@ -628,7 +628,7 @@ function addTyped() {
   const here = location.hash;
   draft.exercises.push({ id: uid(), name });
   persist();
-  if (location.hash !== here && !here.startsWith('#/edit/')) history.replaceState(null, '', here); // un nouvel entraînement prend son adresse : on est déjà parti ailleurs
+  if (location.hash !== here && !here.startsWith('#/edit/')) history.replaceState(history.state, '', here); // un nouvel entraînement prend son adresse : on est déjà parti ailleurs
   return true;
 }
 
@@ -716,7 +716,7 @@ function persist() {
     draft.createdAt = Date.now();
     draft.position = topPosition();
     workouts.unshift(draft);
-    history.replaceState(null, '', '#/edit/' + draft.id);
+    history.replaceState(history.state, '', '#/edit/' + draft.id);
     // l'entraînement existe désormais : titre « Modifier », boutons Dupliquer et Supprimer visibles
     $('.title-sm').textContent = t('editWorkout');
     document.querySelectorAll('.del-workout').forEach((b) => b.classList.remove('is-hidden'));
@@ -739,14 +739,30 @@ const durHTML = (x) => `
 // Mise à jour sur place, sans redessiner la liste. En vert : différente de celle de l'entraînement.
 let openDur = null; // exercice ou pause dont on règle la durée
 function closeDuration() { openDur = null; if (draft) updateDurations(); }
-// Échap ferme ce qui est ouvert (le chrono a ses propres touches, voir onPlayerKey).
-// Pendant une saisie dans le panneau du compte, il la termine d'abord : ce qui est tapé n'est pas perdu.
+// Échap ferme ce qui est ouvert, sinon ramène à l'accueil (le chrono a ses propres touches, voir onPlayerKey).
+// Pendant une saisie, il la termine d'abord : ce qui est tapé n'est pas perdu.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.isComposing || P) return;
-  const a = document.activeElement;
-  if (acct) { if (a?.tagName === 'INPUT' && acct.el.contains(a)) a.blur(); else closeAccount(); }
+  if (e.key !== 'Escape' || e.isComposing || e.repeat || P) return;
+  if (e.target.tagName === 'INPUT') e.target.blur();
+  else if (acct) closeAccount();
   else if (resumeSheet) closeResumeSheet();
   else if (openDur) closeDuration();
+  else if (closeSwiped()) return;
+  else if (!onHome()) location.hash = '#/';
+});
+// Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || layers()) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('div[role=button]')) {
+    e.preventDefault();
+    if (!e.repeat) e.target.click();
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && location.hash === '#/sessions') {
+    const go = $(`[data-go="${e.key === 'ArrowLeft' ? -1 : 1}"]`), was = document.activeElement;
+    if (!go || go.disabled) return;
+    e.preventDefault();
+    go.click();
+    if (was === document.body) document.activeElement.blur();
+  }
 });
 // à côté de la page (grand écran), où l'éditeur ne reçoit pas les clics
 document.addEventListener('click', (e) => { if (openDur && !app.contains(e.target) && e.target.isConnected) closeDuration(); });
@@ -827,7 +843,7 @@ function renderExList(animate = true) {
     const swipeDel = `<button class="swipe-btn swipe-dup" data-dup-ex tabindex="-1" aria-label="${t('duplicate')}">${ICON.copy}</button>`
       + `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}${durHTML(ex)}</div></li>`;
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name" role="button" tabindex="0">${esc(ex.name)}</div>${del}${durHTML(ex)}</div></li>`;
     }
     // une pause avant le premier exercice ou après le dernier ne sert à rien
     const unused = first < 0 || i < first || i > last;
@@ -852,18 +868,20 @@ function editExerciseName(div) {
   div.replaceWith(inp);
   inp.focus(); inp.select();
   let done = false;
-  const commit = (save) => {
+  const commit = (save, key = false) => {
     if (done) return; done = true;
     const v = inp.value.trim();
     if (save && v) ex.name = v;
     // le nom reprend sa place sans redessiner la liste : le bouton touché pour quitter la saisie agit du premier coup
     div.textContent = ex.name;
     inp.replaceWith(div);
+    if (key) div.focus({ preventScroll: true }); // au clavier, on repart de là
     if (save && v) persist();
   };
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
-    if (e.key === 'Escape') commit(false);
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(true, true); }
+    if (e.key === 'Escape') commit(false, true);
   });
   inp.addEventListener('blur', () => commit(true));
 }
@@ -1047,6 +1065,8 @@ document.addEventListener('pointerdown', (e) => {
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 700);
 }, true);
+// après un geste qui a déjà agi : le clic que le navigateur envoie parfois au relâchement ne compte pas
+function muteNextClick() { swallowClick = true; setTimeout(() => { swallowClick = false; }, 50); }
 document.addEventListener('click', (e) => {
   if (!swallowClick) return;
   swallowClick = false;
@@ -1357,6 +1377,54 @@ function renderSessions({ keep = false } = {}) {
   };
 }
 
+/* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Il suit un peu le doigt ;
+   sans rien de ce côté, il résiste et revient. */
+const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
+app.addEventListener('pointerdown', (e) => {
+  if (location.hash !== '#/sessions' || e.pointerType === 'mouse' || !e.isPrimary || gestureActive) return;
+  if (!e.target.closest('.s-viz, .s-nav, .s-sum') || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
+  const x0 = e.clientX, y0 = e.clientY, viz = $('.s-viz'), speed = speedometer();
+  let dx = 0, on = false;
+  const button = () => $(`[data-go="${dx > 0 ? -1 : 1}"]`); // vers la droite : la période d'avant
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    dx = ev.clientX - x0;
+    speed.add(ev.clientX);
+    if (!on) {
+      const dy = Math.abs(ev.clientY - y0);
+      if (Math.max(Math.abs(dx), dy) < 10) return;
+      if (dy >= Math.abs(dx)) { stop(); return; }
+      on = gestureActive = true;
+    }
+    if (viz) viz.style.transform = `translateX(${dx * (button().disabled ? .12 : .4)}px)`;
+  };
+  const stop = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+  };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    stop();
+    if (!on) return;
+    gestureActive = false;
+    const v = speed.get() * Math.sign(dx), go = button();
+    if (ev.type === 'pointerup' && !go.disabled && v > -FLICK && (Math.abs(dx) > 60 || (Math.abs(dx) > 25 && v > FLICK))) {
+      go.click();
+      document.activeElement?.blur?.();
+    } else if (viz) {
+      const from = viz.style.transform;
+      viz.style.transform = '';
+      play(viz, [{ transform: from }, { transform: 'none' }], 260, 'cubic-bezier(.2,.8,.2,1)');
+    }
+    muteNextClick(); // le jour sous le doigt ne s'ouvre pas
+    catchUp();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+});
+
 function deleteSession(row) {
   const all = loadHistory(), gone = all.find((s) => s.id === row.dataset.id);
   if (!gone || row.inert) return;
@@ -1468,7 +1536,7 @@ function buildSegments(w) {
    où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer. */
 let resumeSheet = null;
 function launch(w) {
-  if (!w || !exercisesOf(w).length) return;
+  if (P || !w || !exercisesOf(w).length) return;
   const pr = getProgress(w);
   const segs = buildSegments(w);
   if (!pr || pr.idx <= 0 || pr.idx >= segs.length) { startWorkout(w); return; }
@@ -1493,11 +1561,24 @@ function launch(w) {
   });
   document.body.appendChild(el);
   resumeSheet = el;
+  resumeSheet.opener = w.id;
+  bindSheetDrag(el, () => $('.sheet', el), closeResumeSheet);
+  syncLayers();
+  $('[data-sheet-resume]', el).focus({ preventScroll: true }); // Entrée reprend la séance
 }
-function closeResumeSheet() { if (resumeSheet) fadeAway(resumeSheet, SHEET_OUT_MS); resumeSheet = null; }
+function closeResumeSheet() {
+  if (!resumeSheet) return;
+  const { opener } = resumeSheet;
+  fadeAway(resumeSheet, SHEET_OUT_MS);
+  resumeSheet = null;
+  syncLayers();
+  focusLaunch(opener);
+}
+// le bouton qui lance cet entraînement, sur l'accueil ou dans l'éditeur, retrouve le focus
+function focusLaunch(id) { $(`[data-play="${id}"], #launch`)?.focus({ preventScroll: true }); }
 
 function startWorkout(w, { enter = true } = {}) {
-  if (!w || !exercisesOf(w).length) return;
+  if (P || !w || !exercisesOf(w).length) return; // une seule séance à la fois
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
   const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
@@ -1570,6 +1651,8 @@ function startWorkout(w, { enter = true } = {}) {
     },
   };
 
+  document.activeElement?.blur?.(); // le bouton « Démarrer » ne doit plus réagir à Entrée
+  syncLayers();
   el.addEventListener('click', onPlayerClick);
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
@@ -1652,7 +1735,7 @@ function onPlayerClick(e) {
 }
 
 function onPlayerKey(e) {
-  if (!P) return;
+  if (!P || e.altKey || e.ctrlKey || e.metaKey) return; // raccourcis du navigateur
   if (P.done) { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer(); return; }
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
@@ -1774,9 +1857,10 @@ function openOverview({ dragged = false } = {}) {
   for (const type of ['touchend', 'touchcancel']) {
     list.addEventListener(type, () => { o.holding = false; o.lastUser = performance.now(); }, { passive: true });
   }
-  bindSheetDrag($('.ov-head', el), $('.sheet', el));
+  bindSheetDrag($('.ov-head', el), () => $('.sheet', el), closeOverview, { mouse: true });
   P.el.appendChild(el);
   P.overview = o;
+  syncLayers();
   o.pad = parseFloat(getComputedStyle(list).paddingBottom);
   $('.ov-time', el).textContent = P.ui.time.textContent;
   updateOverview(true);
@@ -1865,6 +1949,7 @@ function closeOverview({ gaveUp = false } = {}) {
   if (!P?.overview) return;
   const { el, opener } = P.overview;
   P.overview = null;
+  syncLayers();
   if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
   // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
   const ms = gaveUp ? 300 : SHEET_OUT_MS;
@@ -1872,30 +1957,43 @@ function closeOverview({ gaveUp = false } = {}) {
   fadeAway(el, ms);
 }
 
-// tirer l'en-tête vers le bas ferme le panneau ; relâché trop tôt, il remonte
-function bindSheetDrag(head, sheet) {
-  let y0 = null, dy = 0, speed;
+// tirer un panneau vers le bas (l'aperçu : par son en-tête) le ferme ; relâché trop tôt, il remonte
+function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
+  let from = null, sheet = null, dy = 0, speed; // sheet : le panneau suit le doigt
   head.addEventListener('pointerdown', (e) => {
-    if (e.button || wideScreen()) return;
-    y0 = e.clientY; dy = 0;
+    if (e.button || !e.isPrimary || wideScreen() || (e.pointerType === 'mouse' && !mouse)) return;
+    const s = getSheet();
+    // jamais pendant une saisie, ni si le panneau défile lui-même
+    if (!s?.contains(e.target) || s.querySelector('input:focus') || (!mouse && s.scrollHeight > s.clientHeight + 1)) return;
+    from = { x: e.clientX, y: e.clientY };
+    dy = 0;
     speed = speedometer();
-    speed.add(y0);
-    try { head.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ }
+    speed.add(from.y);
   });
   head.addEventListener('pointermove', (e) => {
-    if (y0 === null) return;
-    dy = Math.max(0, e.clientY - y0);
+    if (!from || !e.isPrimary) return;
+    dy = Math.max(0, e.clientY - from.y);
     speed.add(e.clientY);
+    if (!sheet) {
+      const side = Math.abs(e.clientX - from.x);
+      if (side > 8 && side > dy) { from = null; return; }
+      if (dy < 8) return; // un simple toucher : le bouton sous le doigt agit
+      sheet = getSheet();
+      try { head.setPointerCapture(e.pointerId); } catch { /* déjà relâché */ }
+    }
     sheet.classList.remove('enter');
     placeSheet(sheet, dy);
   });
   const end = (e) => {
-    if (y0 === null) return;
-    y0 = null;
-    if (!dy) return;
+    if (!e.isPrimary) return;
+    const s = sheet;
+    from = sheet = null;
+    if (!s) return;
+    muteNextClick();
+    if (!s.isConnected) return; // redessiné entre-temps
     const v = speed.get();
-    if (e.type === 'pointerup' && v > -FLICK && (dy > PULL || (dy > 30 && v > FLICK))) closeOverview();
-    else raiseSheet(sheet);
+    if (e.type === 'pointerup' && v > -FLICK && (dy > PULL || (dy > 30 && v > FLICK))) close();
+    else raiseSheet(s);
   };
   head.addEventListener('pointerup', end);
   head.addEventListener('pointercancel', end);
@@ -2169,8 +2267,11 @@ function closePlayer({ keepProgress = true, restarting = false } = {}) {
   document.body.style.overflow = '';
   releaseWakeLock();
   if (!restarting && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  const { id } = P.w;
   P = null;
+  syncLayers();
   route();
+  if (!restarting) focusLaunch(id);
 }
 
 /* =========================================================
@@ -2431,10 +2532,18 @@ function openMenu() {
   acct.el.className = 'sheet-backdrop';
   acct.el.addEventListener('click', onAccountClick);
   acct.el.addEventListener('submit', onAccountSubmit);
-  document.body.appendChild(acct.el);
+  const { el } = acct;
+  bindSheetDrag(el, () => $('.sheet', el), closeAccount);
+  document.body.appendChild(el);
   renderAccount();
 }
-function closeAccount() { if (acct) fadeAway(acct.el, SHEET_OUT_MS); acct = null; }
+function closeAccount() {
+  if (!acct) return;
+  fadeAway(acct.el, SHEET_OUT_MS);
+  acct = null;
+  syncLayers();
+  $('[data-account]')?.focus({ preventScroll: true });
+}
 
 // La liste du menu. Un point signale sur « Compte » la même chose que sur l'icône : rouge si la synchronisation échoue, orange si déconnecté.
 function menuHTML() {
@@ -2529,8 +2638,12 @@ function renderAccount() {
   // même vue redessinée (erreur, attente…) : ce qui était tapé reste en place
   const typed = swapped ? {} : Object.fromEntries([...acct.el.querySelectorAll('input[name]')].map((i) => [i.name, i.value]));
   if (acct.clearCode) { delete typed.code; acct.clearCode = false; }
+  // … et le bouton choisi garde le focus
+  const buttons = () => [...acct.el.querySelectorAll('button')];
+  const chosen = acct.shown && !swapped ? buttons().indexOf(document.activeElement) : -1;
+  const opening = !acct.shown;
   acct.el.innerHTML = `
-    <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
+    <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true" tabindex="-1">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="sheet-body">${body}</div>
     </div>`;
@@ -2538,7 +2651,10 @@ function renderAccount() {
   for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
   morphSheet(acct.el.querySelector('.sheet'), h0, swapped);
   // nouvelle étape (code, adresse) : le curseur y est déjà
-  if (swapped && matchMedia('(hover: hover)').matches) acct.el.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
+  const field = swapped && matchMedia('(hover: hover)').matches && acct.el.querySelector('[data-autofocus]');
+  const target = field || (opening || swapped ? acct.el.querySelector('.sheet') : buttons()[chosen]);
+  target?.focus({ preventScroll: true }); // Tab part du panneau, pas de la page derrière
+  syncLayers();
 }
 
 /* Le contenu d'un panneau ouvert change : le panneau glisse doucement vers sa nouvelle hauteur
@@ -2854,9 +2970,51 @@ async function pushLang() {
 }
 
 /* =========================================================
+   Ce qui est ouvert par-dessus la page : chrono, aperçu, menu et ses pages, panneau de reprise
+   Le retour du téléphone le ferme, une couche à la fois, avant de changer de page : chaque couche ouverte ajoute
+   une entrée à l'historique du navigateur (state.over = son rang), retirée quand on la ferme autrement.
+   ========================================================= */
+const acctStep = () => acct.page === 'account' && !user && ['forgot', 'reset', 'verify'].includes(acct.mode);
+function layers() {
+  if (P) return P.overview ? 2 : 1;
+  if (acct) return 1 + (acct.page !== 'menu') + (acctStep() || !!acct.confirmDelete);
+  return resumeSheet ? 1 : 0;
+}
+let layerTimer = 0, unwinding = 0; // unwinding : l'app retire elle-même des entrées, ce n'est pas un retour de l'utilisateur
+function syncLayers() {
+  app.inert = layers() > 0; // la page derrière ne répond plus, au clavier non plus
+  clearTimeout(layerTimer);
+  // un instant plus tard : fermer puis rouvrir, ou fermer puis changer de page, ne compte que pour le résultat
+  layerTimer = setTimeout(() => {
+    if (unwinding) return;
+    const want = layers();
+    let n = history.state?.over || 0;
+    while (n < want) history.pushState({ over: ++n }, '');
+    if (n > want) {
+      unwinding = setTimeout(() => { unwinding = 0; }, 500); // au cas où le navigateur ne répondrait pas
+      history.go(want - n);
+    }
+  }, 0);
+}
+function closeTopLayer() {
+  if (P?.overview) closeOverview();
+  else if (P) closePlayer();
+  else if (acct?.confirmDelete) { acct.confirmDelete = false; acct.error = ''; renderAccount(); }
+  else if (acct && acct.page !== 'menu') goBack();
+  else if (acct) closeAccount();
+  else closeResumeSheet();
+}
+window.addEventListener('popstate', () => {
+  if (unwinding) { clearTimeout(unwinding); unwinding = 0; }
+  else for (let k = layers() - (history.state?.over || 0); k > 0 && layers(); k--) closeTopLayer();
+  syncLayers();
+});
+
+/* =========================================================
    Démarrage
    ========================================================= */
 route();
+syncLayers(); // page rechargée pendant une séance : son entrée est retirée
 initAuth();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

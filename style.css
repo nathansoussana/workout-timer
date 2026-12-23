@@ -177,7 +177,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .w-card .hover-dup { margin-right: -10px; }
   .ex-item .del.hover-dup:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
 }
-.w-card .info { flex: 1; min-width: 0; }
+.w-card .info { flex: 1; min-width: 0; border-radius: 8px; outline-offset: 6px; }
 .w-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-card .meta { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
@@ -225,6 +225,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
 .seg-ctl button { flex: 1; padding: 9px 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
 .seg-ctl button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+/* balayer change de période : le mouvement horizontal est géré par l'app */
+.s-nav, .s-sum, .s-viz { touch-action: pan-y; }
 .s-nav { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 14px; }
 .s-nav h2 { font-size: 18px; font-weight: 700; text-align: center; }
 .s-nav .icon-btn .ico { width: 20px; height: 20px; }
@@ -587,6 +589,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   display: flex; align-items: flex-end; justify-content: center;
   background: rgba(0,0,0,.45);
 }
+.sheet { outline: 0; }
 .sheet-backdrop:has(.sheet.enter) { animation: backdrop-in .3s ease-out; }
 .sheet {
   position: relative; width: 100%; max-width: 520px;
@@ -722,10 +725,14 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 599px) {
   .ov-head { touch-action: none; padding-top: 24px; }
-  .ov-head::before {
+  .ov-head::before, .sheet:not(.overview)::before {
     content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--faint);
   }
   .overview .sheet-close { top: 22px; }
+}
+/* tout le panneau se tire vers le bas, sauf pendant une saisie (la page doit pouvoir défiler au-dessus du clavier) */
+@media (max-width: 599px) and (orientation: portrait) {
+  .sheet:not(.overview, :has(input:focus)), .sheet:not(.overview, :has(input:focus)) * { touch-action: none; }
 }
 @media (min-width: 600px) { @keyframes sheet-down { to { transform: translateY(30px); opacity: 0; } } }
 

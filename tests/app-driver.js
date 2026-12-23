@@ -96,7 +96,7 @@ class App {
   count(sel) { return this.page.locator(sel).count(); }
   text(sel) { return this.page.locator(sel).first().textContent(); }
   get(fn, arg) { return this.page.evaluate(fn, arg); }
-  focus() { return this.get(() => document.activeElement.id || document.activeElement.name || document.activeElement.className || ''); }
+  focus() { return this.get(() => document.activeElement.matches('div[role=button]') ? '' : document.activeElement.id || document.activeElement.name || document.activeElement.className || ''); }
 
   // milieu de l'élément, amené au centre de l'écran s'il est caché par la barre du bas
   async center(sel) {

@@ -377,6 +377,37 @@ module.exports = {
     await a.tap('[data-sheet-resume]');
     ok(await a.inPlayer());
   } },
+  'escape: goes back home from the editor and the history': { async run(a) {
+    await a.open();
+    await a.key('Escape');
+    eq(await a.get(() => location.hash), '#/');
+    await a.get(() => { location.hash = '#/sessions'; });
+    await a.wait(200);
+    await a.key('Escape');
+    eq(await a.get(() => location.hash), '#/');
+  } },
+  'enter: during a session, never starts a second one': { async run(a) {
+    await a.open();
+    await a.page.locator('#launch').focus();
+    await a.key('Enter');
+    await a.wait(200);
+    await a.key('Enter');
+    eq(await a.count('.player'), 1);
+  } },
+  'back: closes what is open, one layer at a time, and stays on the page': { async run(a) {
+    await a.open();
+    const here = await a.get(() => location.hash);
+    const back = async () => { await a.get(() => { history.back(); }); await a.wait(500); };
+    await a.tap('#launch');
+    await a.tap('[data-overview]');
+    await a.wait(100);
+    await back();
+    eq(await a.count(SHEET), 0);
+    ok(await a.inPlayer());
+    await back();
+    eq(await a.inPlayer(), false);
+    eq(await a.get(() => location.hash), here);
+  } },
   'escape: closes the overview without leaving the session': { async run(a) {
     await a.open();
     await a.tap('#launch');
