@@ -705,7 +705,15 @@ const durHTML = (x) => `
 // Mise à jour sur place, sans redessiner la liste. En vert : différente de celle de l'entraînement.
 let openDur = null; // exercice ou pause dont on règle la durée
 function closeDuration() { openDur = null; if (draft) updateDurations(); }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openDur && !P) closeDuration(); });
+// Échap ferme ce qui est ouvert (le chrono a ses propres touches, voir onPlayerKey).
+// Pendant une saisie dans le panneau du compte, il la termine d'abord : ce qui est tapé n'est pas perdu.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || P) return;
+  const a = document.activeElement;
+  if (acct) { if (a?.tagName === 'INPUT' && acct.el.contains(a)) a.blur(); else closeAccount(); }
+  else if (resumeSheet) closeResumeSheet();
+  else if (openDur) closeDuration();
+});
 // à côté de la page (grand écran), où l'éditeur ne reçoit pas les clics
 document.addEventListener('click', (e) => { if (openDur && !app.contains(e.target) && e.target.isConnected) closeDuration(); });
 function updateDurations() {

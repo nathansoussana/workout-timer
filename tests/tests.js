@@ -1,0 +1,282 @@
+'use strict';
+const assert = require('assert');
+const { workout, ex, pause } = require('./app-driver');
+const eq = assert.strictEqual, ok = assert.ok;
+
+const row = (n) => `.ex-row:nth-child(${n})`;
+const name = (n) => row(n) + ' .ex-name', dur = (n) => row(n) + ' .ex-dur';
+const more = (n) => row(n) + ' [data-estep="1"]', less = (n) => row(n) + ' [data-estep="-1"]';
+const card = (n) => `.w-row:nth-child(${n})`;
+const PLUS = '[data-step=work][data-dir="1"]', MINUS = '[data-step=work][data-dir="-1"]';
+const OPEN = '.ex-time.open', EDITING = 'input.ex-name', SHEET = '.sheet-backdrop:not(.closing)';
+const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
+
+module.exports = {
+  /* ---------- Durées ---------- */
+  'duration: one exercise can differ, the others follow the workout': { async run(a) {
+    await a.open();
+    await a.tap(dur(3));
+    for (let i = 0; i < 4; i++) await a.tap(more(3));
+    eq(await a.text(dur(3)), '1:00');
+    eq(await a.text(dur(1)), '40s');
+    eq(await a.get(() => totalSeconds(draft)), 40 + 60 + 60);
+    await a.tap(PLUS);
+    eq(await a.text(dur(1)), '45s');
+    eq(await a.text(dur(3)), '1:00');
+    eq((await a.saved())[0].exercises[2].dur, 60);
+  } },
+  'duration: back to the workout value, it follows it again': { async run(a) {
+    await a.open();
+    await a.tap(dur(1));
+    await a.tap(more(1));
+    eq((await a.draft()).exercises[0].dur, 45);
+    await a.tap(less(1));
+    eq((await a.draft()).exercises[0].dur, undefined);
+  } },
+  'duration: tapping elsewhere or Escape closes it, a button still works': { async run(a) {
+    await a.open();
+    for (const target of [name(1), name(3), '.section-title', 'Escape']) {
+      await a.tap(dur(3));
+      eq(await a.count(OPEN), 1);
+      if (target === 'Escape') await a.key(target); else await a.tap(target);
+      eq(await a.count(OPEN), 0, target);
+      eq(await a.count(EDITING), 0, target);
+    }
+    await a.tap(dur(3));
+    await a.tap(PLUS);
+    eq(await a.count(OPEN), 0);
+    eq((await a.draft()).work, 45);
+  } },
+  'duration: used by the timer and shown in the overview': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Gainage', 90)] })] });
+    await a.tap('#launch');
+    for (const time of ['40', '20', '1:30']) { await a.tap('[data-next]'); eq(await a.text('#p-time'), time); }
+    await a.tap('[data-overview]');
+    eq((await a.page.locator('.ov-dur').allTextContents()).join(), '40s,1:30');
+  } },
+  'duration: changing it drops the interrupted session': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.tap('.p-top [data-close]');
+    ok(await a.get(() => !!getProgress(draft)));
+    await a.tap(dur(3));
+    await a.tap(more(3));
+    ok(!await a.get(() => !!getProgress(draft)));
+  } },
+  'break: a new one opens ready to be set, then works like the others': { async run(a) {
+    await a.open();
+    eq(await a.count(OPEN), 0);
+    await a.tap('[data-add-pause]');
+    eq(await a.count(row(4) + ' ' + OPEN), 1);
+    await a.tap(less(4));
+    eq((await a.draft()).exercises[3].dur, 45);
+    await a.tap('.section-title');
+    eq(await a.count(OPEN), 0);
+    await a.tap(dur(2));
+    await a.tap(more(2));
+    eq((await a.draft()).exercises[1].dur, 75);
+  } },
+
+  /* ---------- Appui long ---------- */
+  'hold: the value runs, then stops on release': { async run(a) {
+    await a.open();
+    await a.hold(PLUS, 200);
+    eq((await a.draft()).work, 45, 'a short press is one step');
+    await a.hold(PLUS, 1500);
+    const { work } = await a.draft();
+    ok(work >= 65 && work <= 120, 'got ' + work);
+    await a.wait(350);
+    eq((await a.draft()).work, work, 'the release must not add a step');
+    await a.tap(PLUS);
+    eq((await a.draft()).work, work + 5);
+  } },
+  'hold: stops at the limit and when the finger slides away': { async run(a) {
+    await a.open();
+    await a.hold(MINUS, 2200);
+    eq((await a.draft()).work, 5);
+    await a.tap(PLUS);
+    eq((await a.draft()).work, 10);
+    const [x, y] = await a.center(PLUS);
+    await a.down(x, y);
+    await a.wait(600);
+    await a.move(x, y + 150);
+    await a.wait(100);
+    const { work } = await a.draft();
+    await a.wait(400);
+    eq((await a.draft()).work, work);
+    await a.up();
+  } },
+  'hold: works for rounds and for one exercise': { async run(a) {
+    await a.open();
+    await a.hold('[data-rounds="1"]', 900);
+    ok((await a.draft()).rounds >= 3);
+    await a.tap(dur(1));
+    await a.hold(more(1), 900);
+    ok((await a.draft()).exercises[0].dur >= 50);
+    eq(await a.count(OPEN), 1);
+  } },
+
+  /* ---------- Saisie d'un nom ---------- */
+  'name: the first tap elsewhere only ends the typing': { async run(a) {
+    await a.open();
+    for (const field of ['#w-name', name(1)]) {
+      for (const target of [name(3), dur(3), PLUS, '.section-title', '[data-add-pause]', '#add-form button', '[data-back]', '#launch']) {
+        const before = await a.draft();
+        await a.tap(field);
+        ok(/w-name|ex-name/.test(await a.focus()), 'not typing in ' + field);
+        await a.tap(target);
+        ok(!/w-name|ex-name|add-input/.test(await a.focus()), 'still typing after ' + target);
+        eq(await a.count(EDITING) + await a.count(OPEN), 0, target);
+        eq(await a.inPlayer(), false, target);
+        const after = await a.draft();
+        ok(after, target + ' left the editor');
+        eq(after.work, before.work, target);
+        eq(after.exercises.length, before.exercises.length, target);
+      }
+      const { work } = await a.draft();
+      await a.tap(field);
+      await a.hold(PLUS, 800);
+      eq((await a.draft()).work, work, 'hold');
+      await a.tap(PLUS);
+      eq((await a.draft()).work, work + 5, 'the second tap works');
+    }
+  } },
+  'name: what was typed is kept, Escape cancels, Enter confirms': { async run(a) {
+    await a.open();
+    const type = async (field, text) => { await a.tap(field); await a.key('ControlOrMeta+a'); await a.type(text); };
+    await type(name(1), 'A <b>');
+    await a.tap('.section-title');
+    eq(await a.text(name(1)), 'A <b>');
+    for (const [field, value] of [['#w-name', (d) => d.name], [name(1), (d) => d.exercises[0].name]]) {
+      await type(field, 'Un');
+      await a.key('Enter');
+      eq(value(await a.draft()), 'Un');
+      await type(field, 'Deux');
+      await a.key('Escape');
+      eq(value(await a.draft()), 'Un');
+      ok(!/w-name|ex-name/.test(await a.focus()));
+    }
+  } },
+  'name: selecting text with the mouse past the field keeps typing': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.tap('#w-name');
+    const [x, y] = await a.center('#w-name');
+    await a.down(x, y);
+    await a.move(x - 100, y + 60);
+    await a.up();
+    eq(await a.focus(), 'w-name');
+  } },
+  'add field: + keeps typing, and Add a break works at the first tap': { async run(a) {
+    await a.open();
+    await a.tap('#add-input');
+    await a.type('Fentes');
+    await a.wait(400); // la page défile pour montrer le champ
+    await a.tap('#add-form button');
+    eq(await a.focus(), 'add-input');
+    eq(await a.count('.ex-row'), 4);
+    await a.tap('[data-add-pause]');
+    eq(await a.count('.ex-row'), 5);
+  } },
+
+  /* ---------- Cartes balayées ---------- */
+  'swipe: tapping another card closes it, a button works at the first tap': { only: 'touch', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await a.swipe(card(1) + ' h2 + .meta');
+    ok(await a.isSwiped());
+    await a.tap(card(2) + ' h2');
+    eq(await a.isSwiped(), false);
+    eq(await a.get(() => location.hash.includes('edit')), false);
+    await a.swipe(card(1) + ' h2 + .meta');
+    await a.tap('[data-account]');
+    eq(await a.isSwiped(), false);
+    eq(await a.count(SHEET), 1);
+    await a.tap('[data-close-sheet]');
+    await a.swipe(card(1) + ' h2 + .meta');
+    await a.tap(card(2) + ' [data-play]');
+    ok(await a.inPlayer());
+  } },
+  'swipe: an exercise can be swiped from its duration, copied and deleted': { only: 'touch', async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Squats', 50), ex('Burpees')] })] });
+    await a.swipe(dur(1));
+    ok(await a.isSwiped());
+    eq(await a.count(OPEN), 0);
+    await a.tap(row(1) + ' .swipe-dup');
+    eq((await a.draft()).exercises.map((x) => x.dur).join(), '50,50,');
+    await a.swipe(dur(1));
+    await a.tap(row(1) + ' .swipe-del');
+    await a.wait(300);
+    eq(await a.count('.ex-row'), 2);
+  } },
+
+  /* ---------- Panneaux ---------- */
+  'account: tapping outside while typing keeps what was typed': { async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-account]');
+    await a.tap('input[name=email]');
+    await a.type('x@y.fr');
+    await a.tapAt(20, 20);
+    eq(await a.count(SHEET), 1);
+    eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
+    await a.tap('input[name=password]');
+    await a.type('secret1');
+    await a.tap('.sheet .btn.primary');
+    eq(await a.count('.form-error'), 1, 'the button works at the first tap');
+    await a.tapAt(20, 20);
+    eq(await a.count(SHEET), 0);
+  } },
+  'escape: ends the typing, then closes the account panel': { async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-account]');
+    await a.tap('input[name=email]');
+    await a.type('x@y.fr');
+    await a.key('Escape');
+    eq(await a.count(SHEET), 1);
+    eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
+    await a.key('Escape');
+    eq(await a.count(SHEET), 0);
+  } },
+  'escape: closes the resume panel and keeps the session': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.tap('.p-top [data-close]');
+    await a.tap('#launch');
+    eq(await a.count('.resume-sheet'), 1);
+    await a.key('Escape');
+    eq(await a.count(SHEET), 0);
+    ok(await a.get(() => !!getProgress(draft)));
+    await a.tap('#launch');
+    await a.tap('[data-sheet-resume]');
+    ok(await a.inPlayer());
+  } },
+  'escape: closes the overview without leaving the session': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.tap('[data-overview]');
+    await a.key('Escape');
+    eq(await a.count(SHEET), 0);
+    ok(await a.inPlayer());
+  } },
+
+  /* ---------- Séance ---------- */
+  'session: runs to the end with rounds and breaks': { async run(a) {
+    await a.open({ workouts: [workout({ rounds: 2, exercises: [ex('Squats'), pause(30), ex('Burpees', 50)] })] });
+    eq((await a.get(() => plan(draft).map((s) => s.dur))).join(), '40,30,50,60,40,30,50');
+    await a.tap('#launch');
+    for (let i = 0; i < 8; i++) await a.tap('[data-next]');
+    eq(await a.count('.player.done'), 1);
+  } },
+  'session: time goes by and pause stops it': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.wait(1500);
+    const t1 = +await a.text('#p-time');
+    ok(t1 < 40 && t1 >= 36, 'got ' + t1);
+    await a.tap('[data-pp]');
+    const t2 = await a.text('#p-time');
+    await a.wait(1300);
+    eq(await a.text('#p-time'), t2);
+  } },
+};

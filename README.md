@@ -30,6 +30,16 @@ python3 -m http.server 8765
 
 Then open http://localhost:8765.
 
+## Tests
+
+The tests drive the real app in Chromium, with a mouse and with simulated touch (about 30 seconds). They never contact the real account service.
+
+```bash
+npm install --no-save playwright && npx playwright install chromium   # first time only
+node tests/run.js            # all tests
+node tests/run.js escape     # only the tests whose name contains "escape"
+```
+
 ## Publishing
 
 Push to `main`. When changing CSS or JS, bump the `?v=` number in `index.html` and the `CACHE` name in `sw.js`.
