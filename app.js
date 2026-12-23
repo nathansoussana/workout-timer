@@ -467,27 +467,21 @@ function renderEdit(id) {
     if (tgt.closest('[data-duplicate]')) { duplicateWorkout(draft); return; }
     if (tgt.closest('[data-delete]')) { deleteWorkout(draft); return; }
     if (tgt.closest('[data-add-pause]')) {
-      draft.exercises.push({ id: uid(), type: 'pause', dur: PAUSE_DEFAULT });
+      const added = { id: uid(), type: 'pause', dur: PAUSE_DEFAULT };
+      draft.exercises.push(added);
+      openDur = added.id; // une nouvelle pause s'ouvre prête à régler ; ensuite, sa carte se comporte comme les autres
       persist();
       renderExList();
       keepAddVisible();
       return;
     }
-    const pstep = tgt.closest('[data-pstep]');
-    if (pstep) {
-      const p = draft.exercises.find((x) => x.id === pstep.closest('.ex-row').dataset.id);
-      p.dur = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, p.dur + +pstep.dataset.pstep * PAUSE_STEP));
-      persist();
-      renderExList(false);
-      return;
-    }
     const estep = tgt.closest('[data-estep]');
     if (estep) {
       const ex = draft.exercises.find((x) => x.id === estep.closest('.ex-row').dataset.id);
-      const [lo, hi] = LIMITS.work;
-      const dur = Math.min(hi, Math.max(lo, workOf(draft, ex) + +estep.dataset.estep * STEP));
-      // revenu à la durée de l'entraînement : l'exercice la suit de nouveau
-      if (dur === draft.work) delete ex.dur; else ex.dur = dur;
+      const { lo, hi, step: by } = durRange(ex);
+      const dur = Math.min(hi, Math.max(lo, workOf(draft, ex) + +estep.dataset.estep * by));
+      // revenu à la durée de l'entraînement : l'exercice la suit de nouveau (une pause garde toujours la sienne)
+      if (!isPause(ex) && dur === draft.work) delete ex.dur; else ex.dur = dur;
       persist();
       return;
     }
@@ -639,25 +633,32 @@ function persist() {
   updateSummary();
 }
 
-// Durée de chaque exercice, à droite de son nom. Un toucher fait apparaître − et + autour (un seul exercice à la fois).
+const durRange = (x) => (isPause(x) ? { lo: PAUSE_MIN, hi: PAUSE_MAX, step: PAUSE_STEP } : { lo: LIMITS.work[0], hi: LIMITS.work[1], step: STEP });
+const durHTML = (x) => `
+        <div class="ex-time ${x.id === openDur ? 'open' : ''}">
+          <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
+          <button class="ex-dur" data-ex-dur></button>
+          <button data-estep="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
+        </div>`;
+// Durée de chaque exercice ou pause, à droite de son nom. Un toucher fait apparaître − et + autour (une seule carte à la fois).
 // Mise à jour sur place, sans redessiner la liste. En vert : différente de celle de l'entraînement.
-let openDur = null; // exercice dont on règle la durée
+let openDur = null; // exercice ou pause dont on règle la durée
 function closeDuration() { openDur = null; if (draft) updateDurations(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openDur && !P) closeDuration(); });
 // à côté de la page (grand écran), où l'éditeur ne reçoit pas les clics
 document.addEventListener('click', (e) => { if (openDur && !app.contains(e.target) && e.target.isConnected) closeDuration(); });
 function updateDurations() {
-  const [lo, hi] = LIMITS.work;
   for (const el of document.querySelectorAll('.ex-time')) {
     const ex = draft.exercises.find((x) => x.id === el.closest('.ex-row').dataset.id);
     if (!ex) continue; // la liste va être redessinée
+    const { lo, hi } = durRange(ex);
     const dur = workOf(draft, ex), open = ex.id === openDur;
     const btn = $('.ex-dur', el);
     btn.textContent = fmtSet(dur);
-    btn.setAttribute('aria-label', `${ex.name}, ${t('work')} ${fmtSet(dur)}`);
+    btn.setAttribute('aria-label', `${isPause(ex) ? t('pauseItem') : `${ex.name}, ${t('work')}`} ${fmtSet(dur)}`);
     btn.setAttribute('aria-expanded', open);
     el.classList.toggle('open', open);
-    el.classList.toggle('own', dur !== draft.work);
+    el.classList.toggle('own', !isPause(ex) && dur !== draft.work);
     $('[data-estep="-1"]', el).disabled = dur <= lo;
     $('[data-estep="1"]', el).disabled = dur >= hi;
   }
@@ -723,12 +724,7 @@ function renderExList(animate = true) {
     const swipeDel = `<button class="swipe-btn swipe-dup" data-dup-ex tabindex="-1" aria-label="${t('duplicate')}">${ICON.copy}</button>`
       + `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}
-        <div class="ex-time ${ex.id === openDur ? 'open' : ''}">
-          <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
-          <button class="ex-dur" data-ex-dur></button>
-          <button data-estep="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
-        </div></div></li>`;
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}${durHTML(ex)}</div></li>`;
     }
     // une pause avant le premier exercice ou après le dernier ne sert à rien
     const unused = first < 0 || i < first || i > last;
@@ -737,12 +733,7 @@ function renderExList(animate = true) {
       <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
         <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}</div>
-        ${del}
-        <div class="pause-step">
-          <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>${ICON.stepMinus}</button>
-          <span>${fmtSet(ex.dur)}</span>
-          <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>${ICON.stepPlus}</button>
-        </div>
+        ${del}${durHTML(ex)}
       </div></li>`;
   }).join('');
   updateSummary();
