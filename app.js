@@ -2275,7 +2275,7 @@ function syncLabel() {
 }
 
 /* ---------- Menu ----------
-   Un panneau qui monte du bas : la liste (Mes séances, Compte, Langue). « Mes séances » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
+   Un panneau qui monte du bas : la liste (Compte, Mes séances, Langue). « Mes séances » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
 let acct = null; // { page: 'menu' | 'account' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
 function openMenu() {
@@ -2296,9 +2296,9 @@ function menuHTML() {
   return `
       <h2>${t('menu')}</h2>
       <div class="menu-list">
-        ${row('sessions', ICON.history, 'mySessions', '')}
         ${row('account', ICON.user, 'account', user ? esc(user.email) : sb ? t('signIn') : '',
           `<i class="dot menu-dot ${lost ? 'lost' : user && syncState === 'error' ? 'err' : ''}"></i>`)}
+        ${row('sessions', ICON.history, 'mySessions', '')}
         ${row('lang', ICON.globe, 'language', LANGS[lang])}
       </div>`;
 }

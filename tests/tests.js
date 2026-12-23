@@ -227,7 +227,7 @@ module.exports = {
     await a.open({ edit: false });
     const lines = async () => (await a.page.locator('.menu-row').allTextContents()).map((s) => s.trim()).join(' | ');
     await a.tap('[data-account]');
-    eq(await lines(), 'Mes séances | CompteSe connecter | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Mes séances | LangueFrançais');
     await a.tap('[data-page=account]');
     eq(await a.count('input[name=password]'), 1);
     await a.tap('input[name=email]');
@@ -238,9 +238,9 @@ module.exports = {
     eq(await a.count('input[name=password]'), 1);
     eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
     await a.tap('.sheet [data-back]');
-    eq(await lines(), 'Mes séances | CompteSe connecter | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Mes séances | LangueFrançais');
     await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
-    eq(await lines(), 'Mes séances | Comptemoi@exemple.fr | LangueFrançais');
+    eq(await lines(), 'Comptemoi@exemple.fr | Mes séances | LangueFrançais');
     await a.tap('[data-page=account]');
     await a.tap('[data-delete-account]');
     eq(await a.count('[data-delete-confirm]'), 1);
