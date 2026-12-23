@@ -189,6 +189,31 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .btn.danger:disabled { background: var(--card2); color: var(--muted); }
 .btn:active { transform: scale(0.97); }
 
+/* ---------- Mes séances ---------- */
+.sessions .title-sm { margin-right: 56px; }
+.sessions .empty .ico { display: block; width: 52px; height: 52px; margin: 0 auto 16px; stroke-width: 1.5; }
+.seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
+.seg-ctl button { flex: 1; padding: 9px 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.seg-ctl button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.s-nav { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 14px; }
+.s-nav h2 { font-size: 18px; font-weight: 700; text-align: center; }
+.s-nav .icon-btn .ico { width: 20px; height: 20px; }
+.s-nav .icon-btn:disabled { opacity: .35; }
+.s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+.s-sum div { background: var(--card); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow-card, none); }
+.s-sum b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.s-sum span { color: var(--muted); font-size: 14px; }
+.s-list { display: flex; flex-direction: column; gap: 8px; }
+.s-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow-card, none); text-align: left; }
+.s-info { flex: 1; min-width: 0; }
+.s-info b { display: block; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-info small { color: var(--muted); font-size: 14px; }
+.s-val { flex: none; color: var(--muted); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.s-row .ico { flex: none; width: 18px; height: 18px; margin-right: -4px; color: var(--faint); }
+.s-none, .s-note { text-align: center; color: var(--muted); }
+.s-none { padding: 24px 0 8px; }
+.s-note { margin-top: 20px; font-size: 13px; }
+
 /* ---------- Editor ---------- */
 .name-input {
   width: 100%;
@@ -451,6 +476,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-end .trophy { font-size: 80px; }
 .p-end h2 { font-size: 40px; font-weight: 900; }
 .p-end .stats { color: var(--muted); font-size: 18px; margin-bottom: 18px; }
+.p-count { margin: -18px 0 18px; padding: 8px 12px; color: var(--work); font-size: 17px; font-weight: 700; }
+.p-count[hidden] { display: none; }
 .p-end .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 320px); }
 
 /* ---------- Compte ---------- */

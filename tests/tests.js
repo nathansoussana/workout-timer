@@ -9,6 +9,19 @@ const more = (n) => row(n) + ' [data-estep="1"]', less = (n) => row(n) + ' [data
 const card = (n) => `.w-row:nth-child(${n})`;
 const PLUS = '[data-step=work][data-dir="1"]', MINUS = '[data-step=work][data-dir="-1"]';
 const OPEN = '.ex-time.open', EDITING = 'input.ex-name', SHEET = '.sheet-backdrop:not(.closing)';
+// séances passées, vues le mercredi 23 décembre 2026 : [jour, nom, minutes]
+const PAST = [['2026-12-22', 'Full body', 13], ['2026-12-21', 'Jambes', 16], ['2026-12-19', 'Full <b>body', 13], ['2026-12-16', 'Abdos', 9],
+  ['2026-11-05', 'Jambes', 50], ['2025-12-31', 'Full body', 13]]
+  .map(([day, n, min], i) => ({ id: 's' + i, at: +new Date(day + 'T18:00:00'), w: 'a', name: n, secs: min * 60, user: null }));
+async function openSessions(a, list = PAST) {
+  await a.page.clock.setFixedTime(new Date('2026-12-23T10:00:00'));
+  await a.open({ edit: false });
+  await a.get((l) => localStorage.setItem('chrono.history.v1', JSON.stringify(l)), list);
+  await a.tap('[data-account]');
+  await a.tap('[data-page=sessions]');
+}
+const summary = async (a) => [await a.text('.s-nav h2'), ...await a.page.locator('.s-sum b').allTextContents(), await a.count('.s-row')].join(' | ');
+const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
 
 module.exports = {
@@ -214,7 +227,7 @@ module.exports = {
     await a.open({ edit: false });
     const lines = async () => (await a.page.locator('.menu-row').allTextContents()).map((s) => s.trim()).join(' | ');
     await a.tap('[data-account]');
-    eq(await lines(), 'CompteSe connecter | LangueFrançais');
+    eq(await lines(), 'Mes séances | CompteSe connecter | LangueFrançais');
     await a.tap('[data-page=account]');
     eq(await a.count('input[name=password]'), 1);
     await a.tap('input[name=email]');
@@ -225,16 +238,16 @@ module.exports = {
     eq(await a.count('input[name=password]'), 1);
     eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
     await a.tap('.sheet [data-back]');
-    eq(await lines(), 'CompteSe connecter | LangueFrançais');
+    eq(await lines(), 'Mes séances | CompteSe connecter | LangueFrançais');
     await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
-    eq(await lines(), 'Comptemoi@exemple.fr | LangueFrançais');
+    eq(await lines(), 'Mes séances | Comptemoi@exemple.fr | LangueFrançais');
     await a.tap('[data-page=account]');
     await a.tap('[data-delete-account]');
     eq(await a.count('[data-delete-confirm]'), 1);
     await a.tap('[data-delete-cancel]');
     eq(await a.count('[data-signout]'), 1);
     await a.tap('.sheet [data-back]');
-    eq(await a.count('.menu-row'), 2);
+    eq(await a.count('.menu-row'), 3);
   } },
   'menu: choosing a language applies it and shows it': { async run(a) {
     await a.open({ edit: false });
@@ -331,6 +344,93 @@ module.exports = {
     await a.open({ workouts: [], edit: false });
     const all = await a.get(() => Object.keys(LANGS).map((l) => [STRINGS[l].tryExample, STRINGS[l].exampleName, STRINGS[l].exampleExercises.length]));
     for (const [button, name, n] of all) { ok(button && name); eq(n, 5); }
+  } },
+
+  /* ---------- Mes séances ---------- */
+  'sessions: by week, month and year, and back in time': { async run(a) {
+    await openSessions(a);
+    eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
+    eq((await a.page.locator('.s-info small').allTextContents()).join(', '), 'Hier, Lundi 21 décembre, Samedi 19 décembre, Mercredi 16 décembre');
+    eq(await a.text('.s-row:nth-child(3) b'), 'Full <b>body');
+    ok(await a.page.locator('[data-go="1"]').isDisabled());
+    await a.tap('[data-go="-1"]');
+    eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
+    await a.tap('[data-go="-1"]');
+    eq(await summary(a), 'Octobre 2026 | 0 | 0 min | 0');
+    eq(await a.count('.s-none'), 1);
+    await a.tap('[data-go="-1"]');
+    await a.tap('[data-unit=year]');
+    eq(await summary(a), '2026 | 5 | 1 h 41 | 2');
+    await a.tap('.s-row:nth-child(2)');
+    eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
+    await a.tap('[data-unit=year]');
+    await a.tap('[data-go="-1"]');
+    eq(await summary(a), '2025 | 1 | 13 min | 1');
+    ok(await a.page.locator('[data-go="-1"]').isDisabled(), 'nothing before 2025');
+    await a.tap('[data-back]');
+    eq(await a.count('.w-row'), 1);
+  } },
+  'sessions: weeks start on Monday and can cross a year': { async run(a) {
+    await openSessions(a);
+    await a.tap('[data-unit=week]');
+    eq((await summary(a)).replace(/\s?–\s?/, '-'), '21-27 décembre | 2 | 29 min | 2');
+    await a.tap('[data-go="-1"]');
+    eq((await summary(a)).replace(/\s?–\s?/, '-'), '14-20 décembre | 2 | 22 min | 2');
+    const [from, to] = await a.get(() => period('week', new Date(2026, 0, 1)).map((d) => d.toDateString()));
+    eq(from + ' ' + to, 'Mon Dec 29 2025 Mon Jan 05 2026');
+  } },
+  'sessions: empty at first': { async run(a) {
+    await openSessions(a, []);
+    eq(await a.count('.sessions .empty'), 1);
+    eq(await a.count('.seg-ctl'), 0);
+  } },
+  'sessions: a finished one is counted, and shown from the last screen': { async run(a) {
+    await a.open({ workouts: short });
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.page.waitForSelector('.player.done', { timeout: 9000 });
+    const [s, ...others] = await a.get(() => loadHistory());
+    eq(others.length, 0);
+    eq(s.name, 'Full body');
+    ok(s.secs >= 5 && s.secs <= 7, 'got ' + s.secs);
+    eq(await a.text('.p-count'), '1re séance ce mois-ci');
+    await a.wait(500);
+    await a.tap('.p-count');
+    eq(await a.count('.s-row'), 1);
+    eq(await a.text('.s-info small'), 'Aujourd’hui');
+    eq(await a.inPlayer(), false);
+  } },
+  'sessions: one skipped through does not count': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    for (let i = 0; i < 4; i++) await a.tap('[data-next]');
+    eq(await a.count('.player.done'), 1);
+    eq((await a.get(() => loadHistory())).length, 0);
+    ok(await a.page.locator('.p-count').isHidden());
+  } },
+  'sessions: finished while the app was away, the time away does not count': { async run(a) {
+    await a.open({ workouts: short });
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.get(() => { P.segStart -= 3600e3; P.startTs -= 3600e3; }); // une heure s'écoule
+    await a.page.waitForSelector('.player.done');
+    const [s] = await a.get(() => loadHistory());
+    ok(s.secs <= 7, 'got ' + s.secs);
+    ok(Date.now() - s.at > 3500e3, 'the end is an hour ago');
+  } },
+  'sessions: each account has its own, those without account join it': { async run(a) {
+    await openSessions(a, PAST.slice(0, 2));
+    const count = () => a.get(() => mySessions().length);
+    const login = (id) => a.get((i) => { user = { id: i, email: i + '@exemple.fr' }; ownHistory(); }, id);
+    await login('ana');
+    eq(await count(), 2);
+    await a.get(() => { user = null; clearDevice(); });
+    eq(await count(), 0, 'hidden once signed out');
+    await login('bob');
+    eq(await count(), 0, 'not shown to someone else');
+    await a.get(() => { user = null; clearDevice(); });
+    await login('ana');
+    eq(await count(), 2, 'back when signing in again');
   } },
 
   /* ---------- Séance ---------- */

@@ -69,6 +69,7 @@ const ICON = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.2 6h.01M4.2 12h.01M4.2 18h.01"/>'),
   forward: svg('<path d="M9 5l7 7-7 7"/>'),
+  history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7.5V12l3 2"/>'),
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
@@ -280,10 +281,12 @@ let draft = null;
 /* =========================================================
    Navigation (hash)
    ========================================================= */
+const onHome = () => !/^#\/(edit\/|sessions$)/.test(location.hash);
 function route() {
   dropIfEmpty(draft);
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) renderEdit(decodeURIComponent(m[1]));
+  else if (location.hash === '#/sessions') renderSessions();
   else renderHome();
   window.scrollTo(0, 0);
 }
@@ -307,7 +310,7 @@ function dropIfEmpty(w) {
 let homeStale = false;
 const onCard = () => pressing || gestureActive || !!swiped;
 function refreshHome() {
-  if (P || location.hash.startsWith('#/edit/')) return;
+  if (P || !onHome()) return;
   if (onCard()) homeStale = true; else renderHome();
 }
 // appelé à la fin d'un geste (accueil ou éditeur) : laisse d'abord la carte finir son mouvement
@@ -627,7 +630,7 @@ function deleteWorkout(w, { fromHome = false } = {}) {
   if (fromHome) {
     const row = $(`.w-row[data-id="${w.id}"]`);
     // redessiné seulement si on est encore sur l'accueil une fois la carte partie
-    if (row) leaveRow(row, () => { if (!P && !location.hash.startsWith('#/edit/')) renderHome({ animate: true }); });
+    if (row) leaveRow(row, () => { if (!P && onHome()) renderHome({ animate: true }); });
     showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
     return;
   }
@@ -673,7 +676,7 @@ function restoreWorkout(w, idx) {
   workouts.splice(Math.min(idx, workouts.length), 0, w);
   saveWorkouts();
   scheduleSync();
-  if (!P && !location.hash.startsWith('#/edit/')) renderHome({ animate: true });
+  if (!P && onHome()) renderHome({ animate: true });
 }
 
 function stepperHTML(key, label, color, val) {
@@ -1161,6 +1164,112 @@ function moveWorkout(from, to) {
 }
 
 /* =========================================================
+   Mes séances
+   Chaque séance terminée est gardée sur cet appareil : { id, at (heure de fin), w (entraînement), name, secs, user }.
+   Une séance passée en sautant plus de la moitié du temps prévu ne compte pas.
+   user : le compte à qui elle appartient. Après une déconnexion, ses séances ne sont plus affichées, et reviennent à la
+   reconnexion ; celles faites sans compte rejoignent le compte qui se connecte, comme les entraînements.
+   ========================================================= */
+const KEY_HISTORY = 'chrono.history.v1', KEY_OWNER = 'chrono.owner.v1';
+const loadHistory = () => { try { return JSON.parse(localStorage.getItem(KEY_HISTORY)) || []; } catch { return []; } };
+const saveHistory = (list) => { try { localStorage.setItem(KEY_HISTORY, JSON.stringify(list)); } catch { /* plus de place */ } };
+// gardé à part de « user », inconnu hors ligne ou quand la session a expiré
+const owner = () => localStorage.getItem(KEY_OWNER);
+const mySessions = () => loadHistory().filter((s) => (s.user ?? null) === owner()).sort((a, b) => b.at - a.at);
+function ownHistory() {
+  localStorage.setItem(KEY_OWNER, user.id);
+  const list = loadHistory();
+  if (list.some((s) => !s.user)) saveHistory(list.map((s) => (s.user ? s : { ...s, user: user.id })));
+}
+function addSession(w, secs, at) {
+  saveHistory([...loadHistory(), { id: uid(), at: Math.round(at), w: w.id, name: w.name || t('untitled'), secs: Math.round(secs), user: owner() }]);
+}
+
+// Périodes : début (compris) et fin (non comprise) de la semaine, du mois ou de l'année qui contient ce jour
+const UNITS = ['week', 'month', 'year'];
+function period(unit, ts) {
+  const d = new Date(ts), y = d.getFullYear(), m = d.getMonth();
+  if (unit === 'year') return [new Date(y, 0, 1), new Date(y + 1, 0, 1)];
+  if (unit === 'month') return [new Date(y, m, 1), new Date(y, m + 1, 1)];
+  const monday = d.getDate() - (d.getDay() + 6) % 7;
+  return [new Date(y, m, monday), new Date(y, m, monday + 7)];
+}
+const within = (list, [from, to]) => list.filter((s) => s.at >= from && s.at < to);
+const monthCount = () => within(mySessions(), period('month', Date.now())).length;
+
+const capital = (s) => s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
+const fmtDate = (d, o) => capital(new Intl.DateTimeFormat(lang, o).format(d));
+function periodTitle(unit, [from, to]) {
+  if (unit === 'year') return String(from.getFullYear());
+  if (unit === 'month') return fmtDate(from, { month: 'long', year: 'numeric' });
+  const last = new Date(to - 1), now = new Date().getFullYear();
+  const o = { day: 'numeric', month: from.getMonth() === last.getMonth() ? 'long' : 'short' };
+  if (from.getFullYear() !== now || last.getFullYear() !== now) o.year = 'numeric';
+  return new Intl.DateTimeFormat(lang, o).formatRange(from, last);
+}
+function dayLabel(ts) {
+  const day = (x) => { const d = new Date(x); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
+  const ago = day(Date.now()) - day(ts);
+  if (ago === 0 || ago === 1) return capital(new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-ago, 'day'));
+  return fmtDate(ts, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+// « 22 min », puis « 1 h 05 »
+function fmtTotal(secs) {
+  const m = secs ? Math.max(1, Math.round(secs / 60)) : 0;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+}
+const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
+
+let shown = null; // période affichée : { unit, at }
+function renderSessions({ keep = false } = {}) {
+  draft = null;
+  swiped = null;
+  if (!keep || !shown) shown = { unit: 'month', at: Date.now() };
+  const all = mySessions(), { unit } = shown;
+  const range = period(unit, shown.at), [from, to] = range;
+  const list = within(all, range);
+  const card = (tag, attrs, title, sub, value, icon = '') =>
+    `<${tag} class="s-row" ${attrs}><span class="s-info"><b>${title}</b><small>${sub}</small></span><span class="s-val">${value}</span>${icon}</${tag}>`;
+  let rows;
+  if (unit === 'year') {
+    // une ligne par mois où l'on s'est entraîné ; la toucher ouvre ce mois
+    rows = Array.from({ length: 12 }, (_, i) => new Date(from.getFullYear(), 11 - i, 1))
+      .map((d) => [d, within(list, period('month', d))]).filter(([, l]) => l.length)
+      .map(([d, l]) => card('button', `data-month="${+d}"`, fmtDate(d, { month: 'long' }), t('sessions', { n: l.length }), fmtTotal(sumSecs(l)), ICON.forward)).join('');
+  } else {
+    rows = list.map((s) => card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs))).join('');
+  }
+  app.innerHTML = `
+    <div class="screen sessions">
+      <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('mySessions')}</h1></header>
+      ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
+      <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
+      <div class="s-nav">
+        <button class="icon-btn" data-go="-1" aria-label="${t('earlier')}" ${all.at(-1).at < from ? '' : 'disabled'}>${ICON.back}</button>
+        <h2 aria-live="polite">${periodTitle(unit, range)}</h2>
+        <button class="icon-btn" data-go="1" aria-label="${t('later')}" ${to <= Date.now() ? '' : 'disabled'}>${ICON.forward}</button>
+      </div>
+      <div class="s-sum">
+        <div><b>${list.length}</b><span>${t('sessionsWord', { n: list.length })}</span></div>
+        <div><b>${fmtTotal(sumSecs(list))}</b><span>${t('trainingTime')}</span></div>
+      </div>
+      ${rows ? `<div class="s-list">${rows}</div>` : `<p class="s-none">${t('noneInPeriod')}</p>`}
+      <p class="s-note">${t('sessionsLocal')}</p>`}
+    </div>`;
+
+  app.onclick = (e) => {
+    const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
+    if (e.target.closest('[data-back]')) { location.hash = '#/'; return; }
+    const u = e.target.closest('[data-unit]')?.dataset.unit;
+    if (u) { show(u, Math.min(to - 1, Date.now())); $(`[data-unit="${u}"]`).focus({ preventScroll: true }); return; } // le même moment, vu de plus près ou de plus loin
+    const go = e.target.closest('[data-go]')?.dataset.go;
+    if (go) { show(unit, go > 0 ? +to : from - 1); $(`[data-go="${go}"]`).focus({ preventScroll: true }); return; }
+    const month = e.target.closest('[data-month]')?.dataset.month;
+    if (month) { show('month', +month); window.scrollTo(0, 0); }
+  };
+}
+
+/* =========================================================
    Son, vibration, écran allumé
    ========================================================= */
 let actx = null;
@@ -1332,6 +1441,7 @@ function startWorkout(w, { enter = true } = {}) {
       <div class="trophy">🎉</div>
       <h2>${t('wellDone')}</h2>
       <p class="stats" id="p-stats"></p>
+      <button class="p-count" data-sessions hidden></button>
       <div class="actions">
         <button class="btn primary" data-close>${t('done')}</button>
         <button class="btn" data-restart>${t('restart')}</button>
@@ -1424,6 +1534,7 @@ function restartWorkout() {
 function onPlayerClick(e) {
   const tgt = e.target;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
+  if (tgt.closest('[data-sessions]')) { closePlayer(); location.hash = '#/sessions'; return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
     return;
@@ -1828,7 +1939,7 @@ function tick(now) {
     // avance d'une ou plusieurs phases si besoin (ex. retour d'arrière-plan)
     let seg = P.segs[P.idx];
     while ((now - P.segStart) / 1000 >= seg.dur) {
-      if (P.idx >= P.segs.length - 1) { finish(now); return; }
+      if (P.idx >= P.segs.length - 1) { finish(P.segStart + seg.dur * 1000); return; } // l'heure de la vraie fin, même revenu bien plus tard
       goSeg(P.idx + 1, P.segStart + seg.dur * 1000);
       seg = P.segs[P.idx];
       if ((now - P.segStart) / 1000 < seg.dur) {
@@ -1918,7 +2029,14 @@ function finish(now) {
   P.done = true;
   P.el.classList.remove('warn', 'paused');
   drawProgress(P.total);
-  const active = (now - P.startTs - P.pausedTotal) / 1000;
+  // terminée en pause (en passant la dernière étape) : cette pause ne compte pas
+  const active = ((P.paused ? P.pausedAt : now) - P.startTs - P.pausedTotal) / 1000;
+  if (!P.handedOff && active >= P.total / 2) {
+    addSession(P.w, active, Date.now() - (performance.now() - now));
+    const line = $('.p-count', P.el);
+    line.textContent = t('sessionCount', { n: monthCount() });
+    line.hidden = false;
+  }
   $('#p-stats', P.el).innerHTML =
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
@@ -1989,13 +2107,13 @@ async function initAuth() {
     sb.auth.onAuthStateChange((_event, session) => {
       const before = user?.id;
       user = session?.user ?? null;
-      if (!user) localStorage.removeItem(KEY_LANG_PENDING);
+      if (!user) localStorage.removeItem(KEY_LANG_PENDING); else ownHistory();
       refreshAccountUI();
       if (user?.id !== before) startRealtime();
       if (user && user.id !== before) setTimeout(sync, 0);
     });
     refreshAccountUI();
-    if (user) { sync(); startRealtime(); }
+    if (user) { ownHistory(); sync(); startRealtime(); }
   } catch (e) {
     console.warn('Supabase unavailable', e); // hors ligne : l'app fonctionne en local
   }
@@ -2140,7 +2258,7 @@ function syncLabel() {
 }
 
 /* ---------- Menu ----------
-   Un panneau qui monte du bas : la liste (Compte, Langue), puis, dans le même panneau, la page de la ligne touchée. */
+   Un panneau qui monte du bas : la liste (Mes séances, Compte, Langue). « Mes séances » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
 let acct = null; // { page: 'menu' | 'account' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
 function openMenu() {
@@ -2161,6 +2279,7 @@ function menuHTML() {
   return `
       <h2>${t('menu')}</h2>
       <div class="menu-list">
+        ${row('sessions', ICON.history, 'mySessions', '')}
         ${row('account', ICON.user, 'account', user ? esc(user.email) : sb ? t('signIn') : '',
           `<i class="dot menu-dot ${lost ? 'lost' : user && syncState === 'error' ? 'err' : ''}"></i>`)}
         ${row('lang', ICON.globe, 'language', LANGS[lang])}
@@ -2281,6 +2400,7 @@ function onAccountClick(e) {
     return;
   }
   const go = e.target.closest('[data-page]');
+  if (go?.dataset.page === 'sessions') { closeAccount(); location.hash = '#/sessions'; return; }
   if (go) { showPage(go.dataset.page); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
@@ -2442,6 +2562,7 @@ function clearDevice() {
   workouts = [];
   saveWorkouts();
   localStorage.removeItem(KEY_PROGRESS);
+  localStorage.removeItem(KEY_OWNER); // ses séances restent gardées, mais cachées jusqu'à sa reconnexion
   saveDeletes([]);
   closeAccount();
   route();
@@ -2458,6 +2579,7 @@ async function deleteAccount() {
     if (acct) { acct.busy = false; acct.error = msg; renderAccount(); } else showToast(msg, { duration: 5000 });
     return;
   }
+  saveHistory(loadHistory().filter((s) => s.user !== owner()));
   await sb.auth.signOut({ scope: 'local' }); // le compte n'existe plus : on oublie sa session ici
   clearDevice();
   showToast(t('accountDeleted'));
@@ -2505,7 +2627,8 @@ function setLangFromAccount(l) {
 
 function rerenderForLang() {
   // l'éditeur et le chrono gardent leur langue jusqu'au prochain affichage, pour ne pas interrompre l'utilisateur
-  if (!P && !location.hash.startsWith('#/edit/')) renderHome();
+  if (!P && onHome()) renderHome();
+  else if (!P && location.hash === '#/sessions') renderSessions();
   if (acct) renderAccount();
 }
 
