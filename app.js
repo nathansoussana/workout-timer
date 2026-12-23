@@ -1330,7 +1330,9 @@ const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 const PERIOD_TIME = 380, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
-let handover = null; // la période lâchée par les doigts : { speed (px par ms), view, page } de la voisine, déjà prête
+let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste
+let arriving = null; // au trackpad : termine le changement une fois la période à sa place, ou plus tôt s'il le faut
+const arrive = () => { while (arriving) arriving(); };
 // la fin du mouvement, de « from » jusqu'à 0 : elle part exactement à la vitesse des doigts et se pose sans traîner
 // (une arrivée trop lente avance pixel par pixel, et se voit). Rend ses positions, une toutes les 1/60 s.
 function landing(from, speed) {
@@ -1355,6 +1357,36 @@ function playOn(el, frames, ms, ease = 'linear', fill = 'none') {
   if (document.timeline.currentTime !== null) a.startTime = document.timeline.currentTime;
   return a;
 }
+// la suite d'un geste, le long de « path » : avancée image par image, comme sous les doigts. Confiée à une animation du
+// navigateur, elle se figeait puis sautait dans Safari, qui met une ou deux images à la démarrer
+const PARTS_MOVE = 'transform, translate'; // dessinées à part : les déplacer ne redessine rien
+const gliding = new WeakMap(); // élément → le mouvement en cours
+// start : l'heure de l'image en cours ; sans elle, le mouvement avance dès la prochaine image
+function glide(els, path, done, start) {
+  const run = { at: 0 }; // at : où elle en est le long de « path »
+  for (const el of els) {
+    el.getAnimations().forEach((a) => a.cancel());
+    gliding.set(el, run);
+    el.style.willChange = PARTS_MOVE;
+  }
+  const show = (at) => {
+    run.at = calmMotion() ? Infinity : at;
+    const i = Math.floor(run.at), over = run.at >= path.length - 1;
+    for (const el of els) {
+      if (gliding.get(el) !== run) continue; // un autre mouvement l'a repris
+      el.style.transform = over ? (done ? `translateX(${path.at(-1)}px)` : '') : `translateX(${path[i] + (path[i + 1] - path[i]) * (run.at - i)}px)`;
+      if (over && !done) { el.style.willChange = ''; gliding.delete(el); }
+    }
+    if (over) done?.();
+    if (!over && els[0]?.isConnected) requestAnimationFrame(step);
+  };
+  const step = (now) => {
+    start ??= now - 1000 / 60;
+    show(Math.max(0, now - start) * .06);
+  };
+  show(0);
+  return run;
+}
 // deux périodes côte à côte, comme deux pages d'un calendrier ; elles ne dépassent pas de la colonne (.sessions dans style.css)
 const at = (x) => ({ transform: `translateX(${x}px)` });
 // une page d'historique posée par-dessus l'autre, dont on ne voit que la période
@@ -1374,11 +1406,15 @@ function keepOldPeriod() {
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
   return { page, box, x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
 }
-function leavePeriod({ page, box }, dx, { ms, ease, path }) {
+function leavePeriod({ page, box }, dx, { ms, ease, path, glided }) {
   clearGhosts();
-  if (calmMotion()) return;
+  if (calmMotion() || path?.length === 1) return; // déjà arrivée
   const ghost = ghostPage(page, box);
-  for (const el of periodParts(page)) {
+  if (glided) {
+    const parts = periodParts(page);
+    for (const el of parts) el.style.translate = '';
+    glide(parts, path.map((x) => x - dx));
+  } else for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
     playOn(el, dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], ms, ease, 'forwards');
@@ -1390,13 +1426,14 @@ function slideViz(old, bottom, gone) {
   const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
   // path : le chemin de la nouvelle période ; l'ancienne fait le même, une largeur plus loin
   const motion = !dx ? { ms: 110, ease: 'ease-out' } : { ms: PERIOD_TIME, ease: PERIOD_EASE, path: [x + dx, 0] };
-  if (dx && handover) { motion.path = landing(x + dx, handover.speed); motion.ms = pathTime(motion.path); motion.ease = 'linear'; }
+  if (dx && handover) { motion.path = handover.path; motion.ms = pathTime(motion.path) + 50; motion.glided = true; }
   leavePeriod(gone, dx, motion);
-  for (const el of periodParts()) {
+  if (motion.glided) glide(periodParts(), motion.path);
+  else for (const el of periodParts()) {
     if (dx) playOn(el, motion.path.map(at), motion.ms, motion.ease);
     else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
-  for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
+  if (!handover) for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
   if (dx) return;
   const delta = bottom - end.getBoundingClientRect().top;
   if (delta) play(end, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 360, PERIOD_EASE);
@@ -1453,6 +1490,7 @@ function sessionsPage({ unit, at }) {
   return { html, from, to, rows };
 }
 function renderSessions({ keep = false } = {}) {
+  arrive();
   sessionsStale = false;
   draft = null;
   swiped = null;
@@ -1496,24 +1534,27 @@ function slowEnd(far, width) {
   return far <= free ? far : width - rest * Math.exp(-(far - free) / rest);
 }
 function dragPeriod() {
+  arrive();
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { width } = box, parts = periodParts();
   let x = 0, side = 0, next = null; // next : la voisine { ghost, parts }
   gestureActive = true;
   clearGhosts();
   // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
   const place = (els, to) => { for (const el of els) el.style.translate = `${to}px`; };
-  const back = (els, path, offset) => {
-    for (const el of els) {
-      el.style.translate = `${offset}px`;
-      el.style.willChange = '';
-      playOn(el, path.map((v) => ({ translate: `${v + offset}px` })), pathTime(path));
-    }
+  const back = (els, speed, offset) => {
+    if (!els.length) return 0;
+    const now = getComputedStyle(els[0]), from = new DOMMatrix(now.transform).m41 + (parseFloat(now.translate) || 0) - offset;
+    for (const el of els) el.style.translate = offset ? `${offset}px` : '';
+    const path = landing(from, speed);
+    glide(els, path);
+    return pathTime(path) + 50;
   };
-  for (const el of parts) el.style.willChange = 'translate'; // dessinées à part : les déplacer ne redessine rien
+  for (const el of parts) el.style.willChange = PARTS_MOVE;
   // pour follow : où vont les doigts, la position lissée et sa vitesse, la vitesse à l'écran (px par ms)
   let raf = 0, goal = 0, soft = 0, rate = 0, pace = 0, then = 0, settled = null;
   const step = (now) => {
-    const ms = then ? Math.min(50, Math.max(1, now - then)) : 16, was = x;
+    const ms = then ? Math.min(50, now - then) : 16, was = x;
+    if (ms < 1) { raf = requestAnimationFrame(step); return; } // deux fois la même image
     const gap = soft - goal, pull = (rate + gap / FOLLOW) * ms, fade = Math.exp(-ms / FOLLOW);
     then = now;
     soft = goal + (gap + pull) * fade;
@@ -1523,7 +1564,7 @@ function dragPeriod() {
     pace = (x - was) / ms;
     raf = soft === goal && !settled ? 0 : requestAnimationFrame(step);
     if (!raf) then = 0;
-    settled?.();
+    settled?.(now);
   };
   const drag = {
     width,
@@ -1540,7 +1581,7 @@ function dragPeriod() {
           holder.innerHTML = view.html;
           const ghost = ghostPage(holder.firstElementChild, box);
           next = { ghost, view, page: ghost.firstElementChild, parts: periodParts(ghost) };
-          for (const el of next.parts) el.style.willChange = 'translate';
+          for (const el of next.parts) el.style.willChange = PARTS_MOVE;
         }
       }
       // rien de ce côté : cela résiste de plus en plus, même avec un grand élan
@@ -1557,27 +1598,51 @@ function dragPeriod() {
     // lâché au trackpad : à la prochaine image, une fois la période avancée, pour qu'aucune image ne reste sur place ;
     // elle continue à la vitesse vue à l'écran. v : celle des doigts, qui décide
     settle(v, lift) {
-      settled = () => drag.end(pace, { lift: lift || { x, v } });
+      const end = settled = arriving = (now) => {
+        if (arriving === end) arriving = null;
+        drag.end(pace, { lift: lift || { x, v }, later: true, now });
+      };
       raf ||= requestAnimationFrame(step);
     },
     // lâché, à cette vitesse (positive vers la droite) ; lift : où et à quelle vitesse les doigts se sont levés, si l'élan a continué
-    end(speed, { cancel = false, lift = { x, v: speed } } = {}) {
+    // later : la page n'est remplacée qu'une fois la période arrivée. Safari perd une image à le faire en plein mouvement.
+    // Pas sous un doigt, qui a besoin que la page touchée reste la même.
+    end(speed, { cancel = false, lift = { x, v: speed }, later = false, now } = {}) {
       cancelAnimationFrame(raf);
       if (raf && !side) drag.move(Math.sign(goal) * .1); // geste fini avant la première image : la voisine n'est pas encore là
       gestureActive = false;
       const v = lift.v * side, far = lift.x * side;
       if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
-        handover = { speed: Math.max(0, speed * side) * side, view: next.view, page: next.page };
-        $(`[data-go="${-side}"]`, app).click();
-        handover = null;
-        document.activeElement?.blur?.();
+        const base = new DOMMatrix(getComputedStyle(parts[0]).transform).m41; // un changement encore en cours
+        const path = landing(x + base - side * width, Math.max(0, speed * side) * side), { view, page: to, parts: theirs } = next;
+        const change = (path) => {
+          handover = { path, view, page: to };
+          $(`[data-go="${-side}"]`, app).click();
+          handover = null;
+          document.activeElement?.blur?.();
+        };
+        if (!later || calmMotion()) change(path);
+        else {
+          for (const el of [...parts, ...theirs]) el.style.translate = '';
+          const finish = () => {
+            clearTimeout(timer);
+            arriving = null;
+            for (const el of [...parts, ...theirs]) gliding.delete(el);
+            const { at } = run, i = Math.floor(at);
+            if (page.isConnected) change(at >= path.length - 1 ? [0] : [path[i] + (path[i + 1] - path[i]) * (at - i), ...path.slice(i + 1)]);
+            else clearGhosts(); // on a quitté l'historique
+          };
+          const timer = setTimeout(finish, pathTime(path) + 200); // au cas où les images s'arrêtent (onglet caché)
+          arriving = finish;
+          const run = glide(theirs, path, () => {}, now);
+          glide(parts, path.map((v) => v + side * width), () => { if (arriving === finish) finish(); }, now); // dans l'image même de l'arrivée
+        }
       } else {
-        const path = landing(x, speed);
-        if (page.isConnected) back(parts, path, 0);
+        if (page.isConnected) back(parts, speed, 0);
         if (next) {
           const { ghost } = next;
-          back(next.parts, path, -side * width);
-          setTimeout(() => ghost.remove(), calmMotion() ? 0 : pathTime(path));
+          const ms = back(next.parts, speed, -side * width);
+          setTimeout(() => ghost.remove(), calmMotion() ? 0 : ms);
         }
       }
       catchUp();
@@ -1585,6 +1650,8 @@ function dragPeriod() {
   };
   return drag;
 }
+// toucher à autre chose pendant que la période arrive : la page est remplacée d'abord
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'scroll', 'hashchange']) window.addEventListener(type, arrive, { capture: true, passive: true });
 const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
 app.addEventListener('pointerdown', (e) => {
   if (location.hash !== '#/sessions' || e.pointerType === 'mouse' || !e.isPrimary || gestureActive) return;

@@ -810,24 +810,58 @@ module.exports = {
       for (let d = 25; d > .5; d *= .94) l.push(Math.round(d)); // l'élan
       const title = () => document.querySelector('#app h2').textContent, before = title(), xs = [], send = (d) =>
         document.querySelector('#app .s-sum').dispatchEvent(new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true }));
-      let then = 0, played = 0;
+      let then = 0;
       for (let i = 0; i < 45; i++) {
-        const now = await new Promise((r) => { requestAnimationFrame(r); });
+        const now = await new Promise((r) => { requestAnimationFrame(r); }); // l'heure que voit l'app dans cette image
         await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); // l'image est faite
         const e = document.querySelector((title() === before ? '#app' : '.s-ghost') + ' .s-sum');
-        // une fois lâchée, le temps est celui de l'animation (le navigateur de test montre parfois deux fois le même instant)
-        const clock = title() !== before && e?.getAnimations()[0]?.currentTime, ms = clock ? clock - played : now - then;
-        if (clock) played = clock;
+        const ms = now - then;
         then = now;
         if (e && ms > 2) xs.push([e.getBoundingClientRect().x, ms]);
         // un paquet sur quatre arrive une image trop tard, avec le suivant
         if (i % 4 !== 2) { if (i % 4 === 3 && l[i - 1]) send(l[i - 1]); if (l[i]) send(l[i]); }
       }
       const v = xs.slice(1).map(([x, ms], i) => (x - xs[i][0]) / Math.max(1, ms));
+      await new Promise((r) => { setTimeout(r, 500); });
       return { after: title(), holes: v.filter((q, i) => i > 3 && v[i + 1] !== undefined && Math.min(v[i - 1], v[i + 1]) > .3 && q < .6 * Math.min(v[i - 1], v[i + 1])), v: v.map((q) => q.toFixed(1)).join(' ') };
     });
     eq(r.after, 'Novembre 2026');
     ok(!r.holes.length, 'no frame slower than its neighbours: ' + r.v);
+  } },
+  'sessions: after the trackpad, the page is replaced once the period is in place, or as soon as something else is touched': { only: 'mouse', async run(a) {
+    const flick = () => a.get(async () => {
+      for (const d of [8, 16, 24, 28, 28, 26, 25, 23, 22, 20, 19, 18, 17, 16, 15, 14, 13, 12, 12, 11, 10, 10]) {
+        if (arriving) break;
+        document.querySelector('#app .s-sum').dispatchEvent(new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true }));
+        await new Promise((r) => { requestAnimationFrame(r); });
+      }
+      for (let i = 0; i < 20 && !arriving; i++) await new Promise((r) => { requestAnimationFrame(r); });
+      await new Promise((r) => { setTimeout(r, 60); });
+      return !!arriving + ' ' + document.querySelector('#app h2').textContent;
+    });
+    const state = () => a.get(() => !!arriving + ' ' + document.querySelector('#app h2')?.textContent);
+    await openSessions(a);
+    eq(await flick(), 'true Décembre 2026');
+    await a.wait(1100);
+    eq(await state(), 'false Novembre 2026');
+    eq(await a.count('.s-ghost'), 0);
+    eq(await a.get(() => [...document.querySelectorAll('#app .sessions *')].filter((e) => e.style.transform || e.style.translate || e.style.willChange).length), 0, 'nothing left on the page');
+    // une flèche du clavier en chemin : elle compte à partir de la période qui arrive
+    eq(await flick(), 'true Novembre 2026');
+    await a.page.keyboard.press('ArrowRight');
+    await a.wait(1100);
+    eq(await state(), 'false Novembre 2026');
+    // un bouton touché en chemin
+    eq(await flick(), 'true Novembre 2026');
+    await a.page.mouse.move(5, 5);
+    eq(await state(), 'false Octobre 2026');
+    await a.wait(1100);
+    // quitter en chemin ne laisse rien par-dessus
+    await flick();
+    await a.get(() => { location.hash = '#/'; });
+    await a.wait(700);
+    eq(await a.count('.s-ghost'), 0);
+    eq(await a.count('.sessions'), 0);
   } },
   'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
     await openSessions(a);
