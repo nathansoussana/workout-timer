@@ -142,9 +142,8 @@ function plan(w) {
   }
   // une pause après le dernier exercice ne sert à rien : la pause entre les tours a son propre réglage
   // rang de chaque exercice dans son tour
-  const count = one.filter((x) => x.type === 'work').length;
   let rank = 0;
-  for (const x of one) if (x.type === 'work') { x.rank = ++rank; x.count = count; }
+  for (const x of one) if (x.type === 'work') x.rank = ++rank;
   // les tours ; chaque phase sait à quel tour elle appartient
   const segs = [];
   for (let r = 1; r <= roundsOf(w) && one.length; r++) {
@@ -2144,6 +2143,7 @@ const OV_MS = 450;     // durée d'un changement d'étape, ou d'un retour à l'�
 const OV_IDLE = 8000;  // sans défilement pendant ce temps, la liste revient à l'étape en cours
 const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les autres lignes (.ov-row)
 const OV_GAP = 10;     // l'étape en cours est tout en haut de la liste, à cette distance du bord ; les étapes passées sont au-dessus, hors de l'écran
+                       // s'il y a des tours, elle est juste sous le titre du tour, qui reste fixé en haut
 
 function openOverview({ dragged = false } = {}) {
   if (!P || P.done || P.overview) return;
@@ -2166,9 +2166,9 @@ function openOverview({ dragged = false } = {}) {
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="ov-head">
         <div class="ov-time"></div>
-        <div class="ov-now"><strong></strong><span class="ov-sub"></span><span class="ov-paused">${t('paused')}</span></div>
+        <div class="ov-now"><strong></strong><span class="ov-paused">${t('paused')}</span></div>
       </div>
-      <ol class="ov-list" tabindex="-1">${items}<li class="ov-mark" role="presentation"></li></ol>
+      <ol class="ov-list ${many ? 'rounds' : ''}" tabindex="-1">${items}<li class="ov-mark" role="presentation"></li></ol>
       <button class="ov-back" data-ov-back>${ICON.up} ${t('currentStep')}</button>
     </div>`;
   const list = $('.ov-list', el);
@@ -2205,6 +2205,7 @@ function openOverview({ dragged = false } = {}) {
   P.overview = o;
   syncLayers();
   o.pad = parseFloat(getComputedStyle(list).paddingBottom);
+  o.title = $('.ov-round', list)?.offsetHeight || 0; // hauteur cachée par le titre du tour
   $('.ov-time', el).textContent = P.ui.time.textContent;
   updateOverview(true);
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
@@ -2354,22 +2355,11 @@ function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
   head.addEventListener('pointercancel', end);
 }
 
-// où l'on en est : « Tour 1/3 · Exercice 4/7 ». Pendant un repos, l'exercice qu'on vient de finir (dans le même tour) ;
-// pendant la préparation, celui où elle mène
-function whereText() {
-  const k = P.segs[P.idx].type === 'prep' ? P.idx + 1 : P.idx;
-  const at = P.segs.slice(0, k + 1).findLast((x) => x.type === 'work' && x.round === P.segs[k].round)
-    ?? P.segs.slice(k + 1).find((x) => x.type === 'work');
-  const rounds = roundsOf(P.w);
-  return (rounds > 1 ? t('roundN', { n: at.round, total: rounds }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
-}
-
 // à chaque changement de phase : l'en-tête, les coches et la ligne en cours
 function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
-  $('.ov-sub', o.el).textContent = whereText();
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
   let next = null;
@@ -2421,7 +2411,7 @@ function stepOverview(now) {
   let shift = 0; // ce que les lignes au-dessus de l'écran gagnent ou perdent en hauteur
   for (const x of o.extras) {
     const h = mix(x.from, x.to);
-    if (x.li.offsetTop < scroll) shift += h - x.h;
+    if (x.li.offsetTop < scroll + o.title) shift += h - x.h;
     x.h = h;
     x.li.style.height = h + 'px';
     x.li.style.opacity = h / OV_REST_H;
@@ -2432,10 +2422,7 @@ function stepOverview(now) {
   o.markH = mix(a.h, height);
   o.mark.style.transform = `translateY(${o.markTop}px)`;
   o.mark.style.height = o.markH + 'px';
-  // au premier exercice d'un tour, le titre du tour reste visible au-dessus
-  let head = o.at.previousElementSibling;
-  while (o.extras.some((x) => x.li === head)) head = head.previousElementSibling;
-  const goal = Math.max(0, (head?.classList.contains('ov-round') ? head.offsetTop : top) - OV_GAP);
+  const goal = Math.max(0, top - (o.title || OV_GAP));
   // vers la fin, juste assez de vide sous la liste pour que l'étape en cours puisse rester en haut
   const last = o.rows.at(-1).li;
   list.style.paddingBottom = Math.max(o.pad, Math.ceil(goal + list.clientHeight - last.offsetTop - last.offsetHeight)) + 'px';
@@ -2456,8 +2443,8 @@ function stepOverview(now) {
 
 // bouton « En cours » : seulement si l'étape en cours est sortie de l'écran ; sa flèche indique de quel côté elle est
 function showBack() {
-  const { at, list, back, exploring } = P.overview;
-  const above = at.offsetTop + at.offsetHeight <= list.scrollTop;
+  const { at, list, back, exploring, title } = P.overview;
+  const above = at.offsetTop + at.offsetHeight <= list.scrollTop + title;
   const below = at.offsetTop >= list.scrollTop + list.clientHeight;
   back.classList.toggle('on', exploring && (above || below));
   if (above || below) back.classList.toggle('down', below);

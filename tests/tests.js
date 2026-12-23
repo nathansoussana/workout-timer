@@ -521,6 +521,35 @@ module.exports = {
     await a.get(() => { document.querySelector('[data-close-sheet]').click(); });
     eq((await closing()).easing, 'ease-in');
   } },
+  'overview: the title of the round stays at the top while scrolling, above the current exercise': { async run(a) {
+    const look = () => a.get(() => {
+      const l = document.querySelector('.ov-list').getBoundingClientRect(), x = l.x + l.width / 2, now = document.querySelector('.ov-row.now').getBoundingClientRect();
+      const top = document.elementFromPoint(x, l.y + 15), title = top.closest('.ov-round');
+      return [title ? title.textContent : '-', title ? Math.round(title.getBoundingClientRect().y - l.y) : '', title ? Math.round(now.y - title.getBoundingClientRect().bottom) : Math.round(now.y - l.y)].join('|');
+    });
+    const exercises = ['A', 'B', 'C', 'D', 'E', 'F'].map((n) => ex(n));
+    await a.open({ edit: false, workouts: [workout({ rounds: 3, exercises })] });
+    const openAt = (round, rank) => a.get(([round, rank]) => {
+      if (!P) startWorkout(workouts[0]);
+      goSeg(P.segs.findIndex((s) => s.type === 'work' && s.round === round && s.rank === rank), performance.now());
+      if (!P.paused) togglePause();
+      if (!P.overview) openOverview();
+    }, [round, rank]);
+    for (const [round, rank] of [[1, 1], [2, 1], [2, 4], [3, 6]]) {
+      await openAt(round, rank);
+      await a.wait(700);
+      eq(await look(), `Tour ${round}|0|0`);
+    }
+    // on défile : le titre est celui du tour que l'on regarde, et « Étape en cours » ramène
+    const scroll = (n) => a.get((n) => { const l = document.querySelector('.ov-list'); l.scrollTop = document.querySelectorAll('.ov-row')[n].offsetTop - 60; }, n);
+    await scroll(3);
+    await a.wait(100);
+    ok((await look()).startsWith('Tour 1|0|'));
+    ok(await a.get(() => document.querySelector('.ov-back').classList.contains('on')));
+    await a.tap('[data-ov-back]');
+    await a.wait(700);
+    eq(await look(), 'Tour 3|0|0');
+  } },
   'overview: taller than the menu, it takes a little longer to open and close on a phone': { async run(a) {
     await a.open({ edit: false });
     const times = (open, close) => a.get(async ([open, close]) => {
@@ -1045,8 +1074,9 @@ module.exports = {
     eq(await bars(4, 30), '100,0,0'); // pendant la pause entre deux tours, le tour fini reste plein
     eq(await bars(4, 60), '100,0,0');
     eq(await bars(5, 16), '100,16,0');
-    await a.tap('[data-overview]'); // le détail est dans la liste
-    eq(await a.get(() => document.querySelector('.ov-sub').textContent), 'Tour 2/3 · Exercice 1/2');
+    await a.tap('[data-overview]'); // le détail est dans la liste ; l'en-tête ne garde que le nom, et « En pause »
+    eq(await a.get(() => document.querySelector('.ov-now').innerText.replace(/\s+/g, ' ').trim()), 'Squats EN PAUSE');
+    eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats');
     await a.key('Escape');
     await a.wait(300);
     const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));

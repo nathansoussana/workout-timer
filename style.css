@@ -687,22 +687,23 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 .player.warn .ov-time { color: var(--warn); }
 .ov-now { min-width: 0; }
-.ov-now strong, .ov-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-now strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-now strong { font-size: 19px; font-weight: 800; }
-.ov-sub, .ov-paused { font-size: 14px; line-height: 1.4; color: var(--muted); }
+.ov-paused { font-size: 14px; line-height: 1.4; color: var(--muted); }
 .ov-paused { display: none; font-weight: 800; letter-spacing: .1em; }
-.player.paused .ov-sub { display: none; }
 .player.paused .ov-paused { display: block; }
 /* très petits écrans : « Ronda 2/3 · Ejercicio 4/7 » tient en entier */
-@media (max-width: 345px) { .ov-head { gap: 12px; padding-left: 16px; padding-right: 58px; } .overview .sheet-close { right: 10px; } .ov-time { font-size: 34px; } .ov-sub { font-size: 13px; } }
+@media (max-width: 345px) { .ov-head { gap: 12px; padding-left: 16px; padding-right: 58px; } .overview .sheet-close { right: 10px; } .ov-time { font-size: 34px; } }
 .ov-list {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; outline: 0; list-style: none; position: relative; z-index: 0;
   padding: 10px 12px calc(env(safe-area-inset-bottom) + 20px);
 }
+.ov-list.rounds { padding-top: 0; }
+/* le titre du tour reste en haut pendant qu'on défile, jusqu'à ce que le suivant le recouvre */
 .ov-round {
-  padding: 18px 12px 6px; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  position: sticky; top: 0; z-index: 1; margin: 0 -12px; background: var(--card);
+  padding: 14px 24px 6px; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
 }
-.ov-round:first-child { padding-top: 6px; }
 .ov-row { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-radius: 14px; font-size: 17px; line-height: 1.25; font-weight: 600; transition: color .3s; }
 .ov-num { flex: none; width: 26px; display: grid; place-items: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color .3s; }
 /* le numéro et la coche sont superposés : l'un s'efface pendant que l'autre apparaît */
