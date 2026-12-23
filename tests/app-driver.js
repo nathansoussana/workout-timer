@@ -72,6 +72,8 @@ class App {
     await this.page.route(/^https:/, (r) => (r.request().url().includes('supabase-js')
       ? r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: cloud ? cloudSupabase(as) : FAKE_SUPABASE })
       : r.abort()));
+    // pas de vrai plein écran : le navigateur de test l'accorde ou non selon les fois, et n'en sort pas avec Échap comme un vrai
+    await this.page.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; });
     await this.page.addInitScript((list) => {
       if (!localStorage.getItem('chrono.workouts.v1')) localStorage.setItem('chrono.workouts.v1', JSON.stringify(list));
     }, workouts);

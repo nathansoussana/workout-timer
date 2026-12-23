@@ -241,6 +241,21 @@ module.exports = {
     await a.tap('#launch');
     eq(await a.get(() => P.w.exercises.map((x) => x.name).join()), 'Corde');
   } },
+  'escape: in full screen, the first one only leaves full screen, the next one closes the workout': { only: 'mouse', async run(a) {
+    await a.open({ edit: false });
+    // en plein écran, Échap appartient au navigateur ; certains l'envoient aussi à la page
+    const full = (on) => a.get((on) => { Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: on ? document.documentElement : null }); }, on);
+    for (const done of [false, true]) {
+      await a.get((done) => { startWorkout(workouts[0]); if (done) finish(performance.now()); }, done);
+      await full(true);
+      await a.key('Escape');
+      eq(await a.inPlayer(), true);
+      await full(false);
+      await a.key('Escape');
+      eq(await a.inPlayer(), false);
+      await a.wait(300);
+    }
+  } },
   'escape: closes the last screen': { only: 'mouse', async run(a) {
     await a.open({ edit: false });
     await a.get(() => { startWorkout(workouts[0]); finish(performance.now()); });
