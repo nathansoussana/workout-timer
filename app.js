@@ -378,6 +378,8 @@ document.addEventListener('pointerdown', (e) => {
   downTarget = e.target;
 }, true);
 
+const isName = (field) => !!field?.matches('#w-name, .ex-name'); // nom de l'entraînement ou d'un exercice
+
 /* Appui long sur − ou + : la valeur défile, de plus en plus vite, jusqu'au relâchement ou à la limite.
    Chaque pas est un clic simulé : il suit le même chemin qu'un toucher. */
 const HOLD_WAIT = 400, HOLD_SLOW = 140, HOLD_FAST = 60, HOLD_STEPS = 8; // en ms ; accélère après HOLD_STEPS pas
@@ -395,7 +397,7 @@ app.addEventListener('pointerdown', (e) => {
   stopHold();
   held = false;
   const btn = e.target.closest(STEPPERS);
-  if (!btn || btn.disabled || e.button > 0 || !e.isPrimary) return;
+  if (!btn || btn.disabled || isName(fieldAtDown) || e.button > 0 || !e.isPrimary) return;
   pressing = true; // pas de redessin par une synchronisation pendant l'appui
   let n = 0;
   const step = () => {
@@ -514,13 +516,17 @@ function renderEdit(id) {
 
   app.onclick = (e) => {
     const tgt = e.target;
-    // une saisie ou une durée en cours : toucher ailleurs la termine, sans rien ouvrir (un bouton ou un champ agit quand même)
-    const field = fieldAtDown;
+    // une saisie ou une durée en cours : toucher ailleurs la termine, sans rien ouvrir. Un bouton agit quand même,
+    // sauf quand on quitte un nom : ce premier toucher ne fait que terminer la saisie
+    const field = downTarget === fieldAtDown ? null : fieldAtDown; // parti du champ : du texte sélectionné à la souris, on y reste
+    const naming = isName(field);
     fieldAtDown = null;
-    const leaving = !!field && !tgt.closest('input, #add-form'); // « + » garde le clavier, pour enchaîner les exercices
+    // depuis le champ d'ajout, « + » garde le clavier, pour enchaîner les exercices
+    const leaving = !!field && !tgt.closest('input') && (naming || !tgt.closest('#add-form'));
     if (leaving) field.blur(); // l'iPhone ne quitte pas toujours le champ de lui-même
     const closing = !!openDur && !tgt.closest('.ex-time');
     if (closing) closeDuration();
+    if (leaving && naming) { e.preventDefault(); return; }
     if ((leaving || closing) && !tgt.closest('button, input')) return;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
