@@ -227,7 +227,7 @@ module.exports = {
     await a.open({ edit: false });
     const lines = async () => (await a.page.locator('.menu-row').allTextContents()).map((s) => s.trim()).join(' | ');
     await a.tap('[data-account]');
-    eq(await lines(), 'CompteSe connecter | Mes séances | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Historique | LangueFrançais');
     await a.tap('[data-page=account]');
     eq(await a.count('input[name=password]'), 1);
     await a.tap('input[name=email]');
@@ -238,9 +238,9 @@ module.exports = {
     eq(await a.count('input[name=password]'), 1);
     eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
     await a.tap('.sheet [data-back]');
-    eq(await lines(), 'CompteSe connecter | Mes séances | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Historique | LangueFrançais');
     await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
-    eq(await lines(), 'Comptemoi@exemple.fr | Mes séances | LangueFrançais');
+    eq(await lines(), 'Comptemoi@exemple.fr | Historique | LangueFrançais');
     await a.tap('[data-page=account]');
     await a.tap('[data-delete-account]');
     eq(await a.count('[data-delete-confirm]'), 1);
@@ -346,7 +346,7 @@ module.exports = {
     for (const [button, name, n] of all) { ok(button && name); eq(n, 5); }
   } },
 
-  /* ---------- Mes séances ---------- */
+  /* ---------- Historique ---------- */
   'sessions: by week, month and year, and back in time': { async run(a) {
     await openSessions(a);
     eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');

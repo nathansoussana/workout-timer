@@ -189,7 +189,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .btn.danger:disabled { background: var(--card2); color: var(--muted); }
 .btn:active { transform: scale(0.97); }
 
-/* ---------- Mes séances ---------- */
+/* ---------- Historique ---------- */
 .sessions .title-sm { margin-right: 56px; }
 .sessions .empty .ico { display: block; width: 52px; height: 52px; margin: 0 auto 16px; stroke-width: 1.5; }
 .seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }

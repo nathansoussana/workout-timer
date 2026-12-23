@@ -1164,7 +1164,7 @@ function moveWorkout(from, to) {
 }
 
 /* =========================================================
-   Mes séances
+   Historique
    Chaque séance terminée est gardée sur cet appareil : { id, at (heure de fin), w (entraînement), name, secs, user }.
    Une séance passée en sautant plus de la moitié du temps prévu ne compte pas.
    user : le compte à qui elle appartient. Après une déconnexion, ses séances ne sont plus affichées, et reviennent à la
@@ -1244,7 +1244,7 @@ function renderSessions({ keep = false } = {}) {
   }
   app.innerHTML = `
     <div class="screen sessions">
-      <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('mySessions')}</h1></header>
+      <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('history')}</h1></header>
       ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">
@@ -2275,7 +2275,7 @@ function syncLabel() {
 }
 
 /* ---------- Menu ----------
-   Un panneau qui monte du bas : la liste (Compte, Mes séances, Langue). « Mes séances » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
+   Un panneau qui monte du bas : la liste (Compte, Historique, Langue). « Historique » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
 let acct = null; // { page: 'menu' | 'account' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
 function openMenu() {
@@ -2298,7 +2298,7 @@ function menuHTML() {
       <div class="menu-list">
         ${row('account', ICON.user, 'account', user ? esc(user.email) : sb ? t('signIn') : '',
           `<i class="dot menu-dot ${lost ? 'lost' : user && syncState === 'error' ? 'err' : ''}"></i>`)}
-        ${row('sessions', ICON.history, 'mySessions', '')}
+        ${row('sessions', ICON.history, 'history', '')}
         ${row('lang', ICON.globe, 'language', LANGS[lang])}
       </div>`;
 }
