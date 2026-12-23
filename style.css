@@ -250,6 +250,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ex-item .del { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); flex: none; }
 .ex-item .del:hover, .ex-item .del:active { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .ex-item .del .ico { width: 19px; height: 19px; }
+/* la corbeille reste à distance du bouton − : écartée sur une pause, cachée pendant le réglage d'un exercice */
+.pause-item .del[data-del-ex] { margin-right: 10px; }
+.ex-item:has(.ex-time.open) .del { visibility: hidden; }
 /* durée d'un exercice : − et + se déplient autour quand on la touche */
 .ex-time { display: flex; align-items: center; flex: none; }
 .ex-time .ex-dur { min-width: 52px; height: 40px; padding: 0 6px; border-radius: 12px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }

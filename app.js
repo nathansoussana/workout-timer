@@ -457,6 +457,11 @@ function renderEdit(id) {
 
   app.onclick = (e) => {
     const tgt = e.target;
+    // une durée en cours de réglage : toucher ailleurs la referme, sans rien ouvrir (un bouton ou un champ agit quand même)
+    if (openDur && !tgt.closest('.ex-time')) {
+      closeDuration();
+      if (!tgt.closest('button, input')) return;
+    }
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
     if (tgt.closest('[data-duplicate]')) { duplicateWorkout(draft); return; }
@@ -519,9 +524,8 @@ function renderEdit(id) {
     if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
     const dupEx = tgt.closest('[data-dup-ex]');
     if (dupEx) { duplicateExercise(dupEx.closest('.ex-row').dataset.id); return; }
-    // une carte balayée, ou une durée en cours de réglage : toucher ailleurs la referme
-    closeSwiped();
-    if (openDur) { openDur = null; updateDurations(); }
+    // une carte balayée : toucher ailleurs la referme, sans rien ouvrir
+    if (closeSwiped()) return;
     const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
@@ -638,6 +642,10 @@ function persist() {
 // Durée de chaque exercice, à droite de son nom. Un toucher fait apparaître − et + autour (un seul exercice à la fois).
 // Mise à jour sur place, sans redessiner la liste. En vert : différente de celle de l'entraînement.
 let openDur = null; // exercice dont on règle la durée
+function closeDuration() { openDur = null; if (draft) updateDurations(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openDur && !P) closeDuration(); });
+// à côté de la page (grand écran), où l'éditeur ne reçoit pas les clics
+document.addEventListener('click', (e) => { if (openDur && !app.contains(e.target) && e.target.isConnected) closeDuration(); });
 function updateDurations() {
   const [lo, hi] = LIMITS.work;
   for (const el of document.querySelectorAll('.ex-time')) {
@@ -715,12 +723,12 @@ function renderExList(animate = true) {
     const swipeDel = `<button class="swipe-btn swipe-dup" data-dup-ex tabindex="-1" aria-label="${t('duplicate')}">${ICON.copy}</button>`
       + `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}
         <div class="ex-time ${ex.id === openDur ? 'open' : ''}">
           <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
           <button class="ex-dur" data-ex-dur></button>
           <button data-estep="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
-        </div>${del}</div></li>`;
+        </div></div></li>`;
     }
     // une pause avant le premier exercice ou après le dernier ne sert à rien
     const unused = first < 0 || i < first || i > last;
@@ -729,12 +737,12 @@ function renderExList(animate = true) {
       <div class="ex-item swipe-face pause-item ${unused ? 'unused' : ''}">
         <span class="num"></span>
         <div class="pause-label">${t('pauseItem')}</div>
+        ${del}
         <div class="pause-step">
           <button data-pstep="-1" aria-label="${t('decrease')}" ${ex.dur <= PAUSE_MIN ? 'disabled' : ''}>${ICON.stepMinus}</button>
           <span>${fmtSet(ex.dur)}</span>
           <button data-pstep="1" aria-label="${t('increase')}" ${ex.dur >= PAUSE_MAX ? 'disabled' : ''}>${ICON.stepPlus}</button>
         </div>
-        ${del}
       </div></li>`;
   }).join('');
   updateSummary();
