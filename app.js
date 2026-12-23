@@ -2044,13 +2044,14 @@ function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
   head.addEventListener('pointercancel', end);
 }
 
-// où l'on en est : « Tour 1 · Exercice 4 / 7 ». Pendant un repos, l'exercice qu'on vient de finir (dans le même tour) ;
+// où l'on en est : « Tour 1/3 · Exercice 4/7 ». Pendant un repos, l'exercice qu'on vient de finir (dans le même tour) ;
 // pendant la préparation, celui où elle mène
 function whereText() {
   const k = P.segs[P.idx].type === 'prep' ? P.idx + 1 : P.idx;
   const at = P.segs.slice(0, k + 1).findLast((x) => x.type === 'work' && x.round === P.segs[k].round)
     ?? P.segs.slice(k + 1).find((x) => x.type === 'work');
-  return (roundsOf(P.w) > 1 ? t('sayRound', { n: at.round }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
+  const rounds = roundsOf(P.w);
+  return (rounds > 1 ? t('roundN', { n: at.round, total: rounds }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
 }
 
 // à chaque changement de phase : l'en-tête, les coches et la ligne en cours

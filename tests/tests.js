@@ -757,7 +757,7 @@ module.exports = {
     eq(await bars(4, 60), '100,0,0'); // la pause entre deux tours finit le morceau
     eq(await bars(5, 16), '100,10,0');
     await a.tap('[data-overview]'); // le détail est dans la liste
-    eq(await a.get(() => document.querySelector('.ov-sub').textContent), 'Tour 2 · Exercice 1 / 2');
+    eq(await a.get(() => document.querySelector('.ov-sub').textContent), 'Tour 2/3 · Exercice 1/2');
     await a.key('Escape');
     await a.wait(300);
     const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));

@@ -21,3 +21,10 @@ Pour chaque chose ajoutée, modifiée ou retirée, penser tout de suite aux racc
 | Chrono | Espace : pause ; ← → : étape d'avant, d'après ; Échap : fermer | glisser vers le haut : aperçu de la séance |
 
 Tenir ce tableau à jour.
+
+## Écriture des textes
+
+Mêmes règles dans les trois langues :
+
+- Une position sur un total s'écrit avec les chiffres collés à la barre : « Tour 2/3 · Exercice 4/7 ».
+- Le point qui sépare deux informations (« · ») et le signe « × » (« 6 exercices × 3 ») gardent leurs espaces.
