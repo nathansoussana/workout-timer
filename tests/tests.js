@@ -21,6 +21,7 @@ async function openSessions(a, list = PAST) {
   await a.tap('[data-page=sessions]');
 }
 const summary = async (a) => [await a.text('.s-nav h2'), ...await a.page.locator('.s-sum b').allTextContents(), await a.count('.s-row')].join(' | ');
+const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation comprise
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
 
@@ -534,6 +535,34 @@ module.exports = {
     await a.tap('.sessions [data-back]');
     eq(await a.count(SHEET), 0);
     eq(await a.count('.w-row'), 1);
+  } },
+  'player: one piece of bar per round, and only the time left': { async run(a) {
+    const bars = (idx, el) => a.get(([i, s]) => {
+      if (i) { goSeg(i, performance.now()); drawProgress(progressPos(s)); }
+      return [...document.querySelectorAll('.p-bar .bar-fill')].map((l) => Math.round(parseFloat(l.getAttribute('x2')))).join();
+    }, [idx, el]);
+    // un tour : 40 + 20 + 40 = 100 s, puis 60 s de pause entre les tours
+    await a.open({ edit: false, workouts: [workout({ rounds: 3, exercises: [ex('Squats'), ex('Burpees')] })] });
+    await a.tap('[data-play]');
+    await a.tap('[data-pp]');
+    eq(await bars(), '0,0,0');
+    eq(await a.text('.p-progress'), '\n      \n      −7:00\n    ');
+    eq(await bars(3, 40), '63,0,0');
+    eq(await bars(4, 60), '100,0,0'); // la pause entre deux tours finit le morceau
+    eq(await bars(5, 16), '100,10,0');
+    await a.tap('[data-overview]'); // le détail est dans la liste
+    eq(await a.get(() => document.querySelector('.ov-sub').textContent), 'Tour 2 · Exercice 1 / 2');
+    await a.key('Escape');
+    await a.wait(300);
+    const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));
+    ok(w[0] === w[1] && w[2] < w[1], w.join());
+    eq(await bars(P_END, 40), '100,100,100');
+  } },
+  'player: a single round has a single bar': { only: 'touch', async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-play]');
+    eq(await a.count('.p-bar'), 1);
+    ok((await a.text('#p-remaining')).startsWith('−2:'));
   } },
   'sessions: empty at first': { async run(a) {
     await openSessions(a, []);

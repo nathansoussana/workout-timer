@@ -460,7 +460,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* « Recommencer » pendant la préparation d'une reprise : sous le cercle, sans le décaler */
 
 .p-progress { width: 100%; max-width: 640px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
-.p-bar { width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
+.p-bars { display: flex; gap: var(--gap); }
+.p-bars > div { flex: 1 1 0; min-width: 0; }
+.p-bar { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
 .p-bar line { stroke-width: 6px; }
 .p-bar .bar-track { stroke: var(--track); }
 .p-bar .bar-fill { stroke: var(--text); }
@@ -468,7 +470,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ring-wrap { border-radius: 50%; cursor: pointer; }
 .ring-wrap > * { pointer-events: none; }
 .p-times {
-  display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; margin-top: 8px;
+  text-align: right; margin-top: 8px;
   font-size: 14px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 

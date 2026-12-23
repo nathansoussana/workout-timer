@@ -1436,6 +1436,9 @@ function startWorkout(w, { enter = true } = {}) {
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
   const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
+  // durée de chaque tour, pour la barre de progression
+  const rounds = [];
+  for (const x of segs) if (x.round) rounds[x.round - 1] = (rounds[x.round - 1] || 0) + x.dur;
   // reprise : une préparation de 10 s est insérée juste avant l'endroit où l'on s'était arrêté
   const pr = getProgress(w);
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
@@ -1462,8 +1465,8 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
     </div>
     <div class="p-progress">
-      ${barSVG('p-bar', 0, 'id="p-bar"')}
-      <div class="p-times"><span id="p-where"></span><span id="p-remaining"></span></div>
+      <div class="p-bars" style="--gap: ${rounds.length > 10 ? 3 : 6}px">${rounds.map((d) => `<div style="flex-grow: ${d}">${barSVG('p-bar', 0)}</div>`).join('')}</div>
+      <div class="p-times" id="p-remaining"></div>
     </div>
     <div class="p-ctrl">
       <button class="icon-btn" data-prev aria-label="${t('previous')}">${ICON.prev}</button>
@@ -1488,7 +1491,7 @@ function startWorkout(w, { enter = true } = {}) {
 
   const now = performance.now();
   P = {
-    w, segs, el,
+    w, segs, el, rounds,
     total: totalSeconds(w), // durée de la séance, sans les préparations (comme sur la carte)
     lastPos: null,
     idx: 0, segStart: now,
@@ -1498,7 +1501,7 @@ function startWorkout(w, { enter = true } = {}) {
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
-      bar: $('#p-bar', el), where: $('#p-where', el), remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
+      bars: [...el.querySelectorAll('.p-bar .bar-fill')], remaining: $('#p-remaining', el), pp: $('[data-pp]', el),
     },
   };
 
@@ -1620,12 +1623,6 @@ function goSeg(i, ts) {
   const pauseLabel = () => t('nextUp', { name: `<b>${esc(t('pauseItem'))}</b>` });
 
   // « Recommencer » est proposé pendant la préparation d'une reprise
-
-  // sous la barre, où l'on en est : « Tour 1 · Exercice 4 / 7 ». Pendant un repos, l'exercice qu'on vient de finir
-  // (dans le même tour) ; pendant la préparation, celui où elle mène
-  const k = seg.type === 'prep' ? i + 1 : i;
-  const at = P.segs.slice(0, k + 1).findLast((x) => x.type === 'work' && x.round === P.segs[k].round) ?? nextWork(k);
-  u.where.textContent = (roundsOf(P.w) > 1 ? t('sayRound', { n: at.round }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
 
   P.el.classList.remove('phase-prep', 'phase-work', 'phase-rest', 'warn');
   P.el.classList.add('phase-' + seg.type);
@@ -1838,12 +1835,21 @@ function bindSheetDrag(head, sheet) {
   head.addEventListener('pointercancel', end);
 }
 
+// où l'on en est : « Tour 1 · Exercice 4 / 7 ». Pendant un repos, l'exercice qu'on vient de finir (dans le même tour) ;
+// pendant la préparation, celui où elle mène
+function whereText() {
+  const k = P.segs[P.idx].type === 'prep' ? P.idx + 1 : P.idx;
+  const at = P.segs.slice(0, k + 1).findLast((x) => x.type === 'work' && x.round === P.segs[k].round)
+    ?? P.segs.slice(k + 1).find((x) => x.type === 'work');
+  return (roundsOf(P.w) > 1 ? t('sayRound', { n: at.round }) + ' · ' : '') + t('exerciseN', { n: at.rank, total: at.count });
+}
+
 // à chaque changement de phase : l'en-tête, les coches et la ligne en cours
 function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
   $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
-  $('.ov-sub', o.el).textContent = P.ui.where.textContent; // où l'on en est : la même ligne que sous la barre
+  $('.ov-sub', o.el).textContent = whereText();
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
   let next = null;
@@ -1938,6 +1944,7 @@ function showBack() {
 }
 
 /* ---------- Barre de progression et temps restant ----------
+   Un morceau par tour, aussi long que lui (le repos qui suit un tour en fait partie) : on voit où l'on en est sans rien lire.
    Elle suit le programme (pas l'horloge) et ignore les préparations :
    pendant celles-ci, elle reste à 0 au début, ou figée là où la séance reprendra. */
 function fmtClock(s) {
@@ -1948,7 +1955,11 @@ function fmtClock(s) {
 function drawProgress(pos) {
   const u = P.ui;
   pos = Math.min(P.total, Math.max(0, pos));
-  u.bar.setAttribute('x2', (P.total ? pos / P.total * 100 : 0).toFixed(2) + '%');
+  let from = 0;
+  P.rounds.forEach((d, k) => {
+    u.bars[k].setAttribute('x2', (Math.min(1, Math.max(0, (pos - from) / d)) * 100).toFixed(2) + '%');
+    from += d;
+  });
   const whole = Math.floor(pos + 1e-6);
   if (whole === P.lastPos) return;
   P.lastPos = whole;
