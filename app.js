@@ -88,6 +88,9 @@ const isPause = (x) => x?.type === 'pause';
 const PAUSE_DEFAULT = 60, PAUSE_STEP = 15, PAUSE_MIN = 15, PAUSE_MAX = 600;
 const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
 // Tours : le circuit est enchaîné w.rounds fois
+// durée d'effort d'un exercice : la sienne si elle a été réglée (dur), sinon celle de l'entraînement
+const workOf = (w, x) => x.dur ?? w.work;
+
 const ROUNDS_MAX = 20;
 const roundsOf = (w) => Math.max(1, w.rounds || 1);
 // pause entre deux tours : de 0 (les tours s'enchaînent) à 5 min, par pas de 15 s
@@ -127,7 +130,7 @@ function plan(w) {
   for (const it of w.exercises) {
     if (isPause(it)) { if (started) pause += it.dur; continue; }
     if (started && (pause || w.rest)) one.push({ type: 'rest', dur: pause || w.rest, pause: pause > 0 }); // repos à 0 : on enchaîne
-    one.push({ type: 'work', dur: w.work, item: it });
+    one.push({ type: 'work', dur: workOf(w, it), item: it });
     started = true;
     pause = 0;
   }
@@ -158,7 +161,7 @@ const loadProgress = () => { try { return JSON.parse(localStorage.getItem(KEY_PR
 const saveProgressMap = (m) => localStorage.setItem(KEY_PROGRESS, JSON.stringify(m));
 // empreinte de ce qui détermine l'enchaînement : si elle change, la position ne correspond plus à rien
 // (le nombre de tours ne s'y ajoute qu'à partir de 2, pour qu'une séance en cours avant leur arrivée reste reprenable)
-const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.id)),
+const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (isPause(x) ? 'p' + x.dur : x.dur ? `${x.id}:${x.dur}` : x.id)),
   ...(roundsOf(w) > 1 ? [roundsOf(w), roundRestOf(w)] : [])]);
 /* La position est aussi partagée entre les appareils du compte (colonne « progress ») : on peut commencer
    une séance sur le téléphone et la reprendre sur l'ordinateur, et inversement.
@@ -374,6 +377,7 @@ function renderEdit(id) {
     if (id !== 'new') { location.hash = '#/'; return; }
     w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, roundRest: ROUND_REST.def, exercises: [], _new: true };
   }
+  if (draft !== w) openDur = null;
   draft = w;
 
   app.innerHTML = `
@@ -472,6 +476,24 @@ function renderEdit(id) {
       renderExList(false);
       return;
     }
+    const estep = tgt.closest('[data-estep]');
+    if (estep) {
+      const ex = draft.exercises.find((x) => x.id === estep.closest('.ex-row').dataset.id);
+      const [lo, hi] = LIMITS.work;
+      const dur = Math.min(hi, Math.max(lo, workOf(draft, ex) + +estep.dataset.estep * STEP));
+      // revenu à la durée de l'entraînement : l'exercice la suit de nouveau
+      if (dur === draft.work) delete ex.dur; else ex.dur = dur;
+      persist();
+      return;
+    }
+    const durBtn = tgt.closest('[data-ex-dur]');
+    if (durBtn) {
+      const id = durBtn.closest('.ex-row').dataset.id;
+      closeSwiped();
+      openDur = openDur === id ? null : id;
+      updateDurations();
+      return;
+    }
     const rd = tgt.closest('[data-rounds]');
     if (rd) {
       draft.rounds = Math.min(ROUNDS_MAX, Math.max(1, roundsOf(draft) + +rd.dataset.rounds));
@@ -497,13 +519,17 @@ function renderEdit(id) {
     if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
     const dupEx = tgt.closest('[data-dup-ex]');
     if (dupEx) { duplicateExercise(dupEx.closest('.ex-row').dataset.id); return; }
-    // une carte balayée : toucher ailleurs la referme
+    // une carte balayée, ou une durée en cours de réglage : toucher ailleurs la referme
     closeSwiped();
+    if (openDur) { openDur = null; updateDurations(); }
     const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
 
+  // régler une durée ne ferme pas le clavier : le nom en cours de saisie reste ouvert, et la liste n'est pas redessinée sous le doigt
+  $('#ex-list').addEventListener('pointerdown', (e) => { if (e.target.closest('.ex-time')) e.preventDefault(); });
   enableRowGestures($('#ex-list'), {
+    ignore: 'button:not(.ex-dur), input', // la durée est au bord de la carte : on peut aussi la balayer ou la soulever de là
     onMove: (from, to) => {
       const [moved] = draft.exercises.splice(from, 1);
       draft.exercises.splice(to, 0, moved);
@@ -609,8 +635,29 @@ function persist() {
   updateSummary();
 }
 
+// Durée de chaque exercice, à droite de son nom. Un toucher fait apparaître − et + autour (un seul exercice à la fois).
+// Mise à jour sur place, sans redessiner la liste. En vert : différente de celle de l'entraînement.
+let openDur = null; // exercice dont on règle la durée
+function updateDurations() {
+  const [lo, hi] = LIMITS.work;
+  for (const el of document.querySelectorAll('.ex-time')) {
+    const ex = draft.exercises.find((x) => x.id === el.closest('.ex-row').dataset.id);
+    if (!ex) continue; // la liste va être redessinée
+    const dur = workOf(draft, ex), open = ex.id === openDur;
+    const btn = $('.ex-dur', el);
+    btn.textContent = fmtSet(dur);
+    btn.setAttribute('aria-label', `${ex.name}, ${t('work')} ${fmtSet(dur)}`);
+    btn.setAttribute('aria-expanded', open);
+    el.classList.toggle('open', open);
+    el.classList.toggle('own', dur !== draft.work);
+    $('[data-estep="-1"]', el).disabled = dur <= lo;
+    $('[data-estep="1"]', el).disabled = dur >= hi;
+  }
+}
+
 function updateSummary() {
   if (!$('#sum-total')) return;
+  updateDurations();
   const n = exercisesOf(draft).length;
   $('#sum-total').textContent = n ? fmtDur(totalSeconds(draft)) : '—';
   $('#sum-detail').textContent = n ? exMeta(draft) : t('addSomeExercises');
@@ -668,7 +715,12 @@ function renderExList(animate = true) {
     const swipeDel = `<button class="swipe-btn swipe-dup" data-dup-ex tabindex="-1" aria-label="${t('duplicate')}">${ICON.copy}</button>`
       + `<button class="swipe-btn swipe-del" data-del-ex tabindex="-1" aria-label="${t('delete')}">${ICON.trash}</button>`;
     if (!isPause(ex)) {
-      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>${del}</div></li>`;
+      return `<li class="ex-row" data-id="${ex.id}">${swipeDel}<div class="ex-item swipe-face"><span class="num">${++num}</span><div class="ex-name">${esc(ex.name)}</div>
+        <div class="ex-time ${ex.id === openDur ? 'open' : ''}">
+          <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
+          <button class="ex-dur" data-ex-dur></button>
+          <button data-estep="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
+        </div>${del}</div></li>`;
     }
     // une pause avant le premier exercice ou après le dernier ne sert à rien
     const unused = first < 0 || i < first || i > last;
@@ -1366,12 +1418,14 @@ function openOverview({ dragged = false } = {}) {
   if (!P || P.done || P.overview) return;
   const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
   const many = roundsOf(P.w) > 1;
+  // les durées ne sont indiquées que si elles changent d'un exercice à l'autre
+  const works = rows.filter((s) => s.type === 'work'), mixed = works.some((s) => s.dur !== works[0].dur);
   let round = 0;
   const items = rows.map((s) => {
     const title = many && s.round !== round ? `<li class="ov-round">${t('sayRound', { n: s.round })}</li>` : '';
     round = s.round;
     return title + (s.type === 'work'
-      ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span></li>`
+      ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span>${mixed ? `<span class="ov-dur">${fmtSet(s.dur)}</span>` : ''}</li>`
       : `<li class="ov-row ov-pause"><span class="ov-num">${ICON.check}</span><span class="ov-name">${t('pauseItem')}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`);
   }).join('');
   const el = document.createElement('div');
