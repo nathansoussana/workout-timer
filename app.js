@@ -371,10 +371,11 @@ function renderHome({ animate = false } = {}) {
    Éditeur
    ========================================================= */
 // Champ en cours de saisie au moment où le doigt (ou la souris) se pose : au clic, il a déjà pu perdre le curseur
-let fieldAtDown = null;
-document.addEventListener('pointerdown', () => {
+let fieldAtDown = null, downTarget = null; // downTarget : là où il s'est posé
+document.addEventListener('pointerdown', (e) => {
   const a = document.activeElement;
-  fieldAtDown = a?.tagName === 'INPUT' && app.contains(a) ? a : null;
+  fieldAtDown = a?.tagName === 'INPUT' ? a : null;
+  downTarget = e.target;
 }, true);
 
 /* Appui long sur − ou + : la valeur défile, de plus en plus vite, jusqu'au relâchement ou à la limite.
@@ -539,7 +540,6 @@ function renderEdit(id) {
     const durBtn = tgt.closest('[data-ex-dur]');
     if (durBtn) {
       const id = durBtn.closest('.ex-row').dataset.id;
-      closeSwiped();
       openDur = openDur === id ? null : id;
       updateDurations();
       return;
@@ -569,8 +569,6 @@ function renderEdit(id) {
     if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
     const dupEx = tgt.closest('[data-dup-ex]');
     if (dupEx) { duplicateExercise(dupEx.closest('.ex-row').dataset.id); return; }
-    // une carte balayée : toucher ailleurs la referme, sans rien ouvrir
-    if (closeSwiped()) return;
     const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
@@ -981,12 +979,15 @@ function setSwipe(row, x, move = '') {
 }
 // où en est la carte, même en plein mouvement
 const swipeX = (row) => new DOMMatrix(getComputedStyle(row.querySelector('.swipe-face')).transform).m41;
+// Une carte balayée : toucher ailleurs la referme, sans rien ouvrir (un bouton ou un champ agit quand même)
 let swallowClick = false;
 document.addEventListener('pointerdown', (e) => {
+  swallowClick = false;
   if (!swiped || e.target.closest('.swipe-btn')) return;
   // le doigt sur la carte ouverte peut la tirer pour la refermer (voir enableRowGestures)
   if (e.pointerType !== 'mouse' && swiped.contains(e.target)) return;
   closeSwiped();
+  if (e.target.closest('button, input')) return;
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 700);
 }, true);
@@ -2207,6 +2208,11 @@ function morphSheet(sheet, h0, swapped) {
 }
 
 function onAccountClick(e) {
+  // pendant une saisie, toucher à côté la termine seulement : ce qui est tapé n'est pas perdu
+  const field = fieldAtDown;
+  fieldAtDown = null;
+  if (field && !e.target.closest('input, button')) { field.blur(); return; }
+  if (e.target === acct.el && downTarget !== acct.el) return; // texte sélectionné à la souris, relâchée hors du panneau
   if (e.target === acct.el || e.target.closest('[data-close-sheet]')) { closeAccount(); return; }
   if (e.target.closest('[data-switch]')) {
     acct.email = acct.el.querySelector('input[name=email]')?.value || acct.email;
