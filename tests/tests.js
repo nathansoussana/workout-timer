@@ -351,7 +351,7 @@ module.exports = {
     await openSessions(a);
     eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
     eq((await a.page.locator('.s-info small').allTextContents()).join(', '), 'Hier, Lundi 21 décembre, Samedi 19 décembre, Mercredi 16 décembre');
-    eq(await a.text('.s-row:nth-child(3) b'), 'Full <b>body');
+    eq(await a.text('.s-item:nth-child(3) b'), 'Full <b>body');
     ok(await a.page.locator('[data-go="1"]').isDisabled());
     await a.tap('[data-go="-1"]');
     eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
@@ -378,6 +378,32 @@ module.exports = {
     eq((await summary(a)).replace(/\s?–\s?/, '-'), '14-20 décembre | 2 | 22 min | 2');
     const [from, to] = await a.get(() => period('week', new Date(2026, 0, 1)).map((d) => d.toDateString()));
     eq(from + ' ' + to, 'Mon Dec 29 2025 Mon Jan 05 2026');
+  } },
+  'sessions: one can be deleted, and brought back': { async run(a) {
+    await openSessions(a);
+    const remove = async () => {
+      if (a.mode === 'touch') { await a.swipe('.s-item .s-info'); ok(await a.isSwiped()); await a.tap('.s-item .swipe-del'); }
+      else { await a.page.hover('.s-item .s-row'); await a.tap('.s-item .hover-trash'); }
+      await a.wait(300);
+    };
+    await remove();
+    eq(await summary(a), 'Décembre 2026 | 3 | 38 min | 3');
+    eq((await a.get(() => loadHistory())).length, 5);
+    await a.tap('.toast button');
+    eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
+    eq(await a.text('.s-info small'), 'Hier');
+    for (let i = 0; i < 4; i++) await remove();
+    eq(await summary(a), 'Décembre 2026 | 0 | 0 min | 0');
+    await a.page.reload();
+    await a.page.waitForSelector('.s-nav');
+    eq(await summary(a), 'Décembre 2026 | 0 | 0 min | 0');
+  } },
+  'sessions: tapping elsewhere closes a swiped one': { only: 'touch', async run(a) {
+    await openSessions(a);
+    await a.swipe('.s-item .s-info');
+    await a.tap('.s-item:nth-child(2) .s-info');
+    eq(await a.isSwiped(), false);
+    eq(await a.count('.s-row'), 4);
   } },
   'sessions: empty at first': { async run(a) {
     await openSessions(a, []);

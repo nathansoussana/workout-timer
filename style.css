@@ -114,7 +114,7 @@ svg { display: block; }
 .w-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Listes de cartes (accueil, éditeur) : chaque rangée = corbeille rouge (derrière)
    + face (devant, qui se décale quand on la balaie vers la gauche) */
-.w-row, .ex-row { position: relative; }
+.w-row, .ex-row, .s-item { position: relative; }
 .swipe-face { position: relative; z-index: 1; touch-action: pan-y; } /* le balayage horizontal est géré par l'app */
 .w-row.dragging, .ex-row.dragging { z-index: 2; }
 .w-row.dragging:not(.dropped) .w-card { box-shadow: var(--shadow); }
@@ -205,6 +205,12 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .s-sum span { color: var(--muted); font-size: 14px; }
 .s-list { display: flex; flex-direction: column; gap: 8px; }
 .s-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow-card, none); text-align: left; }
+.s-item .s-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.s-item .swipe-del { width: 48px; height: 48px; right: 10px; }
+.s-item .swipe-del .ico { width: 21px; height: 21px; }
+.s-item .hover-trash { flex: none; width: 40px; height: 40px; border-radius: 50%; place-items: center; color: var(--faint); }
+.s-item .hover-trash .ico { width: 19px; height: 19px; margin: 0; color: inherit; }
+.s-item .hover-trash:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .s-info { flex: 1; min-width: 0; }
 .s-info b { display: block; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-info small { color: var(--muted); font-size: 14px; }

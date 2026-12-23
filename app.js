@@ -1047,7 +1047,7 @@ function closeSwiped() {
   catchUp();
   return true;
 }
-function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }) {
+function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', drag = true }) {
   let suppressClick = false;
   const muteClick = (ms = 50) => { suppressClick = true; setTimeout(() => { suppressClick = false; }, ms); };
   list.addEventListener('pointerdown', (e) => {
@@ -1058,7 +1058,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
     const wasOpen = row === swiped; // au doigt seulement : la souris l'a déjà refermée
     if (e.target.closest(ignore) && !wasOpen) return;
     const openW = swipeWidth(row);
-    const canDrag = list.children.length > 1;
+    const canDrag = drag && list.children.length > 1;
     let lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0;
     const speed = speedometer();
     speed.add(x0);
@@ -1128,7 +1128,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input' }
       } else { cancel(); if (wasOpen) closeSwiped(); }
     };
     pressing = true;
-    if (!wasOpen) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
+    if (!wasOpen && drag) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -1228,8 +1228,8 @@ function renderSessions({ keep = false } = {}) {
   const all = mySessions(), { unit } = shown;
   const range = period(unit, shown.at), [from, to] = range;
   const list = within(all, range);
-  const card = (tag, attrs, title, sub, value, icon = '') =>
-    `<${tag} class="s-row" ${attrs}><span class="s-info"><b>${title}</b><small>${sub}</small></span><span class="s-val">${value}</span>${icon}</${tag}>`;
+  const card = (tag, attrs, title, sub, value, icon = '', tools = '') =>
+    `<${tag} class="s-row ${tools && 'swipe-face'}" ${attrs}><span class="s-info"><b>${title}</b><small>${sub}</small></span>${tools}<span class="s-val">${value}</span>${icon}</${tag}>`;
   let rows;
   if (unit === 'year') {
     // une ligne par mois où l'on s'est entraîné ; la toucher ouvre ce mois
@@ -1237,7 +1237,10 @@ function renderSessions({ keep = false } = {}) {
       .map((d) => [d, within(list, period('month', d))]).filter(([, l]) => l.length)
       .map(([d, l]) => card('button', `data-month="${+d}"`, fmtDate(d, { month: 'long' }), t('sessions', { n: l.length }), fmtTotal(sumSecs(l)), ICON.forward)).join('');
   } else {
-    rows = list.map((s) => card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs))).join('');
+    // comme les autres cartes : balayée au doigt, ou survolée à la souris, elle montre sa corbeille
+    const trash = (cls, more = '') => `<button class="${cls}" data-del-session ${more} aria-label="${t('deleteSession')}">${ICON.trash}</button>`;
+    rows = list.map((s) => `<div class="s-item" data-id="${s.id}">${trash('swipe-btn swipe-del', 'tabindex="-1"')}${
+      card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
   }
   app.innerHTML = `
     <div class="screen sessions">
@@ -1257,7 +1260,10 @@ function renderSessions({ keep = false } = {}) {
       <p class="s-note">${t('sessionsLocal')}</p>`}
     </div>`;
 
+  if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
   app.onclick = (e) => {
+    const del = e.target.closest('[data-del-session]');
+    if (del) { deleteSession(del.closest('.s-item')); return; }
     const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
     if (e.target.closest('[data-back]')) { location.hash = '#/'; return; }
     const u = e.target.closest('[data-unit]')?.dataset.unit;
@@ -1267,6 +1273,15 @@ function renderSessions({ keep = false } = {}) {
     const month = e.target.closest('[data-month]')?.dataset.month;
     if (month) { show('month', +month); window.scrollTo(0, 0); }
   };
+}
+
+function deleteSession(row) {
+  const all = loadHistory(), gone = all.find((s) => s.id === row.dataset.id);
+  if (!gone || row.inert) return;
+  const redraw = () => { if (!P && location.hash === '#/sessions') renderSessions({ keep: true }); };
+  saveHistory(all.filter((s) => s !== gone));
+  leaveRow(row, redraw);
+  showToast(t('sessionDeleted'), { action: t('undo'), onAction: () => { saveHistory([...loadHistory(), gone]); redraw(); } });
 }
 
 /* =========================================================
