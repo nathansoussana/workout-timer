@@ -886,15 +886,17 @@ module.exports = {
     await a.tap('[data-pp]');
     eq(await bars(), '0,0,0');
     eq(await a.text('.p-progress'), '\n      \n      −7:00\n    ');
-    eq(await bars(3, 40), '63,0,0');
-    eq(await bars(4, 60), '100,0,0'); // la pause entre deux tours finit le morceau
-    eq(await bars(5, 16), '100,10,0');
+    eq(await bars(3, 20), '80,0,0');
+    eq(await bars(3, 40), '100,0,0');
+    eq(await bars(4, 30), '100,0,0'); // pendant la pause entre deux tours, le tour fini reste plein
+    eq(await bars(4, 60), '100,0,0');
+    eq(await bars(5, 16), '100,16,0');
     await a.tap('[data-overview]'); // le détail est dans la liste
     eq(await a.get(() => document.querySelector('.ov-sub').textContent), 'Tour 2/3 · Exercice 1/2');
     await a.key('Escape');
     await a.wait(300);
     const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));
-    ok(w[0] === w[1] && w[2] < w[1], w.join());
+    ok(w.every((x) => Math.abs(x - w[0]) <= 1), w.join()); // la même taille, à l'arrondi près
     eq(await bars(P_END, 40), '100,100,100');
   } },
   'player: a single round has a single bar': { only: 'touch', async run(a) {

@@ -1776,9 +1776,9 @@ function startWorkout(w, { enter = true } = {}) {
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
   const segs = buildSegments(w).map((x, k) => ({ ...x, orig: k }));
-  // durée de chaque tour, pour la barre de progression
-  const rounds = [];
-  for (const x of segs) if (x.round) rounds[x.round - 1] = (rounds[x.round - 1] || 0) + x.dur;
+  // durée de chaque tour, sans la pause qui le suit, pour la barre de progression
+  const rounds = [], between = segs.find((x) => x.roundBreak)?.dur || 0;
+  for (const x of segs) if (!x.roundBreak) rounds[x.round - 1] = (rounds[x.round - 1] || 0) + x.dur;
   // reprise : une préparation de 10 s est insérée juste avant l'endroit où l'on s'était arrêté
   const pr = getProgress(w);
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
@@ -1805,7 +1805,7 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
     </div>
     <div class="p-progress">
-      <div class="p-bars" style="--gap: ${rounds.length > 10 ? 3 : 6}px">${rounds.map((d) => `<div style="flex-grow: ${d}">${barSVG('p-bar', 0)}</div>`).join('')}</div>
+      <div class="p-bars" style="--gap: ${rounds.length > 10 ? 3 : 6}px">${rounds.map(() => `<div>${barSVG('p-bar', 0)}</div>`).join('')}</div>
       <div class="p-times" id="p-remaining"></div>
     </div>
     <div class="p-ctrl">
@@ -1831,7 +1831,7 @@ function startWorkout(w, { enter = true } = {}) {
 
   const now = performance.now();
   P = {
-    w, segs, el, rounds,
+    w, segs, el, rounds, between,
     total: totalSeconds(w), // durée de la séance, sans les préparations (comme sur la carte)
     lastPos: null,
     idx: 0, segStart: now,
@@ -2315,7 +2315,8 @@ function showBack() {
 }
 
 /* ---------- Barre de progression et temps restant ----------
-   Un morceau par tour, aussi long que lui (le repos qui suit un tour en fait partie) : on voit où l'on en est sans rien lire.
+   Un morceau par tour, tous de la même taille : on voit où l'on en est sans rien lire. La pause entre deux tours n'en fait pas
+   partie : le tour fini reste plein, et le suivant commence avec son premier exercice.
    Elle suit le programme (pas l'horloge) et ignore les préparations :
    pendant celles-ci, elle reste à 0 au début, ou figée là où la séance reprendra. */
 function fmtClock(s) {
@@ -2329,7 +2330,7 @@ function drawProgress(pos) {
   let from = 0;
   P.rounds.forEach((d, k) => {
     u.bars[k].setAttribute('x2', (Math.min(1, Math.max(0, (pos - from) / d)) * 100).toFixed(2) + '%');
-    from += d;
+    from += d + P.between;
   });
   const whole = Math.floor(pos + 1e-6);
   if (whole === P.lastPos) return;
