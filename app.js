@@ -344,6 +344,7 @@ function renderHome({ animate = false } = {}) {
           <div class="big">⏱️</div>
           <p>${t('noWorkouts')}</p>
           <button class="btn primary" data-new>${ICON.plus} ${t('createWorkout')}</button>
+          <button class="link-btn" data-example>${t('tryExample')}</button>
         </div>`}
     </div>
     ${workouts.length ? `<button class="fab" data-new aria-label="${t('newWorkout')}">${ICON.plus}</button>` : ''}`;
@@ -361,10 +362,26 @@ function renderHome({ animate = false } = {}) {
     const play = e.target.closest('[data-play]');
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
     if (e.target.closest('[data-account]')) { openAccount(); return; }
+    if (e.target.closest('[data-example]')) { addExample(); return; }
     if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
     const card = e.target.closest('.w-card');
     if (card) location.hash = '#/edit/' + card.dataset.id;
   };
+}
+
+// Entraînement d'exemple, proposé quand la liste est vide : un circuit sans matériel, dont le dernier exercice
+// a sa propre durée. C'est ensuite un entraînement comme les autres ; il s'ouvre pour montrer comment il est fait.
+function addExample() {
+  const names = STRINGS[lang].exampleExercises, now = Date.now();
+  const w = {
+    id: uid(), name: t('exampleName'), work: 30, rest: 15, rounds: 2, roundRest: ROUND_REST.def,
+    exercises: names.map((name, i) => ({ id: uid(), name, ...(i === names.length - 1 ? { dur: 45 } : {}) })),
+    position: topPosition(), createdAt: now, updatedAt: now, dirty: true,
+  };
+  workouts.unshift(w);
+  saveWorkouts();
+  scheduleSync();
+  location.hash = '#/edit/' + w.id;
 }
 
 /* =========================================================

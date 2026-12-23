@@ -164,6 +164,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .empty { text-align: center; padding: 70px 20px; color: var(--muted); }
 .empty .big { font-size: 56px; margin-bottom: 14px; }
 .empty p { margin-bottom: 22px; line-height: 1.5; }
+.empty .link-btn { color: var(--text); font-size: 16px; font-weight: 600; }
 
 .fab {
   position: fixed; right: max(20px, calc(50% - 300px)); bottom: calc(env(safe-area-inset-bottom) + 24px);

@@ -259,6 +259,29 @@ module.exports = {
     ok(await a.inPlayer());
   } },
 
+  /* ---------- Première ouverture ---------- */
+  'example: offered on an empty list, then a workout like any other': { async run(a) {
+    await a.open({ workouts: [], edit: false });
+    await a.tap('[data-example]');
+    await a.wait(200);
+    eq(await a.page.inputValue('#w-name'), 'Circuit découverte');
+    eq(await a.count('.ex-row'), 5);
+    eq(await a.text(dur(5)), '45s');
+    eq(await a.count('.ex-time.own'), 1);
+    eq(await a.get(() => totalSeconds(draft)), 510);
+    await a.page.reload();
+    eq((await a.saved()).length, 1);
+    await a.page.waitForSelector('#launch');
+    await a.tap('[data-back]');
+    eq(await a.count('.w-row'), 1);
+    eq(await a.count('[data-example]'), 0);
+  } },
+  'example: in every language': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [], edit: false });
+    const all = await a.get(() => Object.keys(LANGS).map((l) => [STRINGS[l].tryExample, STRINGS[l].exampleName, STRINGS[l].exampleExercises.length]));
+    for (const [button, name, n] of all) { ok(button && name); eq(n, 5); }
+  } },
+
   /* ---------- Séance ---------- */
   'session: runs to the end with rounds and breaks': { async run(a) {
     await a.open({ workouts: [workout({ rounds: 2, exercises: [ex('Squats'), pause(30), ex('Burpees', 50)] })] });
