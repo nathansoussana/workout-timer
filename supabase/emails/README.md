@@ -15,4 +15,4 @@ Objet, le même pour les deux :
 
 La langue est celle choisie dans l'app (`user_metadata.lang`) ; l'anglais sert pour toutes les autres. `printf` évite une erreur quand un compte n'a pas de langue enregistrée.
 
-Le nom de l'app n'est ni dans l'objet ni dans le texte : l'expéditeur s'appelle déjà « Intervals ». Pas d'image non plus : avec le logo, Apple Mail gardait un fond blanc en mode sombre.
+Le nom de l'app n'est pas dans l'objet : l'expéditeur s'appelle déjà « Intervals ». Pas d'image : avec le logo, Apple Mail gardait un fond blanc en mode sombre.
