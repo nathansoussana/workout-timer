@@ -511,6 +511,42 @@ module.exports = {
     await a.page.waitForSelector('.s-nav');
     eq(await summary(a), 'Décembre 2026 | 0 | 0 min | 0');
   } },
+  'sessions: the whole period follows the finger, less when there is nothing on that side': { only: 'touch', async run(a) {
+    await openSessions(a);
+    const parts = ['.s-nav h2 span', '.s-sum', '.s-viz', '.s-list, .s-none'];
+    const shifts = () => a.get((l) => l.map((s) => { const e = document.querySelector(s); return e && Math.round(new DOMMatrix(getComputedStyle(e).transform).m41); }).join(), parts);
+    // toutes ensemble, et de combien (à peu près : le navigateur retient les premiers pixels du doigt)
+    const together = async (min, max) => {
+      const l = (await shifts()).split(',').filter(Boolean).map(Number);
+      ok(l.length >= 3 && l.every((n) => n === l[0]) && l[0] >= min && l[0] <= max, l.join());
+      return l.length;
+    };
+    const drag = async (dir) => {
+      let [x, y] = await a.center('.s-sum');
+      await a.down(x, y);
+      for (let i = 0; i < 10; i++) await a.move(x += 10 * dir, y);
+    };
+    const drop = async () => { await a.up(); await a.wait(400); };
+    await drag(-1); // vers le futur : rien
+    eq(await together(-12, -9), 4);
+    eq(await a.get(() => new DOMMatrix(getComputedStyle(document.querySelector('[data-go]')).transform).m41), 0);
+    await drop();
+    eq(await shifts(), '0,0,0,0');
+    eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
+    await drag(1);
+    eq(await together(32, 40), 4);
+    ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not get wider');
+    await drop();
+    eq(await shifts(), '0,0,0,0');
+    eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
+    // une année sans séance n'a pas de graphique : le reste bouge quand même
+    await a.get((l) => { saveHistory(l); renderSessions(); }, PAST.slice(-1));
+    await a.tap('[data-unit=year]');
+    await drag(-1);
+    eq(await together(-12, -9), 3);
+    await drop();
+    eq(await summary(a), '2026 | 0 | 0 min | 0');
+  } },
   'sessions: tapping elsewhere closes a swiped one': { only: 'touch', async run(a) {
     await openSessions(a);
     await a.swipe('.s-item .s-info');

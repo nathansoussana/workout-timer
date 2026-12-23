@@ -228,7 +228,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* balayer change de période : le mouvement horizontal est géré par l'app */
 .s-nav, .s-sum, .s-viz { touch-action: pan-y; }
 .s-nav { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 14px; }
-.s-nav h2 { font-size: 18px; font-weight: 700; text-align: center; }
+.s-nav h2 { flex: 1; min-width: 0; overflow: hidden; font-size: 18px; font-weight: 700; text-align: center; } /* le titre qui glisse ne passe pas sur les flèches */
+.s-nav h2 span { display: inline-block; }
+#app:has(> .sessions) { overflow-x: clip; } /* la période qui suit le doigt n'élargit pas la page */
 .s-nav .icon-btn .ico { width: 20px; height: 20px; }
 .s-nav .icon-btn:disabled { opacity: .35; }
 .s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }

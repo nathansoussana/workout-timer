@@ -1293,15 +1293,19 @@ function showDay(day) {
   const tint = 'color-mix(in srgb, var(--work) 28%, var(--card))';
   for (const r of rows) $('.s-row', r).animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: .5 }, {}], { duration: 1400, easing: 'ease-out' });
 }
-// autre période : le graphique arrive du côté où l'on va, et la suite glisse à sa nouvelle place
+// tout ce qui appartient à la période, et bouge donc ensemble ; les flèches et le choix semaine/mois/année restent en place
+const periodParts = () => [...document.querySelectorAll('.s-nav h2 span, .s-sum, .s-viz, .s-list, .s-none')];
+// autre période : elle arrive d'un bloc, du côté où l'on va. Même moment vu de plus près ou de plus loin :
+// le graphique apparaît, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 function slideViz(old, bottom) {
   const viz = $('.s-viz'), end = $('.s-list, .s-none');
-  if (viz) {
-    const dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * 28 : 0;
-    play(viz, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
-    for (const bar of viz.querySelectorAll('i')) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
+  const dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * 28 : 0;
+  for (const el of dx ? periodParts() : viz ? [viz] : []) {
+    play(el, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
   }
+  for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
+  if (dx) return;
   const delta = bottom - end.getBoundingClientRect().top;
   if (delta) play(end, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
 }
@@ -1347,7 +1351,7 @@ function renderSessions({ keep = false } = {}) {
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">
         <button class="icon-btn" data-go="-1" aria-label="${t('earlier')}" ${all.at(-1).at < from ? '' : 'disabled'}>${ICON.back}</button>
-        <h2 aria-live="polite">${periodTitle(unit, range)}</h2>
+        <h2 aria-live="polite"><span>${periodTitle(unit, range)}</span></h2>
         <button class="icon-btn" data-go="1" aria-label="${t('later')}" ${to <= Date.now() ? '' : 'disabled'}>${ICON.forward}</button>
       </div>
       <div class="s-sum">
@@ -1377,14 +1381,14 @@ function renderSessions({ keep = false } = {}) {
   };
 }
 
-/* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Il suit un peu le doigt ;
-   sans rien de ce côté, il résiste et revient. */
+/* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Toute la période
+   suit un peu le doigt ; sans rien de ce côté, elle résiste et revient. */
 const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
 app.addEventListener('pointerdown', (e) => {
   if (location.hash !== '#/sessions' || e.pointerType === 'mouse' || !e.isPrimary || gestureActive) return;
   if (!e.target.closest('.s-viz, .s-nav, .s-sum') || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
-  const x0 = e.clientX, y0 = e.clientY, viz = $('.s-viz'), speed = speedometer();
-  let dx = 0, on = false;
+  const x0 = e.clientX, y0 = e.clientY, speed = speedometer();
+  let dx = 0, on = false, parts = [];
   const button = () => $(`[data-go="${dx > 0 ? -1 : 1}"]`); // vers la droite : la période d'avant
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
@@ -1395,8 +1399,10 @@ app.addEventListener('pointerdown', (e) => {
       if (Math.max(Math.abs(dx), dy) < 10) return;
       if (dy >= Math.abs(dx)) { stop(); return; }
       on = gestureActive = true;
+      parts = periodParts();
     }
-    if (viz) viz.style.transform = `translateX(${dx * (button().disabled ? .12 : .4)}px)`;
+    const shift = `translateX(${dx * (button().disabled ? .12 : .4)}px)`;
+    for (const el of parts) el.style.transform = shift;
   };
   const stop = () => {
     window.removeEventListener('pointermove', move);
@@ -1412,10 +1418,12 @@ app.addEventListener('pointerdown', (e) => {
     if (ev.type === 'pointerup' && !go.disabled && v > -FLICK && (Math.abs(dx) > 60 || (Math.abs(dx) > 25 && v > FLICK))) {
       go.click();
       document.activeElement?.blur?.();
-    } else if (viz) {
-      const from = viz.style.transform;
-      viz.style.transform = '';
-      play(viz, [{ transform: from }, { transform: 'none' }], 260, 'cubic-bezier(.2,.8,.2,1)');
+    } else {
+      for (const el of parts) {
+        const from = el.style.transform;
+        el.style.transform = '';
+        play(el, [{ transform: from }, { transform: 'none' }], 260, 'cubic-bezier(.2,.8,.2,1)');
+      }
     }
     muteNextClick(); // le jour sous le doigt ne s'ouvre pas
     catchUp();
