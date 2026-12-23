@@ -4,24 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#0e1014">
+  <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
   <!-- L'app a son propre thème sombre : Dark Reader (extension, aussi utilisé par d'autres outils) ne doit pas la recolorer,
        sinon la barre de progression et le bouton pause deviennent presque invisibles -->
   <meta name="darkreader-lock">
   <script>
-    // Thème appliqué avant le premier affichage, pour éviter un flash : le choix fait sur cet appareil
-    // (« light » ou « dark »), sinon le réglage du système, suivi en direct.
+    // Thème choisi sur cet appareil (« light » ou « dark »), appliqué avant le premier affichage pour éviter un flash.
+    // Avec « system », rien n'est posé : les balises ci-dessus et style.css suivent l'appareil. Ces signaux standards
+    // (color-scheme, prefers-color-scheme) disent aussi aux extensions comme Noir que l'app a déjà un mode sombre.
     const KEY_THEME = 'chrono.theme.v1';
-    const systemLight = matchMedia('(prefers-color-scheme: light)');
     let theme = 'system';
     try { theme = localStorage.getItem(KEY_THEME) || theme; } catch { /* stockage indisponible */ }
     function applyTheme() {
-      const shown = theme === 'light' || theme === 'dark' ? theme : systemLight.matches ? 'light' : 'dark';
-      document.documentElement.dataset.theme = shown;
-      document.querySelector('meta[name="color-scheme"]').content = shown;
-      document.querySelector('meta[name="theme-color"]').content = shown === 'light' ? '#f3f4f7' : '#0e1014';
+      const root = document.documentElement;
+      const forced = theme === 'light' || theme === 'dark' ? theme : '';
+      if (forced) root.dataset.theme = forced; else delete root.dataset.theme;
+      root.style.colorScheme = forced;
+      for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+        const shown = forced || (m.media.includes('light') ? 'light' : 'dark');
+        m.content = shown === 'light' ? '#f3f4f7' : '#0e1014';
+      }
     }
-    systemLight.addEventListener('change', applyTheme);
     applyTheme();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -32,11 +36,11 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-512.png">
   <title>Intervals</title>
-  <link rel="stylesheet" href="style.css?v=117">
+  <link rel="stylesheet" href="style.css?v=118">
 </head>
 <body>
   <div id="app"></div>
-  <script src="i18n.js?v=117"></script>
-  <script src="app.js?v=117"></script>
+  <script src="i18n.js?v=118"></script>
+  <script src="app.js?v=118"></script>
 </body>
 </html>

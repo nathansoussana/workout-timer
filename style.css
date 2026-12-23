@@ -26,7 +26,36 @@
   color-scheme: dark;
 }
 
-/* Thème clair : data-theme est posé par index.html, selon le choix fait dans l'app ou le réglage de l'appareil */
+/* Thème clair : suit le réglage de l'appareil, sauf si un thème est choisi dans l'app (data-theme, posé par index.html).
+   Les deux blocs doivent rester identiques. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #f3f4f7;
+    --card: #ffffff;
+    --card2: #e9ebf0;
+    --line: #d9dde4;
+    --text: #12141a;
+    --muted: #5d6472;
+    --faint: #828997;
+    --soft: rgba(0,0,0,.06);
+    --track: rgba(0,0,0,.3);
+    --ring-track: rgba(0,0,0,.13);
+    --home-track: 18%;
+    --field: #828997;
+    --seg-on: #ffffff;
+    --toast-link: #60a5fa;
+    --work: #16a34a;
+    --rest: #2563eb;
+    --prep: #cc6d05;
+    --warn: #ea580c;
+    --danger: #dc2626;
+    --on-accent: #ffffff;
+    --shadow: 0 8px 24px rgba(20,25,40,.12);
+    --glow: .16;
+    --shadow-card: 0 1px 3px rgba(20,25,40,.08);
+    color-scheme: light;
+  }
+}
 :root[data-theme="light"] {
   --bg: #f3f4f7;
   --card: #ffffff;
