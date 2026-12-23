@@ -894,6 +894,29 @@ module.exports = {
     eq(await a.count('.s-ghost'), 0);
     eq(await a.count('.sessions'), 0);
   } },
+  'sessions: let go by the finger, the old period leaves for good and never comes back over the new one': { only: 'touch', async run(a) {
+    await openSessions(a);
+    for (const [dir, title] of [[1, 'Novembre 2026'], [-1, 'Décembre 2026']]) {
+      const [x, y] = await a.center('.s-sum'), from = x - dir * 100;
+      await a.down(from, y);
+      for (let i = 1; i <= 12; i++) await a.move(from + dir * i * 14, y);
+      // la place de chaque période à chaque image, jusqu'au bout
+      await a.get(() => {
+        window.seen = [];
+        const at = (r) => document.querySelector(r + ' .s-sum')?.getBoundingClientRect().x ?? null;
+        const f = () => { seen.push([at('#app'), at('.s-ghost'), document.querySelector('#app h2').textContent]); if (seen.length < 70) requestAnimationFrame(f); };
+        requestAnimationFrame(f);
+      });
+      await a.touch('touchEnd');
+      await a.wait(1400);
+      const seen = (await a.get(() => window.seen)).filter((q) => q[2] === title);
+      const ghosts = seen.map((q) => q[1]).filter((q) => q !== null), pages = seen.map((q) => q[0]);
+      ok(ghosts.length > 5, 'both are seen: ' + ghosts.length);
+      ok(ghosts.every((q, i) => !i || (q - ghosts[i - 1]) * dir > -.6), 'the old one only goes away: ' + ghosts.map(Math.round));
+      ok(pages.every((q, i) => !i || (q - pages[i - 1]) * dir > -.6), 'the new one only comes in: ' + pages.map(Math.round));
+      eq(await a.count('.s-ghost'), 0);
+    }
+  } },
   'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
     await openSessions(a);
     await trackpad(a, [...FINGERS, ...coast(60).slice(0, 20), ...FINGERS, ...coast(60)]);

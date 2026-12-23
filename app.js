@@ -1415,7 +1415,7 @@ function leavePeriod({ page, box }, dx, { ms, ease, path, glided }) {
   if (glided) {
     const parts = periodParts(page);
     for (const el of parts) el.style.translate = '';
-    glide(parts, path.map((x) => x - dx));
+    glide(parts, path.map((x) => x - dx), () => ghost.remove()); // retirée dès qu'elle est sortie : remise à sa place, elle couvrirait la nouvelle
   } else for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
