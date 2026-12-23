@@ -370,6 +370,54 @@ function renderHome({ animate = false } = {}) {
 /* =========================================================
    Éditeur
    ========================================================= */
+// Champ en cours de saisie au moment où le doigt (ou la souris) se pose : au clic, il a déjà pu perdre le curseur
+let fieldAtDown = null;
+document.addEventListener('pointerdown', () => {
+  const a = document.activeElement;
+  fieldAtDown = a?.tagName === 'INPUT' && app.contains(a) ? a : null;
+}, true);
+
+/* Appui long sur − ou + : la valeur défile, de plus en plus vite, jusqu'au relâchement ou à la limite.
+   Chaque pas est un clic simulé : il suit le même chemin qu'un toucher. */
+const HOLD_WAIT = 400, HOLD_SLOW = 140, HOLD_FAST = 60, HOLD_STEPS = 8; // en ms ; accélère après HOLD_STEPS pas
+const STEPPERS = '[data-step], [data-estep], [data-rounds], [data-rr]';
+let holdTimer = 0, held = false; // held : des pas ont défilé, le clic du relâchement ne compte pas
+function stopHold() {
+  if (!holdTimer) return;
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  pressing = false;
+  setTimeout(() => { if (!holdTimer) held = false; }, 300);
+  catchUp();
+}
+app.addEventListener('pointerdown', (e) => {
+  stopHold();
+  held = false;
+  const btn = e.target.closest(STEPPERS);
+  if (!btn || btn.disabled || e.button > 0 || !e.isPrimary) return;
+  pressing = true; // pas de redessin par une synchronisation pendant l'appui
+  let n = 0;
+  const step = () => {
+    if (!btn.isConnected || btn.disabled) { stopHold(); return; }
+    held = true;
+    btn.click();
+    n++;
+    // les tours vont peu loin : ils n'accélèrent pas
+    holdTimer = setTimeout(step, n < HOLD_STEPS || btn.dataset.rounds ? HOLD_SLOW : HOLD_FAST);
+  };
+  holdTimer = setTimeout(step, HOLD_WAIT);
+});
+for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, stopHold);
+document.addEventListener('visibilitychange', stopHold);
+app.addEventListener('pointerout', (e) => { if (holdTimer && e.target.closest(STEPPERS) && !e.target.closest(STEPPERS).contains(e.relatedTarget)) stopHold(); });
+app.addEventListener('contextmenu', (e) => { if (e.target.closest(STEPPERS)) e.preventDefault(); });
+app.addEventListener('click', (e) => {
+  if (!held || !e.isTrusted) return;
+  held = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
+
 function renderEdit(id) {
   editorStale = false;
   let w = workouts.find((x) => x.id === id);
@@ -457,11 +505,14 @@ function renderEdit(id) {
 
   app.onclick = (e) => {
     const tgt = e.target;
-    // une durée en cours de réglage : toucher ailleurs la referme, sans rien ouvrir (un bouton ou un champ agit quand même)
-    if (openDur && !tgt.closest('.ex-time')) {
-      closeDuration();
-      if (!tgt.closest('button, input')) return;
-    }
+    // une saisie ou une durée en cours : toucher ailleurs la termine, sans rien ouvrir (un bouton ou un champ agit quand même)
+    const field = fieldAtDown;
+    fieldAtDown = null;
+    const leaving = !!field && !tgt.closest('input, #add-form'); // « + » garde le clavier, pour enchaîner les exercices
+    if (leaving) field.blur(); // l'iPhone ne quitte pas toujours le champ de lui-même
+    const closing = !!openDur && !tgt.closest('.ex-time');
+    if (closing) closeDuration();
+    if ((leaving || closing) && !tgt.closest('button, input')) return;
     if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
     if (tgt.closest('#launch')) { if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
     if (tgt.closest('[data-duplicate]')) { duplicateWorkout(draft); return; }
@@ -524,8 +575,6 @@ function renderEdit(id) {
     if (nameEl) editExerciseName(nameEl);
   };
 
-  // régler une durée ne ferme pas le clavier : le nom en cours de saisie reste ouvert, et la liste n'est pas redessinée sous le doigt
-  $('#ex-list').addEventListener('pointerdown', (e) => { if (e.target.closest('.ex-time')) e.preventDefault(); });
   enableRowGestures($('#ex-list'), {
     ignore: 'button:not(.ex-dur), input', // la durée est au bord de la carte : on peut aussi la balayer ou la soulever de là
     onMove: (from, to) => {
@@ -752,8 +801,11 @@ function editExerciseName(div) {
   const commit = (save) => {
     if (done) return; done = true;
     const v = inp.value.trim();
-    if (save && v) { ex.name = v; persist(); }
-    renderExList();
+    if (save && v) ex.name = v;
+    // le nom reprend sa place sans redessiner la liste : le bouton touché pour quitter la saisie agit du premier coup
+    div.textContent = ex.name;
+    inp.replaceWith(div);
+    if (save && v) persist();
   };
   inp.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(true); }

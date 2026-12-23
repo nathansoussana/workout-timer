@@ -253,6 +253,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* la corbeille ne côtoie jamais le bouton − : elle est cachée pendant le réglage d'une durée */
 .ex-item:has(.ex-time.open) .del { visibility: hidden; }
 /* durée d'un exercice ou d'une pause : − et + se déplient autour quand on la touche */
+:is([data-step], [data-estep], [data-rounds], [data-rr], .ex-dur) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } /* appui long */
 .ex-time { display: flex; align-items: center; flex: none; }
 .ex-time .ex-dur { min-width: 52px; height: 40px; padding: 0 6px; border-radius: 12px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
 .ex-time.own .ex-dur { color: var(--work); font-weight: 700; }
