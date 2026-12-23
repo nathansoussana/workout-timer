@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { workout, ex, pause } = require('./app-driver');
+const { Cloud, workout, ex, pause } = require('./app-driver');
 const eq = assert.strictEqual, ok = assert.ok;
 
 const row = (n) => `.ex-row:nth-child(${n})`;
@@ -436,6 +436,88 @@ module.exports = {
     await a.tap('.s-item:nth-child(2) .s-info');
     eq(await a.isSwiped(), false);
     eq(await a.count('.s-row'), 4);
+  } },
+  'history sync: shared between devices, and what was there before is sent': { async run(a) {
+    const cloud = new Cloud(), b = await a.another();
+    await a.page.addInitScript((l) => { if (!localStorage.getItem('chrono.history.v1')) localStorage.setItem('chrono.history.v1', JSON.stringify(l)); }, PAST);
+    await a.open({ edit: false, cloud });
+    await a.sync();
+    eq(cloud.tables.sessions.length, 6);
+    await b.open({ edit: false, cloud, workouts: [] });
+    await b.sync();
+    const list = (x) => x.get(() => mySessions().map((s) => [s.id, s.at, s.name, s.secs, s.w].join()).join(' '));
+    eq(await list(b), await list(a));
+    // finie sur l'un, vue sur l'autre, dont la page est ouverte
+    await a.get(() => { location.hash = '#/sessions'; });
+    await b.get(() => addSession(workouts[0], 60, Date.now()));
+    await b.sync();
+    await a.sync();
+    eq(await a.get(() => mySessions().length), 7);
+    ok((await a.page.locator('.s-info b').allTextContents()).includes('Full body'));
+    eq(await a.count('.s-note'), 0);
+    // supprimée sur l'un, partie sur l'autre, et elle n'y revient pas
+    await a.get(() => { deleteSession(document.querySelector('.s-item')); });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    eq(await b.get(() => mySessions().length), 6);
+    eq(cloud.tables.sessions.length, 6);
+    // annulée après l'envoi de la suppression : elle revient partout
+    await a.tap('.toast button');
+    await a.sync();
+    await b.sync();
+    eq(await b.get(() => mySessions().length), 7);
+    eq(b.errors.join(), '');
+  } },
+  'history sync: a failure loses nothing and is retried': { only: 'mouse', async run(a) {
+    const cloud = new Cloud();
+    await a.open({ edit: false, cloud });
+    await a.sync();
+    cloud.down = 'sessions';
+    await a.get(() => addSession(workouts[0], 60, Date.now()));
+    await a.sync();
+    eq(await a.get(() => syncState), 'error');
+    eq(await a.get(() => mySessions().length), 1);
+    await a.get(() => { openMenu(); showPage('account'); });
+    await a.tap('[data-signout]'); // refusé : cette séance serait perdue
+    ok(await a.get(() => !!user));
+    cloud.down = null;
+    await a.sync();
+    eq(await a.get(() => syncState), 'ok');
+    eq(cloud.tables.sessions.length, 1);
+    await a.tap('[data-signout]');
+    await a.wait(300);
+    eq(await a.get(() => loadHistory().length + ' ' + owner()), '0 null');
+    eq(cloud.tables.sessions.length, 1);
+  } },
+  'history sync: each account only gets its own': { only: 'mouse', async run(a) {
+    const cloud = new Cloud(), b = await a.another();
+    await a.open({ edit: false, cloud });
+    await b.open({ edit: false, cloud, as: 'autre', workouts: [] });
+    await a.get(() => addSession(workouts[0], 60, Date.now()));
+    await a.sync();
+    await b.sync();
+    eq(await b.get(() => loadHistory().length), 0);
+  } },
+  'history sync: a session finished or deleted during the exchange is kept or stays deleted': { only: 'mouse', async run(a) {
+    const cloud = new Cloud();
+    await a.open({ edit: false, cloud });
+    await a.sync();
+    await a.get(() => { addSession(workouts[0], 60, 1e12); });
+    const call = cloud.call.bind(cloud);
+    let once = true;
+    cloud.call = async (q) => {
+      const res = call(q);
+      if (once && q.op === 'upsert' && q.table === 'sessions') {
+        once = false;
+        await a.get(() => { const s = mySessions()[0]; saveHistory([]); saveHistoryDeletes([s.id]); addSession(workouts[0], 90, 2e12); });
+      }
+      return res;
+    };
+    await a.sync();
+    await a.sync();
+    eq(await a.get(() => mySessions().map((s) => s.secs).join()), '90');
+    eq(cloud.tables.sessions.map((s) => s.secs).join(), '90');
   } },
   'sessions: empty at first': { async run(a) {
     await openSessions(a, []);

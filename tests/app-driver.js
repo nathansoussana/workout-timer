@@ -7,6 +7,51 @@ const FAKE_SUPABASE = `export const createClient = () => ({ auth: {
   signInWithPassword: async () => ({ data: {}, error: { message: 'Invalid login credentials' } }),
 } })`;
 
+/* Un faux compte partagé par plusieurs appareils : les tables vivent dans le test (cloud.tables), chaque requête
+   de l'app y arrive par cloudCall. Comme le vrai service, il limite le nombre de lignes par réponse. */
+class Cloud {
+  constructor() { this.tables = { workouts: [], sessions: [] }; this.maxRows = 3; this.down = null; this.calls = []; }
+  call({ table, op, rows, filters, count, me }) {
+    this.calls.push(op + ' ' + table);
+    if (this.down === table) return { data: null, error: { message: 'down' } };
+    const all = this.tables[table], key = (r) => r.user_id + '/' + r.id;
+    const hit = all.filter((r) => r.user_id === me && filters.every(([f, k, v]) => (f === 'eq' ? r[k] === v : f === 'gt' ? r[k] > v : v.includes(r[k]))));
+    if (op === 'select') {
+      hit.sort((a, b) => (a.id < b.id ? -1 : 1));
+      return { data: hit.slice(0, this.maxRows), error: null, count: count ? hit.length : null };
+    }
+    if (op === 'delete') this.tables[table] = all.filter((r) => !hit.includes(r));
+    if (op === 'update') for (const r of hit) Object.assign(r, rows);
+    if (op === 'upsert') {
+      for (const r of rows.map((x) => ({ user_id: me, ...x }))) {
+        const old = all.find((x) => key(x) === key(r));
+        if (!old) all.push(r); else if (table === 'workouts') Object.assign(old, r);
+      }
+    }
+    return { data: hit, error: null };
+  }
+}
+const cloudSupabase = (me) => `
+  const session = { user: { id: '${me}', email: '${me}@exemple.fr', user_metadata: { lang: 'fr' } } };
+  const query = (table) => {
+    const q = { table, op: 'select', filters: [], me: '${me}' }, b = {
+      select: (_c, o) => { q.count = !!o?.count; return b; },
+      delete: () => { q.op = 'delete'; return b; },
+      update: (rows) => { q.op = 'update'; q.rows = rows; return b; },
+      upsert: (rows) => { q.op = 'upsert'; q.rows = rows; return b; },
+      eq: (k, v) => { q.filters.push(['eq', k, v]); return b; }, gt: (k, v) => { q.filters.push(['gt', k, v]); return b; },
+      in: (k, v) => { q.filters.push(['in', k, v]); return b; }, or: () => b, order: () => b,
+      then: (ok, ko) => cloudCall(q).then(ok, ko),
+    };
+    return b;
+  };
+  const channel = { on: () => channel, subscribe: () => channel, state: 'joined' };
+  export const createClient = () => ({ from: query, channel: () => channel, removeChannel() {}, rpc: async () => ({ error: null }), auth: {
+    getSession: async () => ({ data: { session } }), getUser: async () => ({ data: session }), updateUser: async () => ({}),
+    onAuthStateChange(cb) { window.authChange = cb; },
+    signOut: async () => { window.authChange('SIGNED_OUT', null); return {}; },
+  } });`;
+
 const ex = (name, dur) => ({ id: 'id-' + name, name, ...(dur ? { dur } : {}) });
 const pause = (dur) => ({ id: 'pause', type: 'pause', dur });
 const workout = (o = {}) => ({
@@ -22,9 +67,10 @@ class App {
   }
 
   // ouvre l'accueil avec ces entraînements, puis l'éditeur du premier (sauf edit: false)
-  async open({ workouts = [workout()], edit = true } = {}) {
+  async open({ workouts = [workout()], edit = true, cloud = null, as = 'moi' } = {}) {
+    if (cloud) await this.page.exposeFunction('cloudCall', (q) => cloud.call(q));
     await this.page.route(/^https:/, (r) => (r.request().url().includes('supabase-js')
-      ? r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FAKE_SUPABASE })
+      ? r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: cloud ? cloudSupabase(as) : FAKE_SUPABASE })
       : r.abort()));
     await this.page.addInitScript((list) => {
       if (!localStorage.getItem('chrono.workouts.v1')) localStorage.setItem('chrono.workouts.v1', JSON.stringify(list));
@@ -36,6 +82,13 @@ class App {
       await this.page.waitForSelector('#w-name');
     }
   }
+
+  // un deuxième appareil, avec son propre stockage
+  async another() {
+    const context = await this.page.context().browser().newContext({ locale: 'fr-FR', serviceWorkers: 'block' });
+    return new App(await context.newPage(), 'mouse', this.url);
+  }
+  sync() { return this.get(() => syncFully()); }
 
   wait(ms) { return this.page.waitForTimeout(ms); }
   key(k) { return this.page.keyboard.press(k); }
@@ -85,4 +138,4 @@ class App {
   inPlayer() { return this.get(() => !!P); }
 }
 
-module.exports = { App, workout, ex, pause };
+module.exports = { App, Cloud, workout, ex, pause };

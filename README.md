@@ -9,9 +9,9 @@ A simple interval workout timer that runs in the browser and can be installed on
 - Workouts made of exercises, work and rest durations, breaks and rounds; any exercise can have its own duration
 - Full-screen timer with a progress ring, countdown beeps and vibration
 - Overview of the current session: past, current and upcoming exercises
-- History of finished sessions by week, month or year, kept on the device
+- History of finished sessions by week, month or year
 - Resume a session where you left off, even on another device
-- Optional account to sync workouts across devices; works offline and without an account
+- Optional account to sync workouts and history across devices; works offline and without an account
 - English, French or German; light, dark or system theme
 
 ## Install on a phone
@@ -21,7 +21,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 
 ## How it works
 
-Plain HTML, CSS and JavaScript, no build step, hosted on GitHub Pages. A service worker (`sw.js`) keeps the app available offline. Accounts and sync use [Supabase](https://supabase.com): a `workouts` table protected by Row Level Security, so the key in `app.js` is meant to be public.
+Plain HTML, CSS and JavaScript, no build step, hosted on GitHub Pages. A service worker (`sw.js`) keeps the app available offline. Accounts and sync use [Supabase](https://supabase.com): a `workouts` table and a `sessions` table ([`supabase/sessions.sql`](supabase/sessions.sql)), both protected by Row Level Security, so the key in `app.js` is meant to be public.
 
 ## Run locally
 

@@ -315,7 +315,7 @@ function refreshHome() {
   if (onCard()) homeStale = true; else renderHome();
 }
 // appelé à la fin d'un geste (accueil ou éditeur) : laisse d'abord la carte finir son mouvement
-function catchUp() { setTimeout(() => { if (homeStale) refreshHome(); redrawEditor(); }, 400); }
+function catchUp() { setTimeout(() => { if (homeStale) refreshHome(); if (sessionsStale) refreshSessions(); redrawEditor(); }, 400); }
 
 function renderHome({ animate = false } = {}) {
   homeStale = false;
@@ -1174,6 +1174,10 @@ function moveWorkout(from, to) {
 const KEY_HISTORY = 'chrono.history.v1', KEY_OWNER = 'chrono.owner.v1';
 const loadHistory = () => { try { return JSON.parse(localStorage.getItem(KEY_HISTORY)) || []; } catch { return []; } };
 const saveHistory = (list) => { try { localStorage.setItem(KEY_HISTORY, JSON.stringify(list)); } catch { /* plus de place */ } };
+// suppressions à envoyer au compte
+const KEY_HISTORY_DELETES = 'chrono.history.deleted.v1';
+const loadHistoryDeletes = () => { try { return JSON.parse(localStorage.getItem(KEY_HISTORY_DELETES)) || []; } catch { return []; } };
+const saveHistoryDeletes = (ids) => localStorage.setItem(KEY_HISTORY_DELETES, JSON.stringify(ids));
 // gardé à part de « user », inconnu hors ligne ou quand la session a expiré
 const owner = () => localStorage.getItem(KEY_OWNER);
 const mySessions = () => loadHistory().filter((s) => (s.user ?? null) === owner()).sort((a, b) => b.at - a.at);
@@ -1184,6 +1188,7 @@ function ownHistory() {
 }
 function addSession(w, secs, at) {
   saveHistory([...loadHistory(), { id: uid(), at: Math.round(at), w: w.id, name: w.name || t('untitled'), secs: Math.round(secs), user: owner() }]);
+  scheduleSync();
 }
 
 // Périodes : début (compris) et fin (non comprise) de la semaine, du mois ou de l'année qui contient ce jour
@@ -1222,7 +1227,17 @@ function fmtTotal(secs) {
 const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
 
 let shown = null; // période affichée : { unit, at }
+// redessin demandé par une synchronisation : comme sur l'accueil, jamais sous le doigt ni quand une séance est balayée
+let sessionsStale = false;
+function refreshSessions() {
+  if (P || location.hash !== '#/sessions') return;
+  if (onCard()) { sessionsStale = true; return; }
+  const y = window.scrollY;
+  renderSessions({ keep: true });
+  window.scrollTo(0, y);
+}
 function renderSessions({ keep = false } = {}) {
+  sessionsStale = false;
   draft = null;
   swiped = null;
   if (!keep || !shown) shown = { unit: 'month', at: Date.now() };
@@ -1258,7 +1273,7 @@ function renderSessions({ keep = false } = {}) {
         <div><b>${fmtTotal(sumSecs(list))}</b><span>${t('trainingTime')}</span></div>
       </div>
       ${rows ? `<div class="s-list">${rows}</div>` : `<p class="s-none">${t('noneInPeriod')}</p>`}
-      <p class="s-note">${t('sessionsLocal')}</p>`}
+      ${owner() ? '' : `<p class="s-note">${t('sessionsLocal')}</p>`}`}
     </div>`;
 
   if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
@@ -1281,8 +1296,14 @@ function deleteSession(row) {
   if (!gone || row.inert) return;
   const redraw = () => { if (!P && location.hash === '#/sessions') renderSessions({ keep: true }); };
   saveHistory(all.filter((s) => s !== gone));
+  if (gone.user) { saveHistoryDeletes([...loadHistoryDeletes(), gone.id]); scheduleSync(); }
   leaveRow(row, redraw);
-  showToast(t('sessionDeleted'), { action: t('undo'), onAction: () => { saveHistory([...loadHistory(), gone]); redraw(); } });
+  showToast(t('sessionDeleted'), { action: t('undo'), onAction: () => {
+    saveHistoryDeletes(loadHistoryDeletes().filter((id) => id !== gone.id)); // pas encore envoyée : on l'oublie
+    saveHistory([...loadHistory(), { ...gone, synced: false }]); // déjà envoyée : la séance repart dans le compte
+    redraw();
+    scheduleSync();
+  } });
 }
 
 /* =========================================================
@@ -2139,15 +2160,20 @@ async function initAuth() {
    suppression) déclenche une synchronisation ici, en une seconde environ.
    Les insertions et modifications ne parviennent qu'au propriétaire (règles RLS) ; le filtre
    sur user_id (avec « replica identity full » côté base) limite aussi les suppressions aux siennes. */
-let rtChannel = null;
+let rtChannel = null, rtSessions = null;
 function startRealtime() {
-  if (rtChannel) { sb.removeChannel(rtChannel); rtChannel = null; }
+  for (const c of [rtChannel, rtSessions]) if (c) sb.removeChannel(c);
+  rtChannel = rtSessions = null;
   if (!sb || !user) return;
   rtChannel = sb.channel('workouts-' + user.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'workouts', filter: `user_id=eq.${user.id}` },
       () => scheduleSync(400))
     // à chaque (re)connexion, on rattrape ce qui a pu changer pendant la coupure
     .subscribe((status) => { if (status === 'SUBSCRIBED') scheduleSync(0); });
+  rtSessions = sb.channel('sessions-' + user.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions', filter: `user_id=eq.${user.id}` },
+      () => scheduleSync(400))
+    .subscribe();
 }
 
 // filet de sécurité : tant que l'app est à l'écran, une resynchronisation toutes les 30 s,
@@ -2209,9 +2235,11 @@ async function sync() {
     const before = draft && !draft._new ? JSON.stringify(toRow(draft)) : null;
     mergeRemote([...rows.values()]);
     saveWorkouts();
-    setSyncState('ok');
     if (!location.hash.startsWith('#/edit/')) refreshHome();
     else if (!P && before) refreshEditor(before);
+    // 6. historique
+    await syncHistory();
+    setSyncState('ok');
   } catch (e) {
     console.warn('Sync failed', e);
     setSyncState('error');
@@ -2219,6 +2247,47 @@ async function sync() {
     syncing = false;
     if (syncAgain) { syncAgain = false; sync(); }
   }
+}
+
+// Historique : une séance ne se modifie pas, elle est seulement ajoutée ou supprimée.
+async function syncHistory() {
+  const me = user?.id;
+  if (!me) return;
+  const check = ({ data, error }) => { if (error) throw error; return data; };
+  const dels = loadHistoryDeletes();
+  if (dels.length) {
+    check(await sb.from('sessions').delete().in('id', dels));
+    saveHistoryDeletes(loadHistoryDeletes().filter((id) => !dels.includes(id)));
+  }
+  // Lecture page par page : le serveur limite le nombre de lignes par réponse, et une séance
+  // manquante serait prise pour une séance supprimée ailleurs.
+  const remote = new Map();
+  for (let last = null, more = true; more;) {
+    let q = sb.from('sessions').select('id,finished_at,workout_id,name,secs', { count: 'exact' });
+    if (last !== null) q = q.gt('id', last);
+    const res = await q.order('id');
+    const rows = check(res);
+    for (const r of rows) remote.set(r.id, { id: r.id, at: Date.parse(r.finished_at), w: r.workout_id, name: r.name, secs: r.secs, user: me, synced: true });
+    last = rows.at(-1)?.id;
+    more = rows.length > 0 && rows.length < res.count;
+  }
+  const fresh = loadHistory().filter((s) => s.user === me && !s.synced && !remote.has(s.id));
+  if (fresh.length) {
+    check(await sb.from('sessions').upsert(
+      fresh.map((s) => ({ user_id: me, id: s.id, finished_at: new Date(s.at).toISOString(), workout_id: s.w, name: s.name, secs: s.secs })),
+      { onConflict: 'user_id,id', ignoreDuplicates: true }));
+    for (const s of fresh) remote.set(s.id, { ...s, synced: true });
+  }
+  if (user?.id !== me) return; // déconnecté entre-temps
+  // fusion avec l'état actuel : une séance a pu être finie ou supprimée ici pendant l'échange
+  const gone = new Set(loadHistoryDeletes()), before = loadHistory();
+  const others = before.filter((s) => s.user !== me);
+  const waiting = before.filter((s) => s.user === me && !s.synced && !remote.has(s.id));
+  const mine = [...remote.values()].filter((s) => !gone.has(s.id));
+  const ids = (list) => list.filter((s) => s.user === me).map((s) => s.id).sort().join();
+  const after = [...others, ...mine, ...waiting];
+  saveHistory(after);
+  if (ids(before) !== ids(after)) refreshSessions();
 }
 
 // L'éditeur est ouvert sur un entraînement modifié depuis un autre appareil : on le redessine,
@@ -2564,7 +2633,8 @@ async function signOut() {
   acct.busy = true; acct.error = ''; renderAccount();
   // tout doit être dans le compte avant de vider cet appareil : sinon, on reste connecté
   await syncFully();
-  const unsaved = loadDeletes().length || workouts.some((w) => w.dirty || !w.synced);
+  const unsaved = loadDeletes().length || workouts.some((w) => w.dirty || !w.synced)
+    || loadHistoryDeletes().length || mySessions().some((s) => !s.synced);
   // seulement cet appareil : par défaut, Supabase fermerait aussi la session de tous les autres appareils
   const { error } = unsaved ? {} : await sb.auth.signOut({ scope: 'local' });
   if (unsaved || error) {
@@ -2583,7 +2653,10 @@ function clearDevice() {
   workouts = [];
   saveWorkouts();
   localStorage.removeItem(KEY_PROGRESS);
-  localStorage.removeItem(KEY_OWNER); // ses séances restent gardées, mais cachées jusqu'à sa reconnexion
+  // ses séances aussi ; une qui n'aurait pas pu être envoyée reste gardée, cachée jusqu'à sa reconnexion
+  saveHistory(loadHistory().filter((s) => !s.synced || s.user !== owner()));
+  saveHistoryDeletes([]);
+  localStorage.removeItem(KEY_OWNER);
   saveDeletes([]);
   closeAccount();
   route();
