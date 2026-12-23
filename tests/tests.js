@@ -521,6 +521,22 @@ module.exports = {
     await a.get(() => { document.querySelector('[data-close-sheet]').click(); });
     eq((await closing()).easing, 'ease-in');
   } },
+  'overview: taller than the menu, it takes a little longer to open and close on a phone': { async run(a) {
+    await a.open({ edit: false });
+    const times = (open, close) => a.get(async ([open, close]) => {
+      const ms = (sel) => { const e = document.querySelector(sel); return [e, e.parentElement].map((x) => Math.round(parseFloat(getComputedStyle(x).animationDuration) * 1000)).join('+'); };
+      window.eval(open);
+      const up = ms('.sheet-backdrop:not(.closing) .sheet');
+      document.querySelector(close).click();
+      const down = ms('.closing .sheet');
+      await new Promise((r) => { setTimeout(r, 270); });
+      const left = document.querySelectorAll('.closing .sheet').length; // jamais retiré avant la fin
+      await new Promise((r) => { setTimeout(r, 200); });
+      return [up, down, left, document.querySelectorAll('.sheet').length].join(' ');
+    }, [open, close]);
+    eq(await times('openMenu()', '[data-close-sheet]'), '320+300 240+240 0 0');
+    eq(await times('startWorkout(workouts[0]); openOverview()', '.overview [data-close-sheet]'), a.mode === 'touch' ? '420+400 320+320 1 0' : '320+300 240+240 0 0');
+  } },
   'menu: a panel starts at the speed of the finger, slow or fast': { only: 'touch', async run(a) {
     await a.open({ edit: false });
     const start = (left, v) => a.get(([left, v]) => { // vitesse de départ de la courbe, en px par ms

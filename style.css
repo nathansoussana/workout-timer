@@ -741,6 +741,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @keyframes backdrop-out { to { background-color: transparent; } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 599px) {
+  /* bien plus haut que les autres : plus de temps, pour ne pas paraître plus rapide (fermeture : sheetOutMs dans app.js) */
+  .overview.enter { animation-duration: .42s; }
+  .sheet-backdrop:has(.overview.enter) { animation-duration: .4s; }
   .ov-head { touch-action: none; padding-top: 24px; }
   .ov-head::before, .sheet:not(.overview)::before {
     content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--faint);

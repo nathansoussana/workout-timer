@@ -48,6 +48,8 @@ function fadeAway(el, ms) {
   setTimeout(() => el.remove(), ms);
 }
 const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
+// l'aperçu, bien plus haut que les autres panneaux, prend plus de temps pour ne pas paraître plus rapide (au centre, il se déplace à peine)
+const sheetOutMs = (el) => ($('.overview', el) && !wideScreen() ? 320 : SHEET_OUT_MS);
 
 // Barre de progression en traits SVG, et non en couleurs de fond : les extensions qui assombrissent les pages
 // (Noir, Dark Reader…) foncent les fonds clairs, et la barre devenait invisible ; elles gardent les traits visibles.
@@ -2280,27 +2282,27 @@ function bindSwipeUp(el) {
     pull = null;
     if (P?.overview !== o) return;
     const open = e.type === 'touchend' && v > -FLICK && (up > PULL || (up > 30 && v > FLICK));
-    if (open) raiseSheet(sheet); else { closeOverview({ gaveUp: true }); keepMomentum(o.el, up, -v, 300); }
+    if (open) raiseSheet(sheet); else { closeOverview(); keepMomentum(o.el, up, -v); }
   };
   el.addEventListener('touchend', end, passive);
   el.addEventListener('touchcancel', end, passive);
 }
 
-function closeOverview({ gaveUp = false } = {}) {
+function closeOverview() {
   if (!P?.overview) return;
   const { el, opener } = P.overview;
   P.overview = null;
   syncLayers();
   if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
-  // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
-  const ms = gaveUp ? 300 : SHEET_OUT_MS;
+  // le panneau redescend, sans bloquer le chrono
+  const ms = sheetOutMs(el);
   el.style.setProperty('--out', ms + 'ms');
   fadeAway(el, ms);
 }
 
 // lâché par le doigt, un panneau repart à la vitesse du doigt, puis finit de descendre en douceur
 // (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse vers le bas, en px par ms ; max : durée la plus longue)
-function keepMomentum(el, left, v, max = SHEET_OUT_MS) {
+function keepMomentum(el, left, v, max = sheetOutMs(el)) {
   const speed = Math.max(v, 0), ms = Math.max(120, Math.min(max, 1.5 * left / Math.max(speed, .01)));
   const slope = Math.min(1.5, speed * ms / Math.max(left, 1)); // pente de départ de la courbe : 1 = vitesse moyenne
   el.style.setProperty('--out', ms + 'ms');
