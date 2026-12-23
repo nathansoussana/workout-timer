@@ -107,7 +107,8 @@ svg { display: block; }
 /* − et + des réglages : taille proportionnée au cercle */
 .ico.pm { width: 46%; height: 46%; stroke-width: 2.6; }
 
-#app { min-height: 100%; } /* page courte : l'espace vide du bas reçoit aussi les touchers */
+/* min-height : page courte, l'espace vide du bas reçoit aussi les touchers ; clip : une page ou une période qui glisse n'élargit pas l'écran */
+#app { min-height: 100%; overflow-x: clip; }
 .screen {
   min-height: 100%;
   max-width: 640px;
@@ -230,7 +231,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .s-nav { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 14px; }
 .s-nav h2 { flex: 1; min-width: 0; overflow: hidden; font-size: 18px; font-weight: 700; text-align: center; } /* le titre qui glisse ne passe pas sur les flèches */
 .s-nav h2 span { display: inline-block; }
-#app:has(> .sessions) { overflow-x: clip; } /* la période qui suit le doigt n'élargit pas la page */
 .s-nav .icon-btn .ico { width: 20px; height: 20px; }
 .s-nav .icon-btn:disabled { opacity: .35; }
 .s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
@@ -721,8 +721,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* la croix reste au-dessus de l'en-tête, qui se tire */
 .overview .sheet-close { z-index: 1; }
 /* fermeture : le panneau redescend, depuis l'endroit où le doigt l'a laissé */
-.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out var(--out, .24s) ease-in forwards; }
-.closing .sheet { animation: sheet-down var(--out, .24s) ease-in forwards; }
+.sheet-backdrop.closing { pointer-events: none; animation: backdrop-out var(--out, .24s) var(--out-curve, ease-in) forwards; }
+.closing .sheet { animation: sheet-down var(--out, .24s) var(--out-curve, ease-in) forwards; }
 @keyframes backdrop-out { to { background-color: transparent; } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 599px) {

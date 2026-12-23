@@ -408,6 +408,81 @@ module.exports = {
     eq(await a.inPlayer(), false);
     eq(await a.get(() => location.hash), here);
   } },
+  'pages: they slide in, the phone back does not, and the list is found where it was': { async run(a) {
+    await a.open({ edit: false, workouts: Array.from({ length: 20 }, (_, i) => workout({ id: 'w' + i, name: 'N' + i, position: i })) });
+    // change de page, puis rend l'animation de la nouvelle : décalage de départ, ou rien
+    const go = (how) => a.get(async (how) => {
+      const changed = new Promise((r) => { window.addEventListener('hashchange', r, { once: true }); });
+      if (how === 'back') history.back();
+      else if (how === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      else document.querySelector(how).click();
+      await changed;
+      return document.querySelector('.screen').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
+    }, how);
+    const y = () => a.get(() => Math.round(window.scrollY));
+    await a.get(() => window.scrollTo(0, 600));
+    eq(await y(), 600);
+    eq(await go('.w-row:nth-child(9) .info'), 'translateX(28px)');
+    ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not get wider');
+    eq(await y(), 0);
+    eq(await go('[data-back]'), 'translateX(-28px)');
+    eq(await y(), 600);
+    await go('.w-row:nth-child(9) .info');
+    eq(await go('Escape'), 'translateX(-28px)');
+    await go('.w-row:nth-child(9) .info');
+    eq(await go('back'), '');
+    await a.wait(100);
+    eq(await y(), 600);
+    // une séance ouverte puis fermée ne déplace pas la liste
+    await a.get(() => { document.querySelector('.w-row:nth-child(9) [data-play]').click(); });
+    await a.key('Escape');
+    await a.wait(300);
+    eq(await a.inPlayer(), false);
+    eq(await y(), 600);
+    // un nouvel entraînement est en haut : on y revient en haut
+    await go('.fab');
+    await a.page.fill('#w-name', 'Nouveau');
+    await go('[data-back]');
+    eq(await y(), 0);
+    eq(await a.text('.w-row h2'), 'Nouveau');
+  } },
+  'menu: pages come from the right, and from the left when going back': { async run(a) {
+    await a.open({ edit: false });
+    const click = (sel) => a.get((sel) => {
+      document.querySelector(sel).click();
+      return document.querySelector('.sheet-body').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
+    }, sel);
+    eq(await click('[data-account]'), '');
+    eq(await click('[data-page=theme]'), 'translateX(20px)');
+    eq(await click('.sheet [data-back]'), 'translateX(-20px)');
+    await click('[data-page=account]');
+    eq(await click('[data-switch]'), 'translateY(6px)');
+    await click('[data-switch]');
+    eq(await click('[data-forgot]'), 'translateX(20px)');
+    eq(await click('.sheet [data-back]'), 'translateX(-20px)');
+  } },
+  'menu: a panel let go by the finger keeps its speed, closed otherwise it does not change': { only: 'touch', async run(a) {
+    await a.open({ edit: false });
+    const closing = () => a.get(() => {
+      const [x] = document.querySelector('.closing .sheet').getAnimations(), { duration } = x.effect.getTiming();
+      return { duration, easing: x.effect.getKeyframes()[0].easing };
+    });
+    await a.tap('[data-account]');
+    await a.wait(200);
+    const r = await a.page.locator('.sheet').boundingBox(), x = r.x + r.width / 2;
+    await a.down(x, r.y + 12);
+    for (let i = 1; i <= 10; i++) await a.move(x, r.y + 12 + i * 15);
+    await a.touch('touchEnd');
+    const thrown = await closing();
+    eq(thrown.easing, 'cubic-bezier(0.3, 0.45, 0.6, 1)');
+    ok(thrown.duration >= 120 && thrown.duration <= 240, String(thrown.duration));
+    await a.wait(400);
+    eq(await a.count('.sheet-backdrop'), 0);
+    await a.tap('[data-account]');
+    await a.wait(200);
+    await a.get(() => { document.querySelector('[data-close-sheet]').click(); });
+    eq((await closing()).easing, 'ease-in');
+  } },
   'escape: closes the overview without leaving the session': { async run(a) {
     await a.open();
     await a.tap('#launch');

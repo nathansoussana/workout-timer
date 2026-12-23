@@ -283,14 +283,34 @@ let draft = null;
    Navigation (hash)
    ========================================================= */
 const onHome = () => !/^#\/(edit\/|sessions$)/.test(location.hash);
+let here = null;   // page à l'écran
+let homeY = 0;     // où l'on en était dans la liste de l'accueil, retrouvé en y revenant
+let byApp = false; // changement de page venu de l'app, et non du retour du téléphone, qui a sa propre animation
+function goTo(hash) {
+  if (location.hash === hash) return;
+  if (here === 'home') homeY = window.scrollY;
+  byApp = true;
+  location.hash = hash;
+}
 function route() {
+  const before = here, y = window.scrollY, animate = byApp;
+  here = onHome() ? 'home' : location.hash;
+  byApp = false;
   addTyped();
   dropIfEmpty(draft);
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) renderEdit(decodeURIComponent(m[1]));
   else if (location.hash === '#/sessions') renderSessions();
   else renderHome();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, before === here ? y : here === 'home' ? homeY : 0);
+  if (animate && before && before !== here) slidePage(here === 'home' ? -1 : 1);
+}
+// la page arrive de la droite quand on avance, l'accueil de la gauche quand on y revient ; ce qui est fixé en bas apparaît sur place
+function slidePage(dir) {
+  for (const el of app.children) {
+    const from = el.matches('.screen') ? { opacity: 0, transform: `translateX(${dir * 28}px)` } : { opacity: 0 };
+    play(el, [from, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
+  }
 }
 window.addEventListener('hashchange', route);
 
@@ -370,9 +390,9 @@ function renderHome({ animate = false } = {}) {
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
     if (e.target.closest('[data-account]')) { openMenu(); return; }
     if (e.target.closest('[data-example]')) { addExample(); return; }
-    if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
+    if (e.target.closest('[data-new]')) { goTo('#/edit/new'); return; }
     const card = e.target.closest('.w-card');
-    if (card) location.hash = '#/edit/' + card.dataset.id;
+    if (card) goTo('#/edit/' + card.dataset.id);
   };
 }
 
@@ -388,7 +408,7 @@ function addExample() {
   workouts.unshift(w);
   saveWorkouts();
   scheduleSync();
-  location.hash = '#/edit/' + w.id;
+  goTo('#/edit/' + w.id);
 }
 
 /* =========================================================
@@ -449,7 +469,7 @@ function renderEdit(id) {
   editorStale = false;
   let w = workouts.find((x) => x.id === id);
   if (!w) {
-    if (id !== 'new') { location.hash = '#/'; return; }
+    if (id !== 'new') { goTo('#/'); return; }
     w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, roundRest: ROUND_REST.def, exercises: [], _new: true };
   }
   if (draft !== w) openDur = null;
@@ -548,7 +568,7 @@ function renderEdit(id) {
     if (closing) closeDuration();
     if (leaving && naming) { e.preventDefault(); return; }
     if ((leaving || closing) && !tgt.closest('button, input')) return;
-    if (tgt.closest('[data-back]')) { location.hash = '#/'; return; }
+    if (tgt.closest('[data-back]')) { goTo('#/'); return; }
     if (tgt.closest('#launch')) { if (addTyped()) renderExList(); if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
     if (tgt.closest('[data-duplicate]')) { addTyped(); duplicateWorkout(draft); return; }
     if (tgt.closest('[data-delete]')) { $('#add-input').value = ''; deleteWorkout(draft); return; }
@@ -650,7 +670,7 @@ function deleteWorkout(w, { fromHome = false } = {}) {
   window.addEventListener('hashchange', () => {
     showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
   }, { once: true });
-  location.hash = '#/';
+  goTo('#/');
 }
 
 // Nom d'une copie : « Jambes » → « Jambes (1) », puis « Jambes (2) »… (copier « Jambes (1) » donne aussi « Jambes (2) »)
@@ -677,7 +697,7 @@ function duplicateWorkout(w, { fromHome = false } = {}) {
   saveWorkouts();
   scheduleSync();
   if (fromHome) { renderHome({ animate: true }); return; }
-  location.hash = '#/edit/' + copy.id;
+  goTo('#/edit/' + copy.id);
 }
 
 function restoreWorkout(w, idx) {
@@ -717,6 +737,8 @@ function persist() {
     draft.position = topPosition();
     workouts.unshift(draft);
     history.replaceState(history.state, '', '#/edit/' + draft.id);
+    here = location.hash;
+    homeY = 0; // il est en haut de l'accueil
     // l'entraînement existe désormais : titre « Modifier », boutons Dupliquer et Supprimer visibles
     $('.title-sm').textContent = t('editWorkout');
     document.querySelectorAll('.del-workout').forEach((b) => b.classList.remove('is-hidden'));
@@ -748,7 +770,7 @@ document.addEventListener('keydown', (e) => {
   else if (resumeSheet) closeResumeSheet();
   else if (openDur) closeDuration();
   else if (closeSwiped()) return;
-  else if (!onHome()) location.hash = '#/';
+  else if (!onHome()) goTo('#/');
 });
 // Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
 document.addEventListener('keydown', (e) => {
@@ -1369,7 +1391,7 @@ function renderSessions({ keep = false } = {}) {
     const del = e.target.closest('[data-del-session]');
     if (del) { deleteSession(del.closest('.s-item')); return; }
     const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
-    if (e.target.closest('[data-back]')) { location.hash = '#/'; return; } // toujours à l'accueil, d'où que l'on vienne
+    if (e.target.closest('[data-back]')) { goTo('#/'); return; } // toujours à l'accueil, d'où que l'on vienne
     const u = e.target.closest('[data-unit]')?.dataset.unit;
     if (u) { show(u, Math.min(to - 1, Date.now())); $(`[data-unit="${u}"]`).focus({ preventScroll: true }); return; } // le même moment, vu de plus près ou de plus loin
     const go = e.target.closest('[data-go]')?.dataset.go;
@@ -1729,7 +1751,7 @@ function restartWorkout() {
 function onPlayerClick(e) {
   const tgt = e.target;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
-  if (tgt.closest('[data-sessions]')) { closePlayer(); location.hash = '#/sessions'; return; }
+  if (tgt.closest('[data-sessions]')) { closePlayer(); goTo('#/sessions'); return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
     return;
@@ -1962,7 +1984,17 @@ function closeOverview({ gaveUp = false } = {}) {
   // le panneau redescend, sans bloquer le chrono ; moins vite si on a renoncé à l'ouvrir
   const ms = gaveUp ? 300 : SHEET_OUT_MS;
   el.style.setProperty('--out', ms + 'ms');
+  if (gaveUp) el.style.setProperty('--out-curve', THROW_CURVE); // lâché par le doigt : pas de temps d'arrêt
   fadeAway(el, ms);
+}
+
+// lâché par le doigt, un panneau continue sur sa lancée (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse, en px par ms)
+// au lieu de repartir de l'arrêt. Jamais plus long qu'une fermeture ordinaire.
+const THROW_CURVE = 'cubic-bezier(.3,.45,.6,1)', THROW_START = 1.5; // au départ, cette courbe va 1,5 fois plus vite que sa moyenne
+function keepMomentum(el, left, v) {
+  const ms = Math.max(120, Math.min(SHEET_OUT_MS, THROW_START * left / Math.max(v, .01)));
+  el.style.setProperty('--out', ms + 'ms');
+  el.style.setProperty('--out-curve', THROW_CURVE);
 }
 
 // tirer un panneau vers le bas (l'aperçu : par son en-tête) le ferme ; relâché trop tôt, il remonte
@@ -2000,8 +2032,11 @@ function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
     muteNextClick();
     if (!s.isConnected) return; // redessiné entre-temps
     const v = speed.get();
-    if (e.type === 'pointerup' && v > -FLICK && (dy > PULL || (dy > 30 && v > FLICK))) close();
-    else raiseSheet(s);
+    if (e.type === 'pointerup' && v > -FLICK && (dy > PULL || (dy > 30 && v > FLICK))) {
+      const left = s.offsetHeight - dy;
+      close();
+      keepMomentum(s.parentElement, left, v);
+    } else raiseSheet(s);
   };
   head.addEventListener('pointerup', end);
   head.addEventListener('pointercancel', end);
@@ -2483,7 +2518,7 @@ let editorStale = false; // une mise à jour attend la fin d'une saisie
 const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !!a.value; };
 function refreshEditor(before) {
   if (!location.hash.startsWith('#/edit/')) return;
-  if (!workouts.includes(draft)) { location.hash = '#/'; return; } // supprimé ailleurs
+  if (!workouts.includes(draft)) { goTo('#/'); return; } // supprimé ailleurs
   if (JSON.stringify(toRow(draft)) === before) return;
   editorStale = true;
   redrawEditor();
@@ -2642,6 +2677,9 @@ function renderAccount() {
   const view = acct.page !== 'account' ? acct.page : !sb ? 'offline' : user && !acct.finishing ? (acct.confirmDelete ? 'delete' : 'account') : mode;
   const swapped = acct.shown && acct.view !== view;
   acct.view = view;
+  // plus loin dans le menu ou en arrière ; se connecter ou se déconnecter n'est ni l'un ni l'autre
+  const depth = layers(), dir = acct.signed === !!user ? Math.sign(depth - acct.depth) : 0;
+  acct.depth = depth; acct.signed = !!user;
   const h0 = acct.shown ? acct.el.querySelector('.sheet')?.offsetHeight : 0;
   // même vue redessinée (erreur, attente…) : ce qui était tapé reste en place
   const typed = swapped ? {} : Object.fromEntries([...acct.el.querySelectorAll('input[name]')].map((i) => [i.name, i.value]));
@@ -2657,7 +2695,7 @@ function renderAccount() {
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
   for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
-  morphSheet(acct.el.querySelector('.sheet'), h0, swapped);
+  morphSheet(acct.el.querySelector('.sheet'), h0, swapped, dir);
   // nouvelle étape (code, adresse) : le curseur y est déjà
   const field = swapped && matchMedia('(hover: hover)').matches && acct.el.querySelector('[data-autofocus]');
   const target = field || (opening || swapped ? acct.el.querySelector('.sheet') : buttons()[chosen]);
@@ -2666,10 +2704,11 @@ function renderAccount() {
 }
 
 /* Le contenu d'un panneau ouvert change : le panneau glisse doucement vers sa nouvelle hauteur
-   (au lieu de sauter), et un nouveau contenu apparaît en fondu, en remontant à peine. */
-function morphSheet(sheet, h0, swapped) {
+   (au lieu de sauter), et un nouveau contenu apparaît en fondu : de la droite en avançant, de la gauche en revenant,
+   sinon en remontant à peine. */
+function morphSheet(sheet, h0, swapped, dir) {
   if (!sheet || calmMotion()) return;
-  if (swapped) play(sheet.querySelector('.sheet-body'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 220, 'ease-out');
+  if (swapped) play(sheet.querySelector('.sheet-body'), [{ opacity: 0, transform: dir ? `translateX(${dir * 20}px)` : 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 220, 'ease-out');
   const h1 = sheet.offsetHeight;
   if (!h0 || Math.abs(h1 - h0) < 2) return;
   sheet.style.overflow = 'hidden';
@@ -2692,7 +2731,7 @@ function onAccountClick(e) {
     return;
   }
   const go = e.target.closest('[data-page]');
-  if (go?.dataset.page === 'sessions') { closeAccount(); location.hash = '#/sessions'; return; }
+  if (go?.dataset.page === 'sessions') { closeAccount(); goTo('#/sessions'); return; }
   if (go) { showPage(go.dataset.page); return; }
   // un thème ou une langue choisis : on reste sur la page, la coche se déplace
   const look = e.target.closest('[data-theme-pick]');
