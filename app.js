@@ -2075,7 +2075,7 @@ function renderAccount() {
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="sheet-body">${body}</div>
-      ${langPickerHTML()}
+      <div class="prefs">${themePickerHTML()}${langPickerHTML()}</div>
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
   for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
@@ -2105,6 +2105,8 @@ function onAccountClick(e) {
     renderAccount();
     return;
   }
+  const themeBtn = e.target.closest('[data-theme-pick]');
+  if (themeBtn) { chooseTheme(themeBtn.dataset.themePick); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
     acct.email = acct.el.querySelector('input[name=email]')?.value ?? acct.email;
@@ -2289,13 +2291,28 @@ window.addEventListener('online', () => scheduleSync(0));
 // sur ordinateur, revenir sur la fenêtre (sans qu'elle ait été cachée) resynchronise aussi
 window.addEventListener('focus', () => scheduleSync(0));
 
+/* ---------- Thème ----------
+   Propre à cet appareil (non synchronisé). theme, KEY_THEME et applyTheme sont dans index.html,
+   qui applique le thème avant le premier affichage. */
+function themePickerHTML() {
+  const btns = [['light', 'themeLight'], ['dark', 'themeDark'], ['system', 'themeSystem']].map(([id, key]) =>
+    `<button type="button" data-theme-pick="${id}" aria-pressed="${id === theme}">${t(key)}</button>`).join('');
+  return `<div class="pref-row"><span>${t('theme')}</span><div class="seg-ctl" role="group" aria-label="${t('theme')}">${btns}</div></div>`;
+}
+function chooseTheme(id) {
+  theme = id;
+  localStorage.setItem(KEY_THEME, id);
+  applyTheme();
+  for (const b of acct.el.querySelectorAll('[data-theme-pick]')) b.setAttribute('aria-pressed', b.dataset.themePick === id);
+}
+
 /* ---------- Langue ----------
    Gardée dans localStorage (affichage immédiat, hors ligne) et, si l'utilisateur est connecté,
    dans les métadonnées de son compte Supabase (user_metadata.lang) pour la retrouver sur tous ses appareils. */
 function langPickerHTML() {
   const btns = Object.entries(LANGS).map(([code, name]) =>
     `<button type="button" data-lang="${code}" lang="${code}" aria-pressed="${code === lang}">${name}</button>`).join('');
-  return `<div class="lang-row"><span>${t('language')}</span><div class="seg-ctl" role="group" aria-label="${t('language')}">${btns}</div></div>`;
+  return `<div class="pref-row"><span>${t('language')}</span><div class="seg-ctl" role="group" aria-label="${t('language')}">${btns}</div></div>`;
 }
 
 // Choix fait par l'utilisateur sur cet appareil
