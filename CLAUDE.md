@@ -24,7 +24,7 @@ Tenir ce tableau à jour.
 
 ## Écriture des textes
 
-Mêmes règles dans les trois langues :
+Chaque texte existe dans toutes les langues de `i18n.js` (anglais, français, allemand, espagnol). Les e-mails du compte aussi : modèles dans `supabase/emails`, à coller dans Supabase. Mêmes règles partout :
 
 - Une position sur un total s'écrit avec les chiffres collés à la barre : « Tour 2/3 · Exercice 4/7 ».
 - Le point qui sépare deux informations (« · ») et le signe « × » (« 6 exercices × 3 ») gardent leurs espaces.

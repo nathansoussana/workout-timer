@@ -511,6 +511,17 @@ module.exports = {
   } },
 
   /* ---------- Première ouverture ---------- */
+  'languages: every text exists in each one, with the same values to fill in': { only: 'mouse', async run(a) {
+    await a.open({ edit: false });
+    const problems = await a.get(() => {
+      const slots = (v) => [...new Set(JSON.stringify(v).match(/\{\w+\}|<\w+>/g))].sort().join();
+      return Object.keys(LANGS).flatMap((l) => [
+        ...Object.keys(STRINGS.en).filter((k) => !(k in STRINGS[l]) || slots(STRINGS.en[k]) !== slots(STRINGS[l][k])),
+        ...Object.keys(STRINGS[l]).filter((k) => !(k in STRINGS.en)),
+      ].map((k) => l + '.' + k));
+    });
+    eq(problems.join(), '');
+  } },
   'example: offered on an empty list, then a workout like any other': { async run(a) {
     await a.open({ workouts: [], edit: false });
     await a.tap('[data-example]');

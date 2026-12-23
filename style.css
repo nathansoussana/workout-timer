@@ -316,6 +316,13 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .stepper button:active { transform: scale(0.9); }
 .stepper button:disabled { opacity: .35; }
 .stepper button:disabled:active { transform: none; }
+/* très petits écrans : les deux cartes tiennent côte à côte */
+@media (max-width: 345px) {
+  .steppers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stepper { padding-left: 8px; padding-right: 8px; }
+  .stepper .val { font-size: 21px; }
+  .stepper button { width: 36px; height: 36px; }
+}
 
 .section-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 .section-title h3 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -680,6 +687,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ov-paused { display: none; font-weight: 800; letter-spacing: .1em; }
 .player.paused .ov-sub { display: none; }
 .player.paused .ov-paused { display: block; }
+/* très petits écrans : « Ronda 2/3 · Ejercicio 4/7 » tient en entier */
+@media (max-width: 345px) { .ov-head { gap: 12px; padding-left: 16px; padding-right: 58px; } .overview .sheet-close { right: 10px; } .ov-time { font-size: 34px; } .ov-sub { font-size: 13px; } }
 .ov-list {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; outline: 0; list-style: none; position: relative; z-index: 0;
   padding: 10px 12px calc(env(safe-area-inset-bottom) + 20px);
