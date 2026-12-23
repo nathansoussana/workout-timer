@@ -68,6 +68,8 @@ const ICON = {
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.2 6h.01M4.2 12h.01M4.2 18h.01"/>'),
+  forward: svg('<path d="M9 5l7 7-7 7"/>'),
+  globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
@@ -338,7 +340,7 @@ function renderHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('account')}">${ICON.user}</button></header>
+      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button></header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -361,7 +363,7 @@ function renderHome({ animate = false } = {}) {
     if (closeSwiped()) return;
     const play = e.target.closest('[data-play]');
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
-    if (e.target.closest('[data-account]')) { openAccount(); return; }
+    if (e.target.closest('[data-account]')) { openMenu(); return; }
     if (e.target.closest('[data-example]')) { addExample(); return; }
     if (e.target.closest('[data-new]')) { location.hash = '#/edit/new'; return; }
     const card = e.target.closest('.w-card');
@@ -2128,6 +2130,7 @@ function setSyncState(s) {
   document.querySelector('.acct-btn')?.classList.toggle('err', s === 'error');
   const el = document.querySelector('.sync-line');
   if (el) el.innerHTML = syncLabel();
+  document.querySelector('.menu-dot')?.classList.toggle('err', s === 'error');
   const dot = document.querySelector('.signed-in .dot');
   if (dot) { dot.classList.toggle('err', s === 'error'); dot.classList.toggle('ok', s !== 'error'); }
 }
@@ -2136,11 +2139,12 @@ function syncLabel() {
   return syncState === 'error' ? t('syncError') : '';
 }
 
-/* ---------- Feuille « compte » ---------- */
-let acct = null; // { el, mode: 'signin' | 'signup', email, error, busy }
+/* ---------- Menu ----------
+   Un panneau qui monte du bas : la liste (Compte, Langue), puis, dans le même panneau, la page de la ligne touchée. */
+let acct = null; // { page: 'menu' | 'account' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
-function openAccount() {
-  acct = { el: document.createElement('div'), mode: 'signin', email: '', error: '', info: '', busy: false };
+function openMenu() {
+  acct = { el: document.createElement('div'), page: 'menu', mode: 'signin', email: '', error: '', info: '', busy: false };
   acct.el.className = 'sheet-backdrop';
   acct.el.addEventListener('click', onAccountClick);
   acct.el.addEventListener('submit', onAccountSubmit);
@@ -2149,14 +2153,33 @@ function openAccount() {
 }
 function closeAccount() { if (acct) fadeAway(acct.el, SHEET_OUT_MS); acct = null; }
 
+// La liste du menu. Un point signale sur « Compte » la même chose que sur l'icône : rouge si la synchronisation échoue, orange si déconnecté.
+function menuHTML() {
+  const lost = sessionLost();
+  const row = (page, icon, key, value, dot = '') => `
+      <button class="menu-row" data-page="${page}">${icon}<span>${t(key)}</span>${dot}<em>${value}</em>${ICON.forward}</button>`;
+  return `
+      <h2>${t('menu')}</h2>
+      <div class="menu-list">
+        ${row('account', ICON.user, 'account', user ? esc(user.email) : sb ? t('signIn') : '',
+          `<i class="dot menu-dot ${lost ? 'lost' : user && syncState === 'error' ? 'err' : ''}"></i>`)}
+        ${row('lang', ICON.globe, 'language', LANGS[lang])}
+      </div>`;
+}
+
 function renderAccount() {
   if (!acct) return;
   const { mode, busy } = acct;
   // une erreur s'affiche juste sous le bouton de l'action qui a échoué
   const err = acct.error ? `<p class="form-error" role="alert">${esc(acct.error)}</p>` : '';
+  const head = (key) => `<div class="sheet-head"><button class="icon-btn" data-back aria-label="${t('back')}" ${busy ? 'disabled' : ''}>${ICON.back}</button><h2>${t(key)}</h2></div>`;
   let body;
-  if (!sb) {
-    body = `<h2>${t('account')}</h2><p class="muted">${t('offlineAccount')}</p>`;
+  if (acct.page === 'menu') {
+    body = menuHTML();
+  } else if (acct.page === 'lang') {
+    body = head('language') + langListHTML();
+  } else if (!sb) {
+    body = `${head('account')}<p class="muted">${t('offlineAccount')}</p>`;
   } else if (user && !acct.finishing && acct.confirmDelete) {
     body = `
       <h2>${t('deleteAccountTitle')}</h2>
@@ -2166,7 +2189,7 @@ function renderAccount() {
       <button class="btn sheet-cancel" data-delete-cancel ${busy ? 'disabled' : ''}>${t('cancel')}</button>`;
   } else if (user && !acct.finishing) {
     body = `
-      <h2>${t('yourAccount')}</h2>
+      ${head('yourAccount')}
       <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i><span>${t('signedInAs', { email: esc(user.email) })}</span></p>
       <p class="sync-line">${syncLabel()}</p>
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>
@@ -2174,19 +2197,18 @@ function renderAccount() {
       <button class="link-btn danger-link" data-delete-account ${busy ? 'disabled' : ''}>${t('deleteAccount')}</button>`;
   } else if (mode === 'forgot') {
     body = `
-      <h2>${t('forgotTitle')}</h2>
+      ${head('forgotTitle')}
       <p class="muted">${t('forgotText')}</p>
       <form novalidate>
         <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required data-autofocus>
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'sendCode')}</button>
       </form>
-      ${err}
-      <button class="link-btn" data-back>${t('back')}</button>`;
+      ${err}`;
   } else if (mode === 'reset' || mode === 'verify') {
     // un code à 6 chiffres reçu par e-mail : pour choisir un nouveau mot de passe, ou pour valider l'adresse d'un nouveau compte
     const reset = mode === 'reset';
     body = `
-      <h2>${t(reset ? 'resetTitle' : 'verifyTitle')}</h2>
+      ${head(reset ? 'resetTitle' : 'verifyTitle')}
       <p class="muted">${t(reset ? 'resetText' : 'verifyText', { email: esc(acct.email) })} ${t('spamHint')}</p>
       <form novalidate>
         <input type="email" name="username" autocomplete="username" value="${esc(acct.email)}" hidden>
@@ -2197,12 +2219,11 @@ function renderAccount() {
       ${err}${acct.info ? `<p class="form-info" role="status">${acct.info}</p>` : ''}
       <div class="link-row">
         <button class="link-btn" data-resend ${acct.resending ? 'disabled' : ''}>${t('resendCode')}</button>
-        <button class="link-btn" data-back>${t('back')}</button>
       </div>`;
   } else {
     const up = mode === 'signup';
     body = `
-      <h2>${t(up ? 'createAccountTitle' : 'signIn')}</h2>
+      ${head(up ? 'createAccountTitle' : 'signIn')}
       ${sessionLost() ? `<p class="session-lost"><i class="dot lost"></i><span>${t('sessionLost')}</span></p>` : `<p class="muted">${t('accountPitch')}</p>`}
       <form novalidate>
         <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
@@ -2214,7 +2235,7 @@ function renderAccount() {
       <button class="link-btn" data-switch>${t(up ? 'haveAccount' : 'noAccount')}</button>`;
   }
   // ce que montre le panneau (connexion, création, compte, confirmation de suppression…)
-  const view = !sb ? 'offline' : user && !acct.finishing ? (acct.confirmDelete ? 'delete' : 'account') : mode;
+  const view = acct.page !== 'account' ? acct.page : !sb ? 'offline' : user && !acct.finishing ? (acct.confirmDelete ? 'delete' : 'account') : mode;
   const swapped = acct.shown && acct.view !== view;
   acct.view = view;
   const h0 = acct.shown ? acct.el.querySelector('.sheet')?.offsetHeight : 0;
@@ -2225,7 +2246,6 @@ function renderAccount() {
     <div class="sheet ${acct.shown ? '' : 'enter'}" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="sheet-body">${body}</div>
-      ${langPickerHTML()}
     </div>`;
   acct.shown = true; // l'animation d'ouverture ne se joue qu'une fois
   for (const i of acct.el.querySelectorAll('input[name]')) if (typed[i.name] && i.type !== 'hidden') i.value = typed[i.name];
@@ -2260,14 +2280,16 @@ function onAccountClick(e) {
     renderAccount();
     return;
   }
+  const go = e.target.closest('[data-page]');
+  if (go) { showPage(go.dataset.page); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
-    acct.email = acct.el.querySelector('input[name=email]')?.value ?? acct.email;
-    chooseLang(pick.dataset.lang);
+    acct.page = 'menu'; // la ligne « Langue » y montre le choix
+    if (pick.dataset.lang === lang) renderAccount(); else chooseLang(pick.dataset.lang);
     return;
   }
   if (e.target.closest('[data-forgot]')) { goToStep('forgot'); return; }
-  if (e.target.closest('[data-back]')) { goToStep('signin'); return; }
+  if (e.target.closest('[data-back]')) { goBack(); return; }
   if (e.target.closest('[data-resend]')) { resendCode(); return; }
   if (e.target.closest('[data-signout]')) signOut();
   if (e.target.closest('[data-delete-account]')) { acct.confirmDelete = true; acct.error = ''; renderAccount(); }
@@ -2277,6 +2299,19 @@ function onAccountClick(e) {
 
 const CODE_LEN = 6; // longueur des codes envoyés par e-mail (réglage « Email OTP length » de Supabase)
 const validEmail = (s) => /^\S+@\S+\.\S+$/.test(s);
+
+function showPage(page) {
+  acct.page = page; acct.error = ''; acct.info = '';
+  renderAccount();
+}
+// flèche de retour : une étape du compte revient à celle d'avant, le reste revient au menu
+function goBack() {
+  if (acct.page === 'account' && ['forgot', 'reset', 'verify'].includes(acct.mode) && !user) goToStep('signin');
+  else {
+    acct.email = acct.el.querySelector('input[name=email]')?.value.trim() ?? acct.email;
+    showPage('menu');
+  }
+}
 
 // passe à une autre étape du panneau (mot de passe oublié, code…), sans message de l'étape précédente
 function goToStep(mode) {
@@ -2447,10 +2482,9 @@ window.addEventListener('focus', () => scheduleSync(0));
 /* ---------- Langue ----------
    Gardée dans localStorage (affichage immédiat, hors ligne) et, si l'utilisateur est connecté,
    dans les métadonnées de son compte Supabase (user_metadata.lang) pour la retrouver sur tous ses appareils. */
-function langPickerHTML() {
-  const btns = Object.entries(LANGS).map(([code, name]) =>
-    `<button type="button" data-lang="${code}" lang="${code}" aria-pressed="${code === lang}">${name}</button>`).join('');
-  return `<div class="lang-row"><span>${t('language')}</span><div class="seg-ctl" role="group" aria-label="${t('language')}">${btns}</div></div>`;
+function langListHTML() {
+  return `<div class="menu-list" role="group" aria-label="${t('language')}">${Object.entries(LANGS).map(([code, name]) =>
+    `<button class="menu-row" data-lang="${code}" lang="${code}" aria-pressed="${code === lang}"><span>${name}</span>${code === lang ? ICON.check : ''}</button>`).join('')}</div>`;
 }
 
 // Choix fait par l'utilisateur sur cet appareil

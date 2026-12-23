@@ -473,6 +473,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .dot.ok { background: var(--work); }
 /* ligne précédée d'un voyant : sur deux lignes, le texte reste aligné à droite du voyant */
 .signed-in, .session-lost { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+.signed-in span { min-width: 0; overflow-wrap: anywhere; } /* adresse très longue */
 .signed-in .dot, .session-lost .dot { flex: none; width: 9px; height: 9px; margin-top: calc(0.75em - 4.5px); }
 
 .sheet-backdrop {
@@ -524,14 +525,22 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* l'échec de synchronisation se lit comme la suite de « Connecté avec… », aligné sur son texte */
 .signed-in:has(+ .sync-line:not(:empty)) { margin-bottom: 4px; }
 .sync-line:empty { display: none; }
-.lang-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line);
-}
-.lang-row > span { color: var(--muted); font-weight: 600; }
-.seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
-.seg-ctl button { padding: 8px 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
-.seg-ctl button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+/* menu : une ligne par sujet, sa valeur à droite */
+.menu-list { display: flex; flex-direction: column; }
+.menu-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; font-size: 17px; font-weight: 600; text-align: left; }
+.menu-row + .menu-row { border-top: 1px solid var(--line); }
+.menu-row .ico { flex: none; width: 22px; height: 22px; color: var(--muted); }
+.menu-row .ico:last-child { width: 18px; height: 18px; margin-left: -4px; color: var(--faint); }
+.menu-row em { flex: 1; min-width: 0; text-align: right; font-style: normal; font-weight: 500; font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-row:active { opacity: .6; }
+.menu-row[data-lang] { justify-content: space-between; }
+.menu-row[data-lang] .ico { width: 22px; height: 22px; color: var(--work); }
+.menu-dot { flex: none; margin-left: -4px; }
+.menu-dot:not(.err, .lost) { display: none; }
+/* page ouverte depuis le menu : flèche de retour devant le titre */
+.sheet-head { display: flex; align-items: center; gap: 4px; margin: -10px 0 6px -12px; padding-right: 48px; min-height: 44px; }
+.sheet-head .icon-btn { flex: none; background: none; }
+.sheet-head h2 { margin: 0; padding: 0; }
 
 /* ouverture : le panneau monte du bas de l'écran, l'inverse de la fermeture ; au centre sur grand écran, il apparaît en fondu */
 @keyframes sheet-up { from { transform: translateY(100%); } }

@@ -209,10 +209,60 @@ module.exports = {
     eq(await a.count('.ex-row'), 2);
   } },
 
-  /* ---------- Panneaux ---------- */
+  /* ---------- Menu et panneaux ---------- */
+  'menu: same lines with or without an account, the arrow goes back': { async run(a) {
+    await a.open({ edit: false });
+    const lines = async () => (await a.page.locator('.menu-row').allTextContents()).map((s) => s.trim()).join(' | ');
+    await a.tap('[data-account]');
+    eq(await lines(), 'CompteSe connecter | LangueFrançais');
+    await a.tap('[data-page=account]');
+    eq(await a.count('input[name=password]'), 1);
+    await a.tap('input[name=email]');
+    await a.type('x@y.fr');
+    await a.tap('[data-forgot]');
+    eq(await a.count('input[name=password]'), 0);
+    await a.tap('.sheet [data-back]');
+    eq(await a.count('input[name=password]'), 1);
+    eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
+    await a.tap('.sheet [data-back]');
+    eq(await lines(), 'CompteSe connecter | LangueFrançais');
+    await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
+    eq(await lines(), 'Comptemoi@exemple.fr | LangueFrançais');
+    await a.tap('[data-page=account]');
+    await a.tap('[data-delete-account]');
+    eq(await a.count('[data-delete-confirm]'), 1);
+    await a.tap('[data-delete-cancel]');
+    eq(await a.count('[data-signout]'), 1);
+    await a.tap('.sheet [data-back]');
+    eq(await a.count('.menu-row'), 2);
+  } },
+  'menu: choosing a language applies it and shows it': { async run(a) {
+    await a.open({ edit: false });
+    await a.tap('[data-account]');
+    await a.tap('[data-page=lang]');
+    eq(await a.text('[data-lang][aria-pressed=true]'), 'Français');
+    await a.tap('[data-lang=de]');
+    eq(await a.text('[data-page=lang] em'), 'Deutsch');
+    eq(await a.text('.bar h1'), 'Trainings');
+    await a.page.reload();
+    await a.wait(200);
+    eq(await a.text('.bar h1'), 'Trainings');
+  } },
+  'menu: a sync error or a lost session shows on the account line': { async run(a) {
+    await a.open({ edit: false });
+    await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
+    await a.tap('[data-account]');
+    const dot = () => a.get(() => getComputedStyle(document.querySelector('.menu-dot')).display !== 'none');
+    eq(await dot(), false);
+    await a.get(() => setSyncState('error'));
+    eq(await dot(), true);
+    await a.get(() => { setSyncState('ok'); user = null; workouts[0].synced = true; refreshAccountUI(); });
+    eq(await a.count('.menu-dot.lost'), 1);
+  } },
   'account: tapping outside while typing keeps what was typed': { async run(a) {
     await a.open({ edit: false });
     await a.tap('[data-account]');
+    await a.tap('[data-page=account]');
     await a.tap('input[name=email]');
     await a.type('x@y.fr');
     await a.tapAt(20, 20);
@@ -228,6 +278,7 @@ module.exports = {
   'escape: ends the typing, then closes the account panel': { async run(a) {
     await a.open({ edit: false });
     await a.tap('[data-account]');
+    await a.tap('[data-page=account]');
     await a.tap('input[name=email]');
     await a.type('x@y.fr');
     await a.key('Escape');
