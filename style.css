@@ -414,8 +414,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* « Recommencer » pendant la préparation d'une reprise : sous le cercle, sans le décaler */
 
 .p-progress { width: 100%; max-width: 640px; margin: 2vh 0 2.5vh; flex: none; z-index: 2; }
-.p-bar { position: relative; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.p-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--text); }
+.p-bar { width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
+.p-bar line { stroke-width: 6px; }
+.p-bar .bar-track { stroke: var(--track); }
+.p-bar .bar-fill { stroke: var(--text); }
 /* le cercle met en pause ou reprend : zone ronde, comme le dessin */
 .ring-wrap { border-radius: 50%; cursor: pointer; }
 .ring-wrap > * { pointer-events: none; }
@@ -548,8 +550,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @keyframes fade-in { from { opacity: 0; } }
 
 /* séance interrompue : fine barre de progression en bas de la carte */
-.w-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--work) var(--home-track), transparent); }
-.w-progress i { display: block; height: 100%; background: var(--work); border-radius: 0 2px 2px 0; }
+.w-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; }
+.w-progress line { stroke-width: 4px; }
+.w-progress .bar-track { stroke: color-mix(in srgb, var(--work) var(--home-track), transparent); }
+.w-progress .bar-fill { stroke: var(--work); }
 
 /* ---------- Aperçu de la séance (dans le chrono) ---------- */
 .overview { outline: 0; display: flex; flex-direction: column; height: min(76vh, 640px); padding: 0; overflow: hidden; }

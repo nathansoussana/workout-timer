@@ -49,6 +49,9 @@ function fadeAway(el, ms) {
 }
 const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
 
+// Barre de progression en traits SVG, et non en couleurs de fond : les extensions qui assombrissent les pages
+// (Noir, Dark Reader…) foncent les fonds clairs, et la barre devenait invisible ; elles gardent les traits visibles.
+const barSVG = (cls, pct, attrs = '') => `<svg class="${cls}" aria-hidden="true"><line class="bar-track" x1="0" x2="100%" y1="50%" y2="50%"/><line class="bar-fill" ${attrs} x1="0" x2="${pct.toFixed(1)}%" y1="50%" y2="50%"/></svg>`;
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
   // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
@@ -318,7 +321,7 @@ function renderHome({ animate = false } = {}) {
       <button class="swipe-btn swipe-dup" data-duplicate-workout="${w.id}" tabindex="-1" aria-label="${t('duplicateWorkout')}">${ICON.copy}</button>
       <button class="swipe-btn swipe-del" data-delete-workout="${w.id}" tabindex="-1" aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
       <div class="w-card swipe-face" data-id="${w.id}">
-        ${pr ? `<div class="w-progress"><i style="width:${(progressRatio(w, pr) * 100).toFixed(1)}%"></i></div>` : ''}
+        ${pr ? barSVG('w-progress', progressRatio(w, pr) * 100) : ''}
         <div class="info">
           <h2>${esc(w.name || t('untitled'))}</h2>
           <div class="meta">${exMeta(w)} · <b>${fmtDur(totalSeconds(w))}</b></div>
@@ -1167,7 +1170,7 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
     </div>
     <div class="p-progress">
-      <div class="p-bar"><i id="p-bar"></i></div>
+      ${barSVG('p-bar', 0, 'id="p-bar"')}
       <div class="p-times"><span id="p-where"></span><span id="p-remaining"></span></div>
     </div>
     <div class="p-ctrl">
@@ -1647,7 +1650,7 @@ function fmtClock(s) {
 function drawProgress(pos) {
   const u = P.ui;
   pos = Math.min(P.total, Math.max(0, pos));
-  u.bar.style.width = (P.total ? pos / P.total * 100 : 0).toFixed(2) + '%';
+  u.bar.setAttribute('x2', (P.total ? pos / P.total * 100 : 0).toFixed(2) + '%');
   const whole = Math.floor(pos + 1e-6);
   if (whole === P.lastPos) return;
   P.lastPos = whole;
