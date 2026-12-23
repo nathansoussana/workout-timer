@@ -1331,7 +1331,7 @@ const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .
 // autre période : elle arrive d'un bloc, du côté où l'on va, pendant que l'ancienne sort de l'autre. Même moment vu de plus près ou de plus loin :
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
-const PERIOD_TIME = 380, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
+const PERIOD_TIME = 320, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
 let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste
 let arriving = null; // au trackpad : termine le changement une fois la période à sa place, ou plus tôt s'il le faut
 const arrive = () => { while (arriving) arriving(); };
@@ -1342,11 +1342,11 @@ function landing(from, speed) {
   if (far < 1) return [from, 0]; // déjà arrivée : la vitesse qui reste ne la fait pas repartir
   let toward = -speed * Math.sign(from); // vitesse vers l'arrivée
   if (toward < 0) { toward = Math.max(toward, -far / 200); speed = -toward * Math.sign(from); } // elle s'éloignait : à peine un peu plus loin, puis elle revient
-  const longest = Math.min(600, 300 + far * .7), ms = toward > 0 ? Math.min(longest, 2.2 * far / toward) : longest;
-  const path = [from], n = Math.max(1, Math.round(Math.max(ms, 240) * .06)), time = n / .06;
+  const longest = Math.min(500, 250 + far * .6), ms = toward > 0 ? Math.min(longest, 1.85 * far / toward) : longest;
+  const soft = ms >= 200, path = [from], n = Math.max(1, Math.round((soft ? ms : Math.max(200, 2.2 * far / toward)) * .06)), time = n / .06;
   for (let i = 1; i < n; i++) {
     const u = i / n;
-    path.push(ms >= 240
+    path.push(soft
       ? from * (1 - 10 * u ** 3 + 15 * u ** 4 - 6 * u ** 5) + speed * time * (u - 6 * u ** 3 + 8 * u ** 4 - 3 * u ** 5) // départ et arrivée en douceur
       : from * (1 - u) ** (toward * time / far)); // vite et presque arrivée : elle ne fait que freiner, sans dépasser
   }
