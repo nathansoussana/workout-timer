@@ -1338,7 +1338,7 @@ function landing(from, speed) {
   if (far < 1) return [from, 0]; // déjà arrivée : la vitesse qui reste ne la fait pas repartir
   let toward = -speed * Math.sign(from); // vitesse vers l'arrivée
   if (toward < 0) { toward = Math.max(toward, -far / 200); speed = -toward * Math.sign(from); } // elle s'éloignait : à peine un peu plus loin, puis elle revient
-  const longest = Math.min(480, 300 + far / 2), ms = toward > 0 ? Math.min(longest, 2.2 * far / toward) : longest;
+  const longest = Math.min(600, 300 + far * .7), ms = toward > 0 ? Math.min(longest, 2.2 * far / toward) : longest;
   const path = [from], n = Math.max(1, Math.round(Math.max(ms, 240) * .06)), time = n / .06;
   for (let i = 1; i < n; i++) {
     const u = i / n;
@@ -1488,6 +1488,7 @@ function renderSessions({ keep = false } = {}) {
 /* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Toute la période suit
    exactement le doigt, et sa voisine arrive à côté d'elle ; sans rien de ce côté, elle résiste et revient.
    Même chose à deux doigts sur le trackpad : dragPeriod sert aux deux. */
+const FOLLOW = 18; // lissage du trackpad : la période suit les doigts avec deux fois ce retard, en ms
 const FAR = 60; // distance qui change de période en lâchant, en px (ou un coup sec, d'au moins 25 px)
 // dans le dernier quart, la période ralentit de plus en plus vers sa place, au lieu de buter contre elle
 function slowEnd(far, width) {
@@ -1509,7 +1510,21 @@ function dragPeriod() {
     }
   };
   for (const el of parts) el.style.willChange = 'translate'; // dessinées à part : les déplacer ne redessine rien
-  let raf = 0, goal = 0, soft = 0, then = 0; // pour follow
+  // pour follow : où vont les doigts, la position lissée et sa vitesse, la vitesse à l'écran (px par ms)
+  let raf = 0, goal = 0, soft = 0, rate = 0, pace = 0, then = 0, settled = null;
+  const step = (now) => {
+    const ms = then ? Math.min(50, Math.max(1, now - then)) : 16, was = x;
+    const gap = soft - goal, pull = (rate + gap / FOLLOW) * ms, fade = Math.exp(-ms / FOLLOW);
+    then = now;
+    soft = goal + (gap + pull) * fade;
+    rate = (rate - pull / FOLLOW) * fade;
+    if (Math.abs(goal - soft) < .3 && Math.abs(rate) < .02) { soft = goal; rate = 0; }
+    drag.move(soft);
+    pace = (x - was) / ms;
+    raf = soft === goal && !settled ? 0 : requestAnimationFrame(step);
+    if (!raf) then = 0;
+    settled?.();
+  };
   const drag = {
     width,
     shown: () => x,
@@ -1533,20 +1548,17 @@ function dragPeriod() {
       place(parts, x);
       if (next) place(next.parts, x - side * width);
     },
-    // suit en lissant : le trackpad envoie ses distances par paquets irréguliers, l'écran avance à chaque image
+    // suit en lissant : le trackpad envoie ses distances par paquets irréguliers, l'écran avance à chaque image,
+    // sans que sa vitesse change d'un coup
     follow(dx) {
       goal = dx;
-      if (raf) return;
-      then = performance.now();
-      const step = () => {
-        const now = performance.now();
-        soft += (goal - soft) * (1 - Math.exp(-Math.max(1, now - then) / 22));
-        then = now;
-        if (Math.abs(goal - soft) < .3) soft = goal;
-        drag.move(soft);
-        raf = soft === goal ? 0 : requestAnimationFrame(step);
-      };
-      raf = requestAnimationFrame(step);
+      raf ||= requestAnimationFrame(step);
+    },
+    // lâché au trackpad : à la prochaine image, une fois la période avancée, pour qu'aucune image ne reste sur place ;
+    // elle continue à la vitesse vue à l'écran. v : celle des doigts, qui décide
+    settle(v, lift) {
+      settled = () => drag.end(pace, { lift: lift || { x, v } });
+      raf ||= requestAnimationFrame(step);
     },
     // lâché, à cette vitesse (positive vers la droite) ; lift : où et à quelle vitesse les doigts se sont levés, si l'élan a continué
     end(speed, { cancel = false, lift = { x, v: speed } } = {}) {
@@ -1626,7 +1638,7 @@ function panSpeed(dx, now) {
   return v;
 }
 function dropPan(speed, coasting, now) {
-  pan.drag.end(speed, coasting ? { lift: pan.lift } : {});
+  pan.drag.settle(speed, coasting && pan.lift);
   Object.assign(pan, { drag: null, doneAt: now, low: pan.v, rising: !coasting });
 }
 function endPan() {
@@ -1638,7 +1650,7 @@ function endPan() {
 app.addEventListener('wheel', (e) => {
   // pincer, ou se déplacer dans la page agrandie : au navigateur ; Maj + molette aussi
   if (location.hash !== '#/sessions' || e.ctrlKey || e.shiftKey || window.visualViewport?.scale > 1.01) return;
-  if (gestureActive && !pan?.drag) return; // un doigt ou la souris tient déjà quelque chose
+  if (gestureActive && !pan) return; // un doigt ou la souris tient déjà quelque chose
   const unit = e.deltaMode ? 16 : 1, dx = -e.deltaX * unit, dy = e.deltaY * unit; // dx > 0 : les doigts vont vers la droite
   const now = e.timeStamp;
   if (pan?.doneAt) {

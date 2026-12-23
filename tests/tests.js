@@ -803,6 +803,32 @@ module.exports = {
     eq(await a.get(() => landing(0, 6).join()), '0,0');
     ok(await a.get(() => Math.max(...landing(20, 5)) < 40));
   } },
+  'sessions: a medium trackpad gesture moves at every frame, even with irregular events': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    const r = await a.get(async () => {
+      const l = [3, 8, 15, 22, 26, 28, 28, 27];
+      for (let d = 25; d > .5; d *= .94) l.push(Math.round(d)); // l'élan
+      const title = () => document.querySelector('#app h2').textContent, before = title(), xs = [], send = (d) =>
+        document.querySelector('#app .s-sum').dispatchEvent(new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true }));
+      let then = 0, played = 0;
+      for (let i = 0; i < 45; i++) {
+        const now = await new Promise((r) => { requestAnimationFrame(r); });
+        await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); // l'image est faite
+        const e = document.querySelector((title() === before ? '#app' : '.s-ghost') + ' .s-sum');
+        // une fois lâchée, le temps est celui de l'animation (le navigateur de test montre parfois deux fois le même instant)
+        const clock = title() !== before && e?.getAnimations()[0]?.currentTime, ms = clock ? clock - played : now - then;
+        if (clock) played = clock;
+        then = now;
+        if (e && ms > 2) xs.push([e.getBoundingClientRect().x, ms]);
+        // un paquet sur quatre arrive une image trop tard, avec le suivant
+        if (i % 4 !== 2) { if (i % 4 === 3 && l[i - 1]) send(l[i - 1]); if (l[i]) send(l[i]); }
+      }
+      const v = xs.slice(1).map(([x, ms], i) => (x - xs[i][0]) / Math.max(1, ms));
+      return { after: title(), holes: v.filter((q, i) => i > 3 && v[i + 1] !== undefined && Math.min(v[i - 1], v[i + 1]) > .3 && q < .6 * Math.min(v[i - 1], v[i + 1])), v: v.map((q) => q.toFixed(1)).join(' ') };
+    });
+    eq(r.after, 'Novembre 2026');
+    ok(!r.holes.length, 'no frame slower than its neighbours: ' + r.v);
+  } },
   'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
     await openSessions(a);
     await trackpad(a, [...FINGERS, ...coast(60).slice(0, 20), ...FINGERS, ...coast(60)]);
