@@ -412,6 +412,25 @@ module.exports = {
     const [from, to] = await a.get(() => period('week', new Date(2026, 0, 1)).map((d) => d.toDateString()));
     eq(from + ' ' + to, 'Mon Dec 29 2025 Mon Jan 05 2026');
   } },
+  'sessions: training days and months are shown, and open their sessions': { async run(a) {
+    await openSessions(a);
+    const days = async () => (await a.page.locator('.s-days .on b').allTextContents()).join();
+    eq(await days(), '16,19,21,22');
+    eq(await a.count('.s-days > :not(small)'), 1 + 31); // le 1er décembre 2026 est un mardi
+    eq(await a.text('.s-days .today b'), '23');
+    eq(await a.page.locator('.s-days .on').first().getAttribute('aria-label'), 'Mercredi 16 décembre, 1 séance, 9 min');
+    await a.tap('.s-days .on');
+    eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
+    await a.tap('[data-unit=week]');
+    eq(await days(), '21,22');
+    eq((await a.page.locator('.s-week .on em').allTextContents()).join(), '16 min,13 min');
+    await a.tap('[data-unit=year]');
+    eq(await a.count('.s-year > button'), 2);
+    eq(await a.text('.s-year em'), '51 min');
+    await a.tap('.s-year > button');
+    eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
+    eq(await days(), '5');
+  } },
   'sessions: one can be deleted, and brought back': { async run(a) {
     await openSessions(a);
     const remove = async () => {

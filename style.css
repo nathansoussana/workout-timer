@@ -15,6 +15,7 @@
   --seg-on: #434a5a;
   --toast-link: #1d4ed8;               /* le message a les couleurs inverses du thème */
   --work: #22c55e;
+  --day: #22c55e;                      /* jour d'entraînement : le chiffre posé dessus reste lisible */
   --rest: #3b82f6;
   --prep: #f59e0b;
   --warn: #f97316;
@@ -45,6 +46,7 @@
     --seg-on: #ffffff;
     --toast-link: #60a5fa;
     --work: #16a34a;
+    --day: #15803d;
     --rest: #2563eb;
     --prep: #cc6d05;
     --warn: #ea580c;
@@ -72,6 +74,7 @@
   --seg-on: #ffffff;
   --toast-link: #60a5fa;
   --work: #16a34a;
+  --day: #15803d;
   --rest: #2563eb;
   --prep: #cc6d05;
   --warn: #ea580c;
@@ -226,10 +229,28 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .s-nav h2 { font-size: 18px; font-weight: 700; text-align: center; }
 .s-nav .icon-btn .ico { width: 20px; height: 20px; }
 .s-nav .icon-btn:disabled { opacity: .35; }
-.s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+.s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .s-sum div { background: var(--card); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow-card, none); }
 .s-sum b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .s-sum span { color: var(--muted); font-size: 14px; }
+.s-viz { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow-card, none); margin-bottom: 20px; font-variant-numeric: tabular-nums; }
+.s-viz small { color: var(--muted); font-size: 12px; text-align: center; }
+.s-viz em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.s-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 14px 8px 10px; }
+.s-days small { padding-bottom: 4px; }
+.s-days > button, .s-days > span { display: flex; flex-direction: column; align-items: center; padding: 3px 0; }
+.s-days b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: 15px; font-weight: 500; color: var(--muted); }
+.s-days .later b { color: var(--faint); }
+.s-days .today b { box-shadow: inset 0 0 0 2px var(--field); color: var(--text); }
+.s-days .on b { background: var(--day); color: var(--on-accent); font-weight: 700; box-shadow: none; transition: transform .15s; }
+.s-days .on:active b { transform: scale(.9); }
+.s-week b { width: 38px; height: 38px; font-size: 16px; }
+.s-week em { height: 18px; margin-top: 4px; }
+.s-year { display: flex; padding: 34px 12px 12px; }
+.s-year > * { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; }
+.s-bar { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 120px; border-bottom: 1px solid var(--line); }
+.s-bar i { position: relative; width: 62%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--day); transform-origin: bottom; }
+.s-bar em { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); }
 .s-list { display: flex; flex-direction: column; gap: 8px; }
 .s-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow-card, none); text-align: left; }
 .s-item .s-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

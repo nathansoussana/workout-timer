@@ -1226,6 +1226,55 @@ function fmtTotal(secs) {
 }
 const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
 
+// Jours d'entraînement de la semaine (avec leur durée) ou du mois, ou temps de chaque mois de l'année.
+// Un jour ou un mois où l'on s'est entraîné est un bouton.
+function sessionsViz(unit, list, from, to) {
+  const letter = (d, o) => new Intl.DateTimeFormat(lang, o).format(d);
+  if (unit === 'year') {
+    const months = Array.from({ length: 12 }, (_, i) => new Date(from.getFullYear(), i, 1))
+      .map((d) => { const l = within(list, period('month', d)); return { d, n: l.length, secs: sumSecs(l) }; });
+    const max = Math.max(...months.map((m) => m.secs)), top = months.findIndex((m) => m.secs === max);
+    if (!max) return '';
+    return `<div class="s-viz s-year">${months.map(({ d, n, secs }, i) => {
+      const inner = `<span class="s-bar">${n ? `<i style="height:${Math.max(3, secs / max * 100)}%">${i === top ? `<em>${fmtTotal(secs)}</em>` : ''}</i>` : ''}</span><small>${letter(d, { month: 'narrow' })}</small>`;
+      return n ? `<button data-month="${+d}" title="${fmtTotal(secs)}" aria-label="${fmtDate(d, { month: 'long' })}, ${t('sessions', { n })}, ${fmtTotal(secs)}">${inner}</button>`
+        : `<span aria-hidden="true">${inner}</span>`;
+    }).join('')}</div>`;
+  }
+  const y = from.getFullYear(), m = from.getMonth(), today = new Date().toDateString();
+  const days = [];
+  for (let i = 0, d = from; d < to; d = new Date(y, m, from.getDate() + ++i)) days.push(d);
+  const heads = days.slice(0, 7).map((_, i) => letter(new Date(2024, 0, 1 + i), { weekday: 'narrow' })); // le 1er janvier 2024 est un lundi
+  const blanks = '<span></span>'.repeat((from.getDay() + 6) % 7);
+  return `<div class="s-viz s-days s-${unit}">${heads.map((h) => `<small aria-hidden="true">${h}</small>`).join('')}${blanks}${days.map((d) => {
+    const l = list.filter((s) => new Date(s.at).toDateString() === d.toDateString());
+    const cls = d.toDateString() === today ? 'today' : d > Date.now() ? 'later' : '';
+    const inner = `<b>${d.getDate()}</b>${unit === 'week' ? `<em>${l.length ? fmtTotal(sumSecs(l)) : ''}</em>` : ''}`;
+    return l.length ? `<button class="on ${cls}" data-day="${d.toDateString()}" aria-label="${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${t('sessions', { n: l.length })}, ${fmtTotal(sumSecs(l))}">${inner}</button>`
+      : `<span class="${cls}">${inner}</span>`;
+  }).join('')}</div>`;
+}
+// toucher un jour amène à ses séances dans la liste, un instant colorées
+function showDay(day) {
+  const ids = mySessions().filter((s) => new Date(s.at).toDateString() === day).map((s) => s.id);
+  const rows = [...document.querySelectorAll('.s-item')].filter((r) => ids.includes(r.dataset.id));
+  rows[0]?.scrollIntoView({ block: 'center', behavior: calmMotion() ? 'auto' : 'smooth' });
+  const tint = 'color-mix(in srgb, var(--work) 28%, var(--card))';
+  for (const r of rows) $('.s-row', r).animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: .5 }, {}], { duration: 1400, easing: 'ease-out' });
+}
+// autre période : le graphique arrive du côté où l'on va, et la suite glisse à sa nouvelle place
+let drawn = null; // { unit, from } à l'écran
+function slideViz(old, bottom) {
+  const viz = $('.s-viz'), end = $('.s-list, .s-none');
+  if (viz) {
+    const dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * 28 : 0;
+    play(viz, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
+    for (const bar of viz.querySelectorAll('i')) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
+  }
+  const delta = bottom - end.getBoundingClientRect().top;
+  if (delta) play(end, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
+}
+
 let sessionsFromMenu = false; // la flèche ramène d'où l'on vient : au menu, ou à l'accueil après « Bravo ! »
 let shown = null; // période affichée : { unit, at }
 // redessin demandé par une synchronisation : comme sur l'accueil, jamais sous le doigt ni quand une séance est balayée
@@ -1259,6 +1308,8 @@ function renderSessions({ keep = false } = {}) {
     rows = list.map((s) => `<div class="s-item" data-id="${s.id}">${trash('swipe-btn swipe-del', 'tabindex="-1"')}${
       card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
   }
+  const old = keep ? drawn : null, bottom = $('.s-list, .s-none')?.getBoundingClientRect().top;
+  drawn = { unit, from: +from };
   app.innerHTML = `
     <div class="screen sessions">
       <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('history')}</h1></header>
@@ -1273,10 +1324,12 @@ function renderSessions({ keep = false } = {}) {
         <div><b>${list.length}</b><span>${t('sessionsWord', { n: list.length })}</span></div>
         <div><b>${fmtTotal(sumSecs(list))}</b><span>${t('trainingTime')}</span></div>
       </div>
+      ${sessionsViz(unit, list, from, to)}
       ${rows ? `<div class="s-list">${rows}</div>` : `<p class="s-none">${t('noneInPeriod')}</p>`}
       ${owner() ? '' : `<p class="s-note">${t('sessionsLocal')}</p>`}`}
     </div>`;
 
+  if (old && bottom !== undefined && (old.unit !== unit || old.from !== drawn.from)) slideViz(old, bottom);
   if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
   app.onclick = (e) => {
     const del = e.target.closest('[data-del-session]');
@@ -1287,6 +1340,8 @@ function renderSessions({ keep = false } = {}) {
     if (u) { show(u, Math.min(to - 1, Date.now())); $(`[data-unit="${u}"]`).focus({ preventScroll: true }); return; } // le même moment, vu de plus près ou de plus loin
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (go) { show(unit, go > 0 ? +to : from - 1); $(`[data-go="${go}"]`).focus({ preventScroll: true }); return; }
+    const day = e.target.closest('[data-day]')?.dataset.day;
+    if (day) { showDay(day); return; }
     const month = e.target.closest('[data-month]')?.dataset.month;
     if (month) { show('month', +month); window.scrollTo(0, 0); }
   };
