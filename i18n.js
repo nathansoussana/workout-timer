@@ -139,6 +139,10 @@ const STRINGS = {
     errGeneric: 'Something went wrong. Please try again.',
     close: 'Close',
     language: 'Language',
+    theme: 'Theme',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    themeSystem: 'System',
   },
 
   fr: {
@@ -269,6 +273,10 @@ const STRINGS = {
     errGeneric: 'Une erreur est survenue. Réessaie.',
     close: 'Fermer',
     language: 'Langue',
+    theme: 'Thème',
+    themeLight: 'Clair',
+    themeDark: 'Sombre',
+    themeSystem: 'Système',
   },
 
   de: {
@@ -399,6 +407,10 @@ const STRINGS = {
     errGeneric: 'Etwas ist schiefgelaufen. Bitte versuch es noch einmal.',
     close: 'Schließen',
     language: 'Sprache',
+    theme: 'Design',
+    themeLight: 'Hell',
+    themeDark: 'Dunkel',
+    themeSystem: 'System',
   },
 };
 

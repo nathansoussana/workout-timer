@@ -70,6 +70,7 @@ const ICON = {
   list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.2 6h.01M4.2 12h.01M4.2 18h.01"/>'),
   forward: svg('<path d="M9 5l7 7-7 7"/>'),
   history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7.5V12l3 2"/>'),
+  contrast: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>'),
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
@@ -1351,8 +1352,6 @@ const cue = {
 
 // restes de l'ancien réglage des annonces vocales, retirées
 localStorage.removeItem('chrono.voice.v1');
-// et du choix du thème, retiré : l'app suit l'appareil
-localStorage.removeItem('chrono.theme.v1');
 
 let wakeLock = null;
 async function requestWakeLock() {
@@ -2275,8 +2274,8 @@ function syncLabel() {
 }
 
 /* ---------- Menu ----------
-   Un panneau qui monte du bas : la liste (Compte, Historique, Langue). « Historique » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
-let acct = null; // { page: 'menu' | 'account' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
+   Un panneau qui monte du bas : la liste (Compte, Historique, Thème, Langue). « Historique » a son propre écran ; pour le reste, la page de la ligne touchée s'ouvre dans le même panneau. */
+let acct = null; // { page: 'menu' | 'account' | 'theme' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
 function openMenu() {
   acct = { el: document.createElement('div'), page: 'menu', mode: 'signin', email: '', error: '', info: '', busy: false };
@@ -2299,6 +2298,7 @@ function menuHTML() {
         ${row('account', ICON.user, 'account', user ? esc(user.email) : sb ? t('signIn') : '',
           `<i class="dot menu-dot ${lost ? 'lost' : user && syncState === 'error' ? 'err' : ''}"></i>`)}
         ${row('sessions', ICON.history, 'history', '')}
+        ${row('theme', ICON.contrast, 'theme', themeName())}
         ${row('lang', ICON.globe, 'language', LANGS[lang])}
       </div>`;
 }
@@ -2312,6 +2312,8 @@ function renderAccount() {
   let body;
   if (acct.page === 'menu') {
     body = menuHTML();
+  } else if (acct.page === 'theme') {
+    body = head('theme') + choicesHTML('theme', 'data-theme-pick', Object.entries(THEMES).map(([id, key]) => [id, t(key)]), THEMES[theme] ? theme : 'system');
   } else if (acct.page === 'lang') {
     body = head('language') + langListHTML();
   } else if (!sb) {
@@ -2419,6 +2421,8 @@ function onAccountClick(e) {
   const go = e.target.closest('[data-page]');
   if (go?.dataset.page === 'sessions') { closeAccount(); location.hash = '#/sessions'; return; }
   if (go) { showPage(go.dataset.page); return; }
+  const look = e.target.closest('[data-theme-pick]');
+  if (look) { chooseTheme(look.dataset.themePick); showPage('menu'); return; }
   const pick = e.target.closest('[data-lang]');
   if (pick) {
     acct.page = 'menu'; // la ligne « Langue » y montre le choix
@@ -2618,13 +2622,27 @@ window.addEventListener('online', () => scheduleSync(0));
 // sur ordinateur, revenir sur la fenêtre (sans qu'elle ait été cachée) resynchronise aussi
 window.addEventListener('focus', () => scheduleSync(0));
 
+// Page du menu où l'on choisit une valeur : une ligne par choix, une coche sur l'actuel
+function choicesHTML(title, attr, choices, current) {
+  return `<div class="menu-list" role="group" aria-label="${t(title)}">${choices.map(([id, name]) =>
+    `<button class="menu-row" ${attr}="${id}" ${attr === 'data-lang' ? `lang="${id}"` : ''} aria-pressed="${id === current}"><span>${name}</span>${id === current ? ICON.check : ''}</button>`).join('')}</div>`;
+}
+
+/* ---------- Thème ----------
+   Propre à cet appareil (non synchronisé). theme, KEY_THEME et applyTheme sont dans index.html,
+   qui applique le thème avant le premier affichage. */
+const THEMES = { light: 'themeLight', dark: 'themeDark', system: 'themeSystem' };
+const themeName = () => t(THEMES[theme] || THEMES.system);
+function chooseTheme(id) {
+  theme = id;
+  try { localStorage.setItem(KEY_THEME, id); } catch { /* stockage indisponible : valable jusqu'à la fermeture */ }
+  applyTheme();
+}
+
 /* ---------- Langue ----------
    Gardée dans localStorage (affichage immédiat, hors ligne) et, si l'utilisateur est connecté,
    dans les métadonnées de son compte Supabase (user_metadata.lang) pour la retrouver sur tous ses appareils. */
-function langListHTML() {
-  return `<div class="menu-list" role="group" aria-label="${t('language')}">${Object.entries(LANGS).map(([code, name]) =>
-    `<button class="menu-row" data-lang="${code}" lang="${code}" aria-pressed="${code === lang}"><span>${name}</span>${code === lang ? ICON.check : ''}</button>`).join('')}</div>`;
-}
+const langListHTML = () => choicesHTML('language', 'data-lang', Object.entries(LANGS), lang);
 
 // Choix fait par l'utilisateur sur cet appareil
 function chooseLang(l) {

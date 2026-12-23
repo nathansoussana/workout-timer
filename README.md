@@ -12,7 +12,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 - History of finished sessions by week, month or year, kept on the device
 - Resume a session where you left off, even on another device
 - Optional account to sync workouts across devices; works offline and without an account
-- English, French or German; light and dark mode
+- English, French or German; light, dark or system theme
 
 ## Install on a phone
 

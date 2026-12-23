@@ -26,9 +26,10 @@
   color-scheme: dark;
 }
 
-/* Thème clair : suit automatiquement le réglage de l'appareil */
+/* Thème clair : suit le réglage de l'appareil, sauf si un thème est choisi dans l'app (data-theme, posé par index.html).
+   Les deux blocs doivent rester identiques (un test le vérifie). */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #f3f4f7;
     --card: #ffffff;
     --card2: #e9ebf0;
@@ -54,6 +55,32 @@
     --shadow-card: 0 1px 3px rgba(20,25,40,.08);
     color-scheme: light;
   }
+}
+:root[data-theme="light"] {
+  --bg: #f3f4f7;
+  --card: #ffffff;
+  --card2: #e9ebf0;
+  --line: #d9dde4;
+  --text: #12141a;
+  --muted: #5d6472;
+  --faint: #828997;
+  --soft: rgba(0,0,0,.06);
+  --track: rgba(0,0,0,.3);
+  --ring-track: rgba(0,0,0,.13);
+  --home-track: 18%;
+  --field: #828997;
+  --seg-on: #ffffff;
+  --toast-link: #60a5fa;
+  --work: #16a34a;
+  --rest: #2563eb;
+  --prep: #cc6d05;
+  --warn: #ea580c;
+  --danger: #dc2626;
+  --on-accent: #ffffff;
+  --shadow: 0 8px 24px rgba(20,25,40,.12);
+  --glow: .16;
+  --shadow-card: 0 1px 3px rgba(20,25,40,.08);
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -566,8 +593,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .menu-row .ico:last-child { width: 18px; height: 18px; margin-left: -4px; color: var(--faint); }
 .menu-row em { flex: 1; min-width: 0; text-align: right; font-style: normal; font-weight: 500; font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-row:active { opacity: .6; }
-.menu-row[data-lang] { justify-content: space-between; }
-.menu-row[data-lang] .ico { width: 22px; height: 22px; color: var(--work); }
+.menu-row[aria-pressed] { justify-content: space-between; }
+.menu-row[aria-pressed] .ico { width: 22px; height: 22px; color: var(--work); }
 .menu-dot { flex: none; margin-left: -4px; }
 .menu-dot:not(.err, .lost) { display: none; }
 /* page ouverte depuis le menu : flèche de retour devant le titre */

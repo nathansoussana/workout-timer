@@ -227,7 +227,7 @@ module.exports = {
     await a.open({ edit: false });
     const lines = async () => (await a.page.locator('.menu-row').allTextContents()).map((s) => s.trim()).join(' | ');
     await a.tap('[data-account]');
-    eq(await lines(), 'CompteSe connecter | Historique | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Historique | ThèmeSystème | LangueFrançais');
     await a.tap('[data-page=account]');
     eq(await a.count('input[name=password]'), 1);
     await a.tap('input[name=email]');
@@ -238,16 +238,43 @@ module.exports = {
     eq(await a.count('input[name=password]'), 1);
     eq(await a.page.inputValue('input[name=email]'), 'x@y.fr');
     await a.tap('.sheet [data-back]');
-    eq(await lines(), 'CompteSe connecter | Historique | LangueFrançais');
+    eq(await lines(), 'CompteSe connecter | Historique | ThèmeSystème | LangueFrançais');
     await a.get(() => { user = { id: 'x', email: 'moi@exemple.fr' }; refreshAccountUI(); });
-    eq(await lines(), 'Comptemoi@exemple.fr | Historique | LangueFrançais');
+    eq(await lines(), 'Comptemoi@exemple.fr | Historique | ThèmeSystème | LangueFrançais');
     await a.tap('[data-page=account]');
     await a.tap('[data-delete-account]');
     eq(await a.count('[data-delete-confirm]'), 1);
     await a.tap('[data-delete-cancel]');
     eq(await a.count('[data-signout]'), 1);
     await a.tap('.sheet [data-back]');
-    eq(await a.count('.menu-row'), 3);
+    eq(await a.count('.menu-row'), 4);
+  } },
+  'menu: a chosen theme wins over the device, and is kept': { async run(a) {
+    await a.open({ edit: false });
+    const look = () => a.get(() => [getComputedStyle(document.body).backgroundColor === 'rgb(14, 16, 20)' ? 'dark' : 'light',
+      getComputedStyle(document.documentElement).colorScheme, [...document.querySelectorAll('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches).content].join(' '));
+    const DARK = 'dark dark #0e1014', LIGHT = 'light light #f3f4f7';
+    const choose = async (id) => { await a.tap('[data-page=theme]'); await a.tap(`[data-theme-pick=${id}]`); };
+    eq(await look(), LIGHT);
+    await a.tap('[data-account]');
+    await choose('dark');
+    eq(await a.text('[data-page=theme] em'), 'Sombre');
+    eq(await look(), DARK);
+    await a.page.reload();
+    eq(await look(), DARK);
+    await a.page.emulateMedia({ colorScheme: 'dark' });
+    await a.tap('[data-account]');
+    await choose('light');
+    eq(await look(), LIGHT);
+    await choose('system');
+    eq(await look(), DARK);
+    await a.page.emulateMedia({ colorScheme: 'light' });
+    eq(await look(), LIGHT);
+  } },
+  'theme: both light blocks of style.css are the same': { only: 'mouse', async run() {
+    const css = require('fs').readFileSync(require('path').join(__dirname, '../style.css'), 'utf8');
+    const block = (sel) => css.split(sel + ' {')[1].split('}')[0].replace(/\s+/g, ' ');
+    eq(block(':root[data-theme="light"]'), block(':root:not([data-theme])'));
   } },
   'menu: choosing a language applies it and shows it': { async run(a) {
     await a.open({ edit: false });
