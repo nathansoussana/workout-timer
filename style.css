@@ -228,6 +228,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .seg-ctl button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 /* balayer change de période : le mouvement horizontal est géré par l'app */
 .s-nav, .s-sum, .s-viz { touch-action: pan-y; }
+/* la période voisine sous le doigt, ou l'ancienne le temps de sortir : seul ce qui bouge en est visible */
+.s-ghost { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; visibility: hidden; }
+.s-ghost .screen { position: absolute; margin: 0; animation: none; }
+.s-ghost :is(h2 span, .s-sum, .s-viz, .s-list, .s-none) { visibility: visible; }
 .s-nav { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 14px; }
 .s-nav h2 { flex: 1; min-width: 0; overflow: hidden; font-size: 18px; font-weight: 700; text-align: center; } /* le titre qui glisse ne passe pas sur les flèches */
 .s-nav h2 span { display: inline-block; }

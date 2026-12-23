@@ -13,12 +13,12 @@ Pour chaque chose ajoutée, modifiée ou retirée, penser tout de suite aux racc
 
 ### Ce qui existe déjà
 
-| Où | Clavier | Doigt |
-| --- | --- | --- |
-| Partout | Échap : fermer, sinon accueil ; Entrée ou Espace : ouvrir une carte | retour du téléphone : fermer ce qui est ouvert ; tirer un panneau vers le bas : le fermer |
-| Accueil, éditeur | | balayer une carte vers la gauche : copier, supprimer |
-| Historique | ← → : période d'avant, d'après | balayer la période : période d'avant, d'après ; balayer une séance vers la gauche : supprimer |
-| Chrono | Espace : pause ; ← → : étape d'avant, d'après ; Échap : fermer | glisser vers le haut : aperçu de la séance |
+| Où | Clavier | Doigt | Trackpad |
+| --- | --- | --- | --- |
+| Partout | Échap : fermer, sinon accueil ; Entrée ou Espace : ouvrir une carte | retour du téléphone : fermer ce qui est ouvert ; tirer un panneau vers le bas : le fermer | |
+| Accueil, éditeur | | balayer une carte vers la gauche : copier, supprimer | |
+| Historique | ← → : période d'avant, d'après | balayer la période : période d'avant, d'après ; balayer une séance vers la gauche : supprimer | deux doigts à gauche ou à droite sur la période : période d'avant, d'après |
+| Chrono | Espace : pause ; ← → : étape d'avant, d'après ; Échap : fermer | glisser vers le haut : aperçu de la séance | |
 
 Tenir ce tableau à jour.
 

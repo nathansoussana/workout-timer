@@ -20,7 +20,7 @@ async function openSessions(a, list = PAST) {
   await a.tap('[data-account]');
   await a.tap('[data-page=sessions]');
 }
-const summary = async (a) => [await a.text('.s-nav h2'), ...await a.page.locator('.s-sum b').allTextContents(), await a.count('.s-row')].join(' | ');
+const summary = async (a) => [await a.text('.s-nav h2'), ...await a.page.locator('#app .s-sum b').allTextContents(), await a.count('#app .s-row')].join(' | ');
 const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation comprise
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
@@ -550,7 +550,7 @@ module.exports = {
     eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
     eq((await a.page.locator('.s-info small').allTextContents()).join(', '), 'Hier, Lundi 21 décembre, Samedi 19 décembre, Mercredi 16 décembre');
     eq(await a.text('.s-item:nth-child(3) b'), 'Full <b>body');
-    ok(await a.page.locator('[data-go="1"]').isDisabled());
+    ok(await a.page.locator('#app [data-go="1"]').isDisabled());
     await a.tap('[data-go="-1"]');
     eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
     await a.tap('[data-go="-1"]');
@@ -564,7 +564,7 @@ module.exports = {
     await a.tap('[data-unit=year]');
     await a.tap('[data-go="-1"]');
     eq(await summary(a), '2025 | 1 | 13 min | 1');
-    ok(await a.page.locator('[data-go="-1"]').isDisabled(), 'nothing before 2025');
+    ok(await a.page.locator('#app [data-go="-1"]').isDisabled(), 'nothing before 2025');
     await a.tap('[data-back]');
     eq(await a.count('.w-row'), 1);
   } },
@@ -618,7 +618,7 @@ module.exports = {
   'sessions: the whole period follows the finger, less when there is nothing on that side': { only: 'touch', async run(a) {
     await openSessions(a);
     const parts = ['.s-nav h2 span', '.s-sum', '.s-viz', '.s-list, .s-none'];
-    const shifts = () => a.get((l) => l.map((s) => { const e = document.querySelector(s); return e && Math.round(new DOMMatrix(getComputedStyle(e).transform).m41); }).join(), parts);
+    const shifts = () => a.get((l) => l.map((s) => { const e = document.querySelector(s); return e && Math.round(parseFloat(getComputedStyle(e).translate) || 0); }).join(), parts);
     // toutes ensemble, et de combien (à peu près : le navigateur retient les premiers pixels du doigt)
     const together = async (min, max) => {
       const l = (await shifts()).split(',').filter(Boolean).map(Number);
@@ -632,13 +632,16 @@ module.exports = {
     };
     const drop = async () => { await a.up(); await a.wait(400); };
     await drag(-1); // vers le futur : rien
-    eq(await together(-12, -9), 4);
+    eq(await together(-12, -6), 4);
     eq(await a.get(() => new DOMMatrix(getComputedStyle(document.querySelector('[data-go]')).transform).m41), 0);
     await drop();
     eq(await shifts(), '0,0,0,0');
     eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
     await drag(1);
-    eq(await together(32, 40), 4);
+    eq(await together(80, 100), 4); // exactement sous le doigt
+    const [here, near] = await a.get(() => ['#app', '.s-ghost'].map((r) => document.querySelector(r + ' .s-sum').getBoundingClientRect().x));
+    eq(Math.round(here - near), await a.get(() => document.querySelector('#app .screen').clientWidth), 'the earlier period is right beside');
+    eq(await a.text('.s-ghost h2'), 'Novembre 2026');
     ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not get wider');
     await drop();
     eq(await shifts(), '0,0,0,0');
@@ -647,9 +650,85 @@ module.exports = {
     await a.get((l) => { saveHistory(l); renderSessions(); }, PAST.slice(-1));
     await a.tap('[data-unit=year]');
     await drag(-1);
-    eq(await together(-12, -9), 3);
+    eq(await together(-12, -6), 3);
     await drop();
     eq(await summary(a), '2026 | 0 | 0 min | 0');
+  } },
+  'sessions: two fingers on the trackpad change the period, once per gesture': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    const shift = () => a.get(() => Math.round(parseFloat(getComputedStyle(document.querySelector('.s-sum')).translate) || 0));
+    const wheel = async (...list) => { for (const [x, y = 0] of list) await a.page.mouse.wheel(x, y); };
+    const DEC = 'Décembre 2026 | 4 | 51 min | 4', NOV = 'Novembre 2026 | 1 | 50 min | 1';
+    await a.page.mouse.move(...await a.center('.s-sum'));
+    // doigts vers la gauche, vers le futur : rien, cela résiste et revient
+    await wheel([40], [40], [40], [40]);
+    await a.page.waitForFunction(() => parseFloat(document.querySelector('.s-sum').style.translate));
+    const held = await shift();
+    ok(held < 0 && held >= -24, String(held));
+    await a.wait(600);
+    eq(await shift(), 0);
+    eq(await summary(a), DEC);
+    // un petit geste revient
+    await wheel([-8], [-8], [-6]);
+    eq(await shift(), 22);
+    eq(await a.text('.s-ghost h2'), 'Novembre 2026');
+    await a.wait(600);
+    eq(await shift(), 0);
+    eq(await a.count('.s-ghost'), 0);
+    eq(await summary(a), DEC);
+    // défiler de haut en bas, même un peu de travers, ne change rien
+    await wheel([-5, 40], [-60, 80], [-60, 20]);
+    await a.wait(600);
+    eq(await summary(a), DEC);
+    // vers la droite, avec un long élan : une seule période
+    await wheel([-30], [-50], [-60], [-55], [-50], [-40], [-30], [-20], [-10], [-5], [-2]);
+    await a.wait(600);
+    eq(await summary(a), NOV);
+    eq(await shift(), 0);
+    eq(await a.get(() => gestureActive), false);
+    // de retour, puis hors de la période : rien
+    await wheel([50], [90]);
+    await a.wait(600);
+    eq(await summary(a), DEC);
+    await a.page.mouse.move(...await a.center('.s-item'));
+    await wheel([-60], [-60]);
+    await a.wait(600);
+    eq(await summary(a), DEC);
+  } },
+  'sessions: the old period leaves from where it was while the new one comes in': { async run(a) {
+    await openSessions(a);
+    const r = await a.get(() => {
+      document.querySelector('.s-sum').style.translate = '30px'; // tirée par le doigt
+      document.querySelector('[data-go="-1"]').click();
+      const frames = (root) => document.querySelector(root + ' .s-sum').getAnimations()[0].effect.getKeyframes().map((k) => new DOMMatrix(k.transform).m41);
+      const y = (root) => Math.round(document.querySelector(root + ' .s-sum').getBoundingClientRect().y);
+      return { old: frames('.s-ghost').join(), now: frames('#app').join(), y: y('.s-ghost') - y('#app'),
+        w: document.querySelector('#app .screen').clientWidth, clicks: getComputedStyle(document.querySelector('.s-ghost')).pointerEvents };
+    });
+    eq(JSON.stringify(r), JSON.stringify({ old: `30,${30 + r.w}`, now: `${30 - r.w},0`, y: 0, w: r.w, clicks: 'none' })); // côte à côte
+    ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth), 'the page does not get wider');
+    // changer très vite ne laisse jamais deux anciennes périodes
+    await a.get(() => { document.querySelector('[data-go="-1"]').click(); document.querySelector('[data-go="1"]').click(); });
+    eq(await a.count('.s-ghost'), 1);
+    await a.wait(600);
+    eq(await a.count('.s-ghost'), 0);
+    eq(await summary(a), 'Novembre 2026 | 1 | 50 min | 1');
+  } },
+  'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    await a.page.mouse.move(...await a.center('.s-sum'));
+    // des événements datés à la main : l'élan ralentit, puis les doigts repartent
+    await a.get(() => {
+      let at = 1000;
+      for (const d of [30, 60, 60, 50, 40, 30, 20, 12, 8, 6, 4, 3, 2, 30, 60, 60, 40]) {
+        const e = new WheelEvent('wheel', { deltaX: -d, bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'timeStamp', { value: at += 40 });
+        document.querySelector('.s-sum').dispatchEvent(e);
+        if (!e.defaultPrevented) throw new Error('the browser would go back');
+      }
+    });
+    await a.wait(600);
+    eq(await a.text('.s-nav h2'), 'Octobre 2026');
   } },
   'sessions: tapping elsewhere closes a swiped one': { only: 'touch', async run(a) {
     await openSessions(a);

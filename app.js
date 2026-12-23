@@ -1318,21 +1318,63 @@ function showDay(day) {
   for (const r of rows) $('.s-row', r).animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: .5 }, {}], { duration: 1400, easing: 'ease-out' });
 }
 // tout ce qui appartient à la période, et bouge donc ensemble ; les flèches et le choix semaine/mois/année restent en place
-const periodParts = () => [...document.querySelectorAll('.s-nav h2 span, .s-sum, .s-viz, .s-list, .s-none')];
-// autre période : elle arrive d'un bloc, du côté où l'on va. Même moment vu de plus près ou de plus loin :
+const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .s-sum, .s-viz, .s-list, .s-none')];
+// autre période : elle arrive d'un bloc, du côté où l'on va, pendant que l'ancienne sort de l'autre. Même moment vu de plus près ou de plus loin :
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
-function slideViz(old, bottom) {
-  const viz = $('.s-viz'), end = $('.s-list, .s-none');
-  const dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * 28 : 0;
+const PERIOD_TIME = 380, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
+let thrown = null; // vitesse des doigts qui viennent de lâcher la période, en px par ms
+// la fin du mouvement part à la vitesse des doigts, puis ralentit
+function glide(left, speed) {
+  const v = Math.max(speed, .01), ms = Math.max(220, Math.min(420, 3 * left / v));
+  const slope = Math.max(1.2, Math.min(3.5, v * ms / Math.max(left, 1)));
+  return [ms, `cubic-bezier(.25,${(.25 * slope).toFixed(3)},.3,1)`];
+}
+// deux périodes côte à côte, comme deux pages d'un calendrier. Sur un grand écran, une période s'efface en
+// s'éloignant de la colonne ; sur un téléphone, elle sort simplement de l'écran
+const dim = (x, width) => (innerWidth > width + 40 ? Math.max(0, 1 - Math.abs(x) / width) : 1);
+const at = (x, width) => ({ transform: `translateX(${x}px)`, opacity: dim(x, width) });
+// une page d'historique posée par-dessus l'autre, dont on ne voit que la période
+function ghostPage(page, box) {
+  const ghost = document.createElement('div');
+  ghost.className = 's-ghost';
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(page.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px' });
+  ghost.append(page);
+  document.body.append(ghost);
+  return ghost;
+}
+const clearGhosts = () => document.querySelectorAll('.s-ghost').forEach((g) => g.remove());
+// l'ancienne page, prise telle qu'elle est à l'écran (sous le doigt, ou en plein mouvement) avant d'être remplacée
+function keepOldPeriod() {
+  const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
+  return { page, box, x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
+}
+function leavePeriod({ page, box, x }, dx, [ms, ease]) {
+  clearGhosts();
+  if (calmMotion()) return;
+  const ghost = ghostPage(page, box);
+  for (const el of periodParts(page)) {
+    if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
+    el.style.translate = el.style.opacity = '';
+    el.animate(dx ? [at(x, box.width), at(x - dx, box.width)] : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
+  }
+  setTimeout(() => ghost.remove(), ms);
+}
+function slideViz(old, bottom, gone) {
+  const viz = $('.s-viz', app), end = $('.s-list, .s-none', app);
+  const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
+  const motion = dx ? (thrown === null ? [PERIOD_TIME, PERIOD_EASE] : glide(Math.abs(x + dx), thrown)) : [110, 'ease-out'];
+  leavePeriod(gone, dx, motion);
   for (const el of periodParts()) {
-    if (!dx && el === end) continue;
-    play(el, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
+    if (dx) play(el, [at(x + dx, width), at(0, width)], ...motion);
+    else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
   for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
   if (dx) return;
   const delta = bottom - end.getBoundingClientRect().top;
-  if (delta) play(end, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 240, 'cubic-bezier(.2,.8,.2,1)');
+  if (delta) play(end, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 360, PERIOD_EASE);
 }
 
 let shown = null; // période affichée : { unit, at }
@@ -1345,13 +1387,10 @@ function refreshSessions() {
   renderSessions({ keep: true });
   window.scrollTo(0, y);
 }
-function renderSessions({ keep = false } = {}) {
-  sessionsStale = false;
-  draft = null;
-  swiped = null;
-  if (!keep || !shown) shown = { unit: 'month', at: Date.now() };
-  const all = mySessions(), { unit } = shown;
-  const range = period(unit, shown.at), [from, to] = range;
+// la page d'une période, celle à l'écran ou sa voisine
+function sessionsPage({ unit, at }) {
+  const all = mySessions();
+  const range = period(unit, at), [from, to] = range;
   const list = within(all, range);
   const card = (tag, attrs, title, sub, value, icon = '', tools = '') =>
     `<${tag} class="s-row ${tools && 'swipe-face'}" ${attrs}><span class="s-info"><b>${title}</b><small>${sub}</small></span>${tools}<span class="s-val">${value}</span>${icon}</${tag}>`;
@@ -1367,9 +1406,7 @@ function renderSessions({ keep = false } = {}) {
     rows = list.map((s) => `<div class="s-item" data-id="${s.id}">${trash('swipe-btn swipe-del', 'tabindex="-1"')}${
       card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
   }
-  const old = keep ? drawn : null, bottom = $('.s-list, .s-none')?.getBoundingClientRect().top;
-  drawn = { unit, from: +from };
-  app.innerHTML = `
+  const html = `
     <div class="screen sessions">
       <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('history')}</h1></header>
       ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
@@ -1388,7 +1425,20 @@ function renderSessions({ keep = false } = {}) {
       ${owner() ? '' : `<p class="s-note">${t('sessionsLocal')}</p>`}`}
     </div>`;
 
-  if (old && bottom !== undefined && (old.unit !== unit || old.from !== drawn.from)) slideViz(old, bottom);
+  return { html, from, to, rows };
+}
+function renderSessions({ keep = false } = {}) {
+  sessionsStale = false;
+  draft = null;
+  swiped = null;
+  if (!keep || !shown) shown = { unit: 'month', at: Date.now() };
+  const { unit } = shown, { html, from, to, rows } = sessionsPage(shown);
+  const old = keep ? drawn : null, bottom = $('.s-list, .s-none', app)?.getBoundingClientRect().top;
+  const changed = old && bottom !== undefined && (old.unit !== unit || old.from !== +from), gone = changed && keepOldPeriod();
+  drawn = { unit, from: +from };
+  app.innerHTML = html;
+
+  if (changed) slideViz(old, bottom, gone);
   if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
   app.onclick = (e) => {
     const del = e.target.closest('[data-del-session]');
@@ -1406,28 +1456,82 @@ function renderSessions({ keep = false } = {}) {
   };
 }
 
-/* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Toute la période
-   suit un peu le doigt ; sans rien de ce côté, elle résiste et revient. */
+/* Historique : balayer le calendrier (ou le titre, ou les totaux) change de période. Toute la période suit
+   exactement le doigt, et sa voisine arrive à côté d'elle ; sans rien de ce côté, elle résiste et revient.
+   Même chose à deux doigts sur le trackpad : dragPeriod sert aux deux. */
+const FAR = 60; // distance qui change de période en lâchant, en px (ou un coup sec, d'au moins 25 px)
+function dragPeriod() {
+  const page = $('.sessions', app), box = page.getBoundingClientRect(), { width } = box, parts = periodParts();
+  let x = 0, side = 0, next = null; // next : la voisine { ghost, parts }
+  gestureActive = true;
+  clearGhosts();
+  // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
+  const place = (els, to) => { for (const el of els) { el.style.translate = `${to}px`; el.style.opacity = dim(to, width); } };
+  const back = (els, from, to) => {
+    for (const el of els) {
+      el.style.translate = `${to}px`; el.style.opacity = '';
+      play(el, [{ translate: `${from}px`, opacity: dim(from, width) }, { translate: `${to}px`, opacity: dim(to, width) }], 300, PERIOD_EASE);
+    }
+  };
+  const drag = {
+    width,
+    move(dx) {
+      if (!page.isConnected) return;
+      if (Math.sign(dx) !== side) {
+        side = Math.sign(dx);
+        next?.ghost.remove();
+        next = null;
+        if (side && !$(`[data-go="${-side}"]`, app).disabled) { // vers la droite : la période d'avant
+          const [from, to] = period(shown.unit, shown.at), holder = document.createElement('div');
+          holder.innerHTML = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to }).html;
+          const ghost = ghostPage(holder.firstElementChild, box);
+          next = { ghost, parts: periodParts(ghost) };
+        }
+      }
+      // rien de ce côté : cela résiste de plus en plus, même avec un grand élan
+      x = next ? Math.max(-width, Math.min(width, dx)) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
+      place(parts, x);
+      if (next) place(next.parts, x - side * width);
+    },
+    // lâché, à cette vitesse (positive vers la droite)
+    end(speed, cancel = false) {
+      gestureActive = false;
+      const v = speed * side, far = Math.abs(x);
+      if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
+        thrown = Math.max(0, v);
+        $(`[data-go="${-side}"]`, app).click();
+        thrown = null;
+        document.activeElement?.blur?.();
+      } else {
+        if (page.isConnected) back(parts, x, 0);
+        if (next) {
+          const { ghost } = next;
+          back(next.parts, x - side * width, -side * width);
+          setTimeout(() => ghost.remove(), calmMotion() ? 0 : 300);
+        }
+      }
+      catchUp();
+    },
+  };
+  return drag;
+}
 const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
 app.addEventListener('pointerdown', (e) => {
   if (location.hash !== '#/sessions' || e.pointerType === 'mouse' || !e.isPrimary || gestureActive) return;
   if (!e.target.closest('.s-viz, .s-nav, .s-sum') || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
   const x0 = e.clientX, y0 = e.clientY, speed = speedometer();
-  let dx = 0, on = false, parts = [];
-  const button = () => $(`[data-go="${dx > 0 ? -1 : 1}"]`); // vers la droite : la période d'avant
+  let drag = null, grabbed = 0;
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
-    dx = ev.clientX - x0;
     speed.add(ev.clientX);
-    if (!on) {
-      const dy = Math.abs(ev.clientY - y0);
+    if (!drag) {
+      const dx = ev.clientX - x0, dy = Math.abs(ev.clientY - y0);
       if (Math.max(Math.abs(dx), dy) < 10) return;
       if (dy >= Math.abs(dx)) { stop(); return; }
-      on = gestureActive = true;
-      parts = periodParts();
+      drag = dragPeriod();
+      grabbed = x0 + Math.sign(dx) * 10; // elle part de sa place, sans sauter jusqu'au doigt
     }
-    const shift = `translateX(${dx * (button().disabled ? .12 : .4)}px)`;
-    for (const el of parts) el.style.transform = shift;
+    drag.move(ev.clientX - grabbed);
   };
   const stop = () => {
     window.removeEventListener('pointermove', move);
@@ -1437,26 +1541,72 @@ app.addEventListener('pointerdown', (e) => {
   const end = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
     stop();
-    if (!on) return;
-    gestureActive = false;
-    const v = speed.get() * Math.sign(dx), go = button();
-    if (ev.type === 'pointerup' && !go.disabled && v > -FLICK && (Math.abs(dx) > 60 || (Math.abs(dx) > 25 && v > FLICK))) {
-      go.click();
-      document.activeElement?.blur?.();
-    } else {
-      for (const el of parts) {
-        const from = el.style.transform;
-        el.style.transform = '';
-        play(el, [{ transform: from }, { transform: 'none' }], 260, 'cubic-bezier(.2,.8,.2,1)');
-      }
-    }
+    if (!drag) return;
+    drag.end(speed.get(), ev.type !== 'pointerup');
     muteNextClick(); // le jour sous le doigt ne s'ouvre pas
-    catchUp();
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
 });
+
+/* Le trackpad. Le navigateur n'envoie que du défilement (wheel), sans dire quand les doigts se lèvent : on le devine
+   quand le mouvement ne fait plus que ralentir (l'élan), ou après un court silence. L'élan qui suit est ignoré :
+   un geste ne change qu'une période. */
+const PAN_STOP = 110;  // silence qui veut dire que les doigts sont levés ou arrêtés, en ms
+const PAN_QUIET = 140; // silence qui termine l'élan
+let pan = null; // geste en cours : { axis, dx, dy, drag, speed, step, peak, slower, timer }, puis { doneAt, side, low } une fois lâché
+function dropPan(now) {
+  const { drag, speed, step } = pan;
+  drag.end(speed.get());
+  Object.assign(pan, { drag: null, doneAt: now, side: Math.sign(step), low: Math.abs(step) });
+}
+function endPan() {
+  clearTimeout(pan.timer);
+  if (pan.drag) dropPan(0);
+  pan = null;
+}
+app.addEventListener('wheel', (e) => {
+  // pincer, ou se déplacer dans la page agrandie : au navigateur ; Maj + molette aussi
+  if (location.hash !== '#/sessions' || e.ctrlKey || e.shiftKey || window.visualViewport?.scale > 1.01) return;
+  if (gestureActive && !pan?.drag) return; // un doigt ou la souris tient déjà quelque chose
+  const unit = e.deltaMode ? 16 : 1, dx = -e.deltaX * unit, dy = e.deltaY * unit; // dx > 0 : les doigts vont vers la droite
+  // une fois lâché, l'élan ne fait que ralentir : s'il repart nettement, c'est un nouveau geste
+  if (pan?.doneAt) {
+    const pull = dx * pan.side;
+    if (e.timeStamp - pan.doneAt > 200 && Math.abs(dx) > 20 && (pull < 0 || pull > pan.low * 3)) endPan();
+    else pan.low = Math.min(pan.low, Math.max(0, pull));
+  }
+  if (!pan) {
+    if (!e.target.closest('.s-viz, .s-nav, .s-sum')) return;
+    pan = { axis: '', dx: 0, dy: 0, drag: null, speed: speedometer(), step: 0, peak: 0, slower: 0, timer: 0, doneAt: 0, side: 0, low: 0 };
+    pan.speed.add(0);
+  }
+  clearTimeout(pan.timer);
+  pan.timer = setTimeout(endPan, pan.doneAt ? PAN_QUIET : PAN_STOP);
+  if (pan.axis === 'y') return;
+  if (pan.axis === 'x' || Math.abs(dx) > Math.abs(dy)) e.preventDefault(); // pas de retour à la page d'avant
+  if (pan.doneAt) return;
+  pan.dx += dx; pan.dy += dy;
+  if (!pan.axis) {
+    if (Math.max(Math.abs(pan.dx), Math.abs(pan.dy)) < 6) return;
+    pan.axis = Math.abs(pan.dx) > Math.abs(pan.dy) ? 'x' : 'y';
+    if (pan.axis === 'y') return;
+    pan.drag = dragPeriod();
+  }
+  const force = Math.abs(dx), last = Math.abs(pan.step);
+  if (force > last || dx * pan.step < 0) pan.slower = 0; else if (force < last) pan.slower++;
+  pan.peak = Math.max(pan.peak, force);
+  if (dx) pan.step = dx;
+  pan.speed.add(pan.dx);
+  pan.drag.move(pan.dx);
+  const lifted = pan.slower >= 3 && force < pan.peak * .7;
+  if (lifted || Math.abs(pan.dx) > pan.drag.width * .6) {
+    dropPan(e.timeStamp);
+    clearTimeout(pan.timer);
+    pan.timer = setTimeout(endPan, PAN_QUIET);
+  }
+}, { passive: false });
 
 function deleteSession(row) {
   const all = loadHistory(), gone = all.find((s) => s.id === row.dataset.id);
