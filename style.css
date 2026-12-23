@@ -231,7 +231,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .s-nav .icon-btn:disabled { opacity: .35; }
 .s-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .s-sum div { background: var(--card); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow-card, none); }
-.s-sum b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.s-sum b { display: block; white-space: nowrap; font-size: min(30px, 7.7vw); font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .s-sum span { color: var(--muted); font-size: 14px; }
 .s-viz { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow-card, none); margin-bottom: 20px; font-variant-numeric: tabular-nums; }
 .s-viz small { color: var(--muted); font-size: 12px; text-align: center; }
