@@ -14,3 +14,5 @@ Objet, le même pour les deux :
 ```
 
 La langue est celle choisie dans l'app (`user_metadata.lang`) ; l'anglais sert pour toutes les autres. `printf` évite une erreur quand un compte n'a pas de langue enregistrée.
+
+En haut, l'icône de l'app : `email-icon.png`, à la racine du site (affichée en 52 px, enregistrée en 208 px). Son fin contour blanc translucide la détache d'un fond sombre. Ne pas la renommer ni la supprimer : les e-mails déjà envoyés la chargent aussi.
