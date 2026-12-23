@@ -1226,6 +1226,7 @@ function fmtTotal(secs) {
 }
 const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
 
+let sessionsFromMenu = false; // la flèche ramène d'où l'on vient : au menu, ou à l'accueil après « Bravo ! »
 let shown = null; // période affichée : { unit, at }
 // redessin demandé par une synchronisation : comme sur l'accueil, jamais sous le doigt ni quand une séance est balayée
 let sessionsStale = false;
@@ -1281,7 +1282,7 @@ function renderSessions({ keep = false } = {}) {
     const del = e.target.closest('[data-del-session]');
     if (del) { deleteSession(del.closest('.s-item')); return; }
     const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
-    if (e.target.closest('[data-back]')) { location.hash = '#/'; return; }
+    if (e.target.closest('[data-back]')) { location.hash = '#/'; if (sessionsFromMenu) openMenu(); return; }
     const u = e.target.closest('[data-unit]')?.dataset.unit;
     if (u) { show(u, Math.min(to - 1, Date.now())); $(`[data-unit="${u}"]`).focus({ preventScroll: true }); return; } // le même moment, vu de plus près ou de plus loin
     const go = e.target.closest('[data-go]')?.dataset.go;
@@ -1569,7 +1570,7 @@ function restartWorkout() {
 function onPlayerClick(e) {
   const tgt = e.target;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
-  if (tgt.closest('[data-sessions]')) { closePlayer(); location.hash = '#/sessions'; return; }
+  if (tgt.closest('[data-sessions]')) { closePlayer(); sessionsFromMenu = false; location.hash = '#/sessions'; return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
     return;
@@ -2488,7 +2489,7 @@ function onAccountClick(e) {
     return;
   }
   const go = e.target.closest('[data-page]');
-  if (go?.dataset.page === 'sessions') { closeAccount(); location.hash = '#/sessions'; return; }
+  if (go?.dataset.page === 'sessions') { closeAccount(); sessionsFromMenu = true; location.hash = '#/sessions'; return; }
   if (go) { showPage(go.dataset.page); return; }
   // un thème ou une langue choisis : on reste sur la page, la coche se déplace
   const look = e.target.closest('[data-theme-pick]');
