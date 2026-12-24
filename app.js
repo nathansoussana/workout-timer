@@ -668,8 +668,12 @@ function deleteWorkout(w, { fromHome = false } = {}) {
     return;
   }
   // la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours)
+  // « Annuler » ramène alors dans l'entraînement, là où l'on était
   window.addEventListener('hashchange', () => {
-    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
+    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => {
+      restoreWorkout(w, idx);
+      if (!layers()) goTo('#/edit/' + w.id);
+    } });
   }, { once: true });
   goTo('#/');
 }
@@ -697,8 +701,25 @@ function duplicateWorkout(w, { fromHome = false } = {}) {
   workouts.splice(idx + 1, 0, copy);
   saveWorkouts();
   scheduleSync();
-  if (fromHome) { renderHome({ animate: true }); return; }
+  const toast = () => { copyToast = showToast(t('workoutDuplicated'), { action: t('undo'), onAction: () => removeCopy(copy, w) }); };
+  if (fromHome) { renderHome({ animate: true }); toast(); return; }
+  window.addEventListener('hashchange', toast, { once: true });
   goTo('#/edit/' + copy.id);
+}
+// La notification d'une copie disparaît dès qu'on modifie la copie ou qu'on lance une séance : l'annuler ferait perdre plus qu'une copie
+let copyToast = null;
+// Annule une copie : sur l'accueil on y reste ; dans l'éditeur, on revient à l'entraînement d'origine
+function removeCopy(copy, w) {
+  if (!workouts.includes(copy)) return;
+  const inEditor = draft === copy;
+  if (inEditor) $('#add-input').value = '';
+  markDeleted(copy);
+  workouts = workouts.filter((x) => x !== copy);
+  saveWorkouts();
+  scheduleSync();
+  if (inEditor) { goTo(workouts.includes(w) ? '#/edit/' + w.id : '#/'); return; }
+  const row = $(`.w-row[data-id="${copy.id}"]`);
+  if (row) leaveRow(row, () => { if (!P && onHome()) renderHome({ animate: true }); });
 }
 
 function restoreWorkout(w, idx) {
@@ -730,6 +751,7 @@ function defaultName() {
 }
 
 function persist() {
+  hideToast(copyToast);
   if (draft._new) {
     const empty = !draft.name.trim() && !draft.exercises.length;
     if (empty) { updateSummary(); return; }
@@ -951,6 +973,7 @@ function showToast(text, { action, onAction, duration = action ? 4000 : 1800 } =
   document.body.appendChild(el);
   el.querySelector('button')?.addEventListener('click', () => { hideToast(el); onAction(); });
   toastTimer = setTimeout(() => hideToast(el), duration);
+  return el;
 }
 // sortie animée : l'inverse de l'apparition (fondu en descendant)
 function hideToast(el) {
@@ -1949,6 +1972,7 @@ function closeResumeSheet() {
 function focusLaunch(id) { $(`[data-play="${id}"], #launch`)?.focus({ preventScroll: true }); }
 
 function startWorkout(w, { enter = true } = {}) {
+  hideToast(copyToast);
   if (P || !w || !exercisesOf(w).length) return; // une seule séance à la fois
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position

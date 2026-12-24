@@ -297,6 +297,54 @@ module.exports = {
     eq(await a.count('.ex-row'), 2);
   } },
 
+  /* ---------- Annuler une suppression ou une copie ---------- */
+  'undo: a workout deleted in the editor opens again, one deleted on the home page stays there': { async run(a) {
+    await a.open({ workouts: two });
+    await a.tap('[data-delete]');
+    eq(await a.count('.w-row'), 1);
+    await a.tap('.toast button');
+    eq(await a.get(() => location.hash), '#/edit/a');
+    eq(await a.page.inputValue('#w-name'), 'Full body');
+    eq((await a.saved()).map((w) => w.id).join(), 'a,b');
+    await a.tap('[data-back]');
+    await a.get(() => document.querySelector('[data-delete-workout=b]').click());
+    await a.wait(300);
+    await a.tap('.toast button');
+    eq(await a.get(() => onHome()), true);
+    eq(await a.count('.w-row'), 2);
+  } },
+  'undo: a copy made in the editor goes back to the original, one made on the home page stays there': { async run(a) {
+    await a.open({ workouts: two });
+    const names = async () => (await a.saved()).map((w) => w.name).join();
+    await a.tap('[data-duplicate]');
+    eq(await names(), 'Full body,Full body (1),Jambes');
+    ok((await a.text('.toast')).includes('Entraînement dupliqué'));
+    await a.tap('.toast button');
+    eq(await a.get(() => location.hash), '#/edit/a');
+    eq(await a.page.inputValue('#w-name'), 'Full body');
+    eq(await names(), 'Full body,Jambes');
+    await a.tap('[data-back]');
+    await a.get(() => document.querySelector('[data-duplicate-workout=b]').click());
+    await a.wait(300);
+    await a.tap('.toast button');
+    await a.wait(400);
+    eq(await a.get(() => onHome()), true);
+    eq(await a.count('.w-row'), 2);
+    eq(await names(), 'Full body,Jambes');
+  } },
+  'undo: once the copy is changed or started, it can no longer be lost': { async run(a) {
+    await a.open({ workouts: two });
+    await a.tap('[data-duplicate]');
+    await a.tap(PLUS);
+    await a.wait(200);
+    eq(await a.count('.toast'), 0);
+    await a.tap('[data-duplicate]');
+    await a.tap('#launch');
+    await a.wait(200);
+    eq(await a.count('.toast'), 0);
+    eq((await a.saved()).length, 4);
+  } },
+
   /* ---------- Menu et panneaux ---------- */
   'menu: same lines with or without an account, the arrow goes back': { async run(a) {
     await a.open({ edit: false });
