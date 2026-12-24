@@ -15,7 +15,6 @@
   --seg-on: #434a5a;
   --pop: #222631;
   --dim: rgba(0,0,0,.55);
-  --toast-link: #1d4ed8;               /* le message a les couleurs inverses du thème */
   --work: #22c55e;
   --day: #22c55e;                      /* jour d'entraînement : le chiffre posé dessus reste lisible */
   --rest: #3b82f6;
@@ -48,7 +47,6 @@
     --seg-on: #ffffff;
     --pop: #ffffff;
     --dim: rgba(20,25,40,.28);
-    --toast-link: #60a5fa;
     --work: #16a34a;
     --day: #15803d;
     --rest: #2563eb;
@@ -78,7 +76,6 @@
   --seg-on: #ffffff;
   --pop: #ffffff;
   --dim: rgba(20,25,40,.28);
-  --toast-link: #60a5fa;
   --work: #16a34a;
   --day: #15803d;
   --rest: #2563eb;
@@ -130,7 +127,22 @@ svg { display: block; }
 
 /* ---------- Header ---------- */
 .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-.bar h1 { font-size: min(30px, 13.3vw - 19px); font-weight: 800; letter-spacing: -0.02em; flex: 1; }
+/* barre commune : elle reste en haut quand la page défile, pour garder les flèches sous les yeux */
+.nav {
+  position: sticky; top: 0; z-index: 9; gap: 8px;
+  margin: calc(-18px - env(safe-area-inset-top)) -16px 10px; padding: calc(env(safe-area-inset-top) + 18px) 16px 12px;
+  background: linear-gradient(to bottom, var(--bg) 85%, transparent);
+}
+.nav-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.nav h1 { font-size: clamp(14px, 13.6vw - 31px, 30px); font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.steps { display: flex; flex: none; border-radius: 22px; background: var(--card); }
+.steps button { width: 40px; height: 44px; display: grid; place-items: center; border-radius: 22px; transition: opacity .2s; }
+.steps button:disabled { opacity: .3; }
+.steps button:not(:disabled):active { transform: scale(.9); }
+.steps .ico { width: 21px; height: 21px; }
+@media (max-width: 350px) { .nav { gap: 4px; } .steps button { width: 34px; } .nav .icon-btn { width: 40px; height: 40px; } }
+/* ce que l'on amène à l'écran (étape annulée, carte déplacée) ne se cache pas sous les barres */
+.w-row, .ex-row, .steppers, .rounds-row, .name-input { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
 .bar .title-sm { font-size: 17px; font-weight: 700; flex: 1; text-align: center; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%;
@@ -238,7 +250,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* ---------- Historique ---------- */
 /* une période qui glisse reste dans la colonne, même sur un grand écran */
 .sessions { overflow-x: clip; padding-bottom: max(32px, env(safe-area-inset-bottom) + 16px); } /* rien n'est posé en bas de cette page */
-.sessions .title-sm { margin-right: 56px; }
 .sessions .empty .ico { display: block; width: 52px; height: 52px; margin: 0 auto 16px; stroke-width: 1.5; }
 .seg-ctl { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--card2); }
 .seg-ctl button { flex: 1; padding: 9px 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
@@ -500,14 +511,13 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px); transform: translateX(-50%);
-  background: var(--text); color: var(--bg); padding: 12px 14px 12px 18px; border-radius: 26px;
+  background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 26px;
   display: flex; align-items: center; gap: 14px; font-weight: 600; z-index: 50;
   width: max-content; max-width: calc(100vw - 32px);
   box-shadow: var(--shadow);
   animation: toast-in .2s ease-out;
 }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
-.toast button { color: var(--toast-link); font-weight: 800; padding: 4px 6px; }
 .toast.leaving { animation: toast-out .18s ease-in forwards; pointer-events: none; }
 /* au-dessus du chrono plein écran (ex. « Reprise sur un autre appareil ») */
 .player ~ .toast { z-index: 110; }

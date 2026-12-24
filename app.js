@@ -79,6 +79,8 @@ const ICON = {
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
+  undo: svg('<path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3"/>'),
+  redo: svg('<path d="M15.5 5L20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h3"/>'),
   more: svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>'),
   select: svg('<path d="M3.5 7l1.8 1.8L9 5M3.5 17l1.8 1.8L9 15M13 7h7.5M13 17h7.5"/>'),
   grip: svg('<path d="M5 8h14M5 12h14M5 16h14"/>'),
@@ -311,6 +313,7 @@ function route() {
   endSelect();
   addTyped();
   dropIfEmpty(draft);
+  if (before !== here) { steps = carried || { past: [], next: [] }; carried = null; } // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) renderEdit(decodeURIComponent(m[1]));
   else if (location.hash === '#/sessions') renderSessions();
@@ -320,12 +323,71 @@ function route() {
 }
 // la page arrive de la droite quand on avance, l'accueil de la gauche quand on y revient ; ce qui est fixé en bas apparaît sur place
 function slidePage(dir) {
-  for (const el of app.children) {
-    const from = el.matches('.screen') ? { opacity: 0, transform: `translateX(${dir * 28}px)` } : { opacity: 0 };
-    play(el, [from, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
-  }
+  const fixed = [...app.children].filter((el) => !el.matches('.screen')), page = [...$('.screen').children].filter((el) => !el.matches('.nav'));
+  for (const el of [...fixed, $('.nav-l')]) play(el, [{ opacity: 0 }, {}], 220, 'cubic-bezier(.2,.8,.2,1)'); // la barre du haut ne bouge pas
+  for (const el of page) play(el, [{ opacity: 0, transform: `translateX(${dir * 28}px)` }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
 }
 window.addEventListener('hashchange', route);
+
+/* =========================================================
+   Barre du haut, commune à toutes les pages sauf le chrono : à gauche où l'on est, à droite annuler, rétablir, profil et ⋯
+   ========================================================= */
+const navHTML = (left, more = '') => `<header class="bar nav"><div class="nav-l">${left}</div>
+        <div class="steps"><button data-undo aria-label="${t('undo')}" ${steps.past.length ? '' : 'disabled'}>${ICON.undo}</button><button data-redo aria-label="${t('redo')}" ${steps.next.length ? '' : 'disabled'}>${ICON.redo}</button></div>
+        <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>${more}</header>`;
+const backHTML = () => `<button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>`;
+function navClick(tgt) {
+  if (tgt.closest('[data-undo]')) travel(-1);
+  else if (tgt.closest('[data-redo]')) travel(1);
+  else if (tgt.closest('[data-account]')) openMenu();
+  else return false;
+  return true;
+}
+
+/* ---------- Annuler, rétablir ----------
+   Ce que l'on a fait sur la page à l'écran, dans l'ordre : chaque étape sait se défaire et se refaire. On repart de zéro en changeant de page ;
+   carried : les étapes qui suivent d'une page à l'autre (un entraînement supprimé ou copié depuis l'éditeur). */
+let steps = { past: [], next: [] }, carried = null;
+const STEPS_MAX = 100;
+function addStep(step) {
+  steps.past.push(step);
+  if (steps.past.length > STEPS_MAX) steps.past.shift();
+  steps.next = [];
+  updateSteps();
+}
+function clearSteps() { steps = { past: [], next: [] }; updateSteps(); }
+function travel(dir) {
+  const [from, to] = dir < 0 ? [steps.past, steps.next] : [steps.next, steps.past];
+  if (!from.length || pressing || gestureActive || selecting) return;
+  closeSwiped();
+  const step = from.pop();
+  to.push(step);
+  if (dir < 0) step.undo(); else step.redo();
+  updateSteps();
+}
+function updateSteps() {
+  for (const [sel, list] of [['[data-undo]', steps.past], ['[data-redo]', steps.next]]) for (const b of app.querySelectorAll(sel)) {
+    if (b.disabled && list.length) play(b, [{ opacity: .3, transform: 'scale(.75)' }, {}], 260, 'cubic-bezier(.2,.8,.2,1)'); // elle s'allume
+    const had = b === document.activeElement;
+    b.disabled = !list.length;
+    if (had && b.disabled) b.parentElement.querySelector('button:enabled')?.focus({ preventScroll: true }); // au clavier, arrivé au bout : l'autre flèche
+  }
+}
+// une page redessinée garde le focus sur la même flèche
+function keepStepFocus(draw) {
+  const sel = ['[data-undo]', '[data-redo]'].find((x) => document.activeElement?.matches?.(x));
+  draw();
+  if (sel) ($(`${sel}:enabled`) || $('.steps button:enabled'))?.focus({ preventScroll: true });
+}
+// Ctrl (ou Cmd) + Z : annuler ; avec Maj, ou Ctrl + Y : rétablir. Dans un champ, le raccourci reste celui de la saisie,
+// sauf dans le champ d'ajout vide, où l'on reste entre deux exercices
+document.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase(), redo = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey);
+  if ((k !== 'z' && !redo) || !(e.ctrlKey || e.metaKey) || e.altKey || P || layers() || pop) return;
+  if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && !e.target.value)) return;
+  e.preventDefault();
+  travel(redo ? 1 : -1);
+});
 
 // En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
 function dropIfEmpty(w) {
@@ -348,7 +410,8 @@ function refreshHome() {
 // appelé à la fin d'un geste (accueil ou éditeur) : laisse d'abord la carte finir son mouvement
 function catchUp() { setTimeout(() => { if (homeStale) refreshHome(); if (sessionsStale) refreshSessions(); redrawEditor(); }, 400); }
 
-function renderHome({ animate = false } = {}) {
+function renderHome(o) { keepStepFocus(() => drawHome(o)); }
+function drawHome({ animate = false } = {}) {
   endSelect();
   homeStale = false;
   const before = animate ? rowTops($('.w-row')?.parentElement) : new Map();
@@ -376,7 +439,7 @@ function renderHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>${workouts.length ? moreHTML() : ''}</header>
+      ${navHTML(`<h1>${t('workouts')}</h1>`, workouts.length ? moreHTML() : '')}
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -394,6 +457,7 @@ function renderHome({ animate = false } = {}) {
 
   app.onclick = (e) => {
     if (selectClick(e.target, e.shiftKey)) return;
+    if (navClick(e.target)) return;
     const del = e.target.closest('[data-delete-workout]');
     if (del) { homeActions.remove(new Set([del.dataset.deleteWorkout])); return; }
     const dup = e.target.closest('[data-duplicate-workout]');
@@ -404,7 +468,6 @@ function renderHome({ animate = false } = {}) {
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
     const more = e.target.closest('[data-more]');
     if (more) { openPop([{ icon: 'select', label: t('editWorkouts'), run: () => startSelect($('.list'), homeActions) }], more); return; }
-    if (e.target.closest('[data-account]')) { openMenu(); return; }
     if (e.target.closest('[data-example]')) { addExample(); return; }
     if (e.target.closest('[data-new]')) { goTo('#/edit/new'); return; }
     const card = e.target.closest('.w-card');
@@ -489,16 +552,12 @@ function renderEdit(id) {
     if (id !== 'new') { goTo('#/'); return; }
     w = (draft && draft._new) ? draft : { id: uid(), name: '', work: 40, rest: 20, rounds: 1, roundRest: ROUND_REST.def, exercises: [], _new: true };
   }
-  if (draft !== w) openDur = null;
+  if (draft !== w) { openDur = null; edited = { now: snapshot(w) }; }
   draft = w;
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar">
-        <button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>
-        <div class="title-sm">${t(w._new ? 'newWorkout' : 'editWorkout')}</div>
-        ${moreHTML(w._new)}
-      </header>
+      ${navHTML(backHTML(), moreHTML(w._new))}
 
       <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off" enterkeyhint="done">
 
@@ -552,7 +611,7 @@ function renderEdit(id) {
   $('#w-name').addEventListener('input', (e) => { draft.name = e.target.value; persist(); });
   // comme le nom d'un exercice : Entrée termine la saisie, Échap l'annule
   let nameBefore = w.name;
-  $('#w-name').addEventListener('focus', () => { nameBefore = draft.name; });
+  $('#w-name').addEventListener('focus', () => { nameBefore = draft.name; edited.key = ''; }); // une saisie du nom : une seule étape
   $('#w-name').addEventListener('keydown', (e) => {
     if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     if (e.key === 'Escape' && draft.name !== nameBefore) { draft.name = e.target.value = nameBefore; persist(); }
@@ -591,9 +650,10 @@ function renderEdit(id) {
     if (leaving) field.blur(); // l'iPhone ne quitte pas toujours le champ de lui-même
     const closing = !!openDur && !tgt.closest('.ex-time');
     if (closing) closeDuration();
-    if (leaving && naming) { e.preventDefault(); return; }
+    if (leaving && naming && !tgt.closest('[data-undo]')) { e.preventDefault(); return; } // « annuler » reprend aussitôt le nom tapé
     if ((leaving || closing) && !tgt.closest('button, input')) return;
     if (tgt.closest('[data-back]')) { goTo('#/'); return; }
+    if (navClick(tgt)) return;
     const pick = tgt.closest('[data-suggest]');
     if (pick) {
       $('#add-input').value = pick.dataset.suggest;
@@ -746,14 +806,36 @@ function dropWorkouts(list) {
 function leaveHome(list) {
   leaveRows(list.map((w) => $(`.w-row[data-id="${w.id}"]`)).filter(Boolean), () => { if (!P && onHome()) renderHome({ animate: true }); });
 }
+const byIds = (list) => { const ids = new Set(list.map((w) => w.id)); return workouts.filter((w) => ids.has(w.id)); };
+// supprime ces entraînements, et rend l'étape qui les remet
+function removeStep(list) {
+  let gone = dropWorkouts(list);
+  return { undo() { restoreWorkouts(gone); }, redo() { const l = byIds(list); gone = dropWorkouts(l); leaveHome(l); } };
+}
+function copyStep(copies) {
+  let gone = [];
+  return { undo() { const l = byIds(copies); gone = dropWorkouts(l); leaveHome(l); }, redo() { restoreWorkouts(gone); } };
+}
+function moveStep(id, from, to) {
+  const put = (position) => {
+    const w = workouts.find((x) => x.id === id);
+    if (!w) return; // supprimé ailleurs entre-temps
+    Object.assign(w, { position, updatedAt: Date.now(), dirty: true });
+    workouts.sort((a, b) => a.position - b.position);
+    saveWorkouts();
+    scheduleSync();
+    renderHome({ animate: true });
+    cardOf(id)?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
+  };
+  return { undo: () => put(from), redo: () => put(to) };
+}
 // ce que l'on fait depuis l'accueil, sur une carte ou sur plusieurs ; on y reste
 const homeActions = {
   remove(ids) {
     const list = workouts.filter((w) => ids.has(w.id));
     if (!list.length) return;
-    const gone = dropWorkouts(list);
+    addStep(removeStep(list));
     leaveHome(list);
-    showToast(t('workoutsDeleted', { n: list.length }), { action: t('undo'), onAction: () => restoreWorkouts(gone) });
   },
   copy(ids) {
     // les copies ensemble, dans le même ordre, sous le dernier entraînement choisi
@@ -761,23 +843,10 @@ const homeActions = {
     for (const w of chosen) copies.push(copyWorkout(w, copies.at(-1) || chosen.at(-1)));
     if (!copies.length) return;
     renderHome({ animate: true });
-    copyToast = showToast(t('workoutsDuplicated', { n: copies.length }), { action: t('undo'), onAction: () => removeCopies(copies) });
+    addStep(copyStep(copies));
   },
   move: moveWorkout,
 };
-// Depuis l'éditeur : la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours).
-// « Annuler » ramène alors dans l'entraînement, là où l'on était
-function deleteWorkout(w) {
-  const gone = dropWorkouts([w]);
-  window.addEventListener('hashchange', () => {
-    showToast(t('workoutsDeleted', { n: 1 }), { action: t('undo'), onAction: () => {
-      restoreWorkouts(gone);
-      if (!layers()) goTo('#/edit/' + w.id);
-    } });
-  }, { once: true });
-  goTo('#/');
-}
-
 // Nom d'une copie : « Jambes » → « Jambes (1) », puis « Jambes (2) »… (copier « Jambes (1) » donne aussi « Jambes (2) »)
 function copyName(name) {
   const split = (s) => { const m = s.trim().match(/^(.*\S)\s*\((\d{1,3})\)$/); return m ? [m[1], +m[2]] : [s.trim(), 0]; };
@@ -800,29 +869,24 @@ function copyWorkout(w, after = w) { // after : l'entraînement sous lequel la c
   scheduleSync();
   return copy;
 }
-// Depuis l'éditeur, la copie s'ouvre
+// Depuis l'éditeur : on revient à l'accueil, où la flèche « annuler » remet l'entraînement
+function deleteWorkout(w) {
+  carried = { past: [removeStep([w])], next: [] };
+  goTo('#/');
+}
+// Depuis l'éditeur, la copie s'ouvre ; l'annuler ramène à l'original
 function duplicateWorkout(w) {
   if (!workouts.includes(w)) return;
-  const copy = copyWorkout(w);
-  window.addEventListener('hashchange', () => {
-    copyToast = showToast(t('workoutsDuplicated', { n: 1 }), { action: t('undo'), onAction: () => removeCopies([copy], w) });
-  }, { once: true });
-  goTo('#/edit/' + copy.id);
-}
-// La notification d'une copie disparaît dès qu'on modifie la copie ou qu'on lance une séance : l'annuler ferait perdre plus qu'une copie
-let copyToast = null;
-// Annule des copies : sur l'accueil on y reste ; dans l'éditeur, on revient à l'entraînement d'origine
-function removeCopies(copies, w) {
-  const inEditor = copies.includes(draft);
-  if (inEditor) $('#add-input').value = '';
-  dropWorkouts(copies);
-  if (inEditor) { goTo(workouts.includes(w) ? '#/edit/' + w.id : '#/'); return; }
-  leaveHome(copies);
+  const copy = copyWorkout(w), at = '#/edit/', step = copyStep([copy]), { undo, redo } = step;
+  step.undo = () => { undo(); carried = { past: [], next: [step] }; goTo(workouts.includes(w) ? at + w.id : '#/'); };
+  step.redo = () => { redo(); carried = { past: [step], next: [] }; goTo(at + copy.id); };
+  carried = { past: [step], next: [] };
+  goTo(at + copy.id);
 }
 
 function restoreWorkouts(gone) {
   for (const [w, idx] of gone) {
-    if (workouts.includes(w)) continue;
+    if (workouts.some((x) => x.id === w.id)) continue;
     saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
     w.updatedAt = Date.now();
     w.dirty = true; // déjà supprimé en ligne : il sera renvoyé
@@ -850,8 +914,65 @@ function defaultName() {
   return t('workoutN', { n: Math.max(1, i) });
 }
 
+/* Une étape dans l'éditeur : l'entraînement avant et après. Le même réglage touché plusieurs fois de suite, ou un nom en cours
+   de saisie, ne font qu'une étape. edited : { now (dernier état connu), key (le réglage en cours), at (quand) } */
+let edited = { now: '' };
+const STEP_MERGE = 1000;
+const snapshot = (w) => JSON.stringify({ name: w.name, work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w), exercises: w.exercises });
+// le réglage changé entre deux états : « work », « dur:id »… ; vide si c'est autre chose (ajout, suppression, ordre)
+function changedKey(a, b) {
+  const keys = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  if (keys.length !== 1) return '';
+  if (keys[0] !== 'exercises') return keys[0];
+  if (a.exercises.length !== b.exercises.length) return '';
+  const diff = a.exercises.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b.exercises[i]));
+  const twin = b.exercises.find((x) => x.id === diff[0]?.id);
+  return diff.length === 1 && twin && twin.name === diff[0].name ? 'dur:' + twin.id : '';
+}
+function recordEdit() {
+  const now = snapshot(draft), was = edited.now;
+  if (now === was) return;
+  const key = changedKey(JSON.parse(was), JSON.parse(now)), last = steps.past.at(-1);
+  const same = key && key === edited.key && last === edited.step && (key === 'name' || Date.now() - edited.at < STEP_MERGE);
+  if (same) {
+    last.after = now;
+    steps.next = [];
+    if (last.before === now) { steps.past.pop(); edited = { now }; } // revenu au point de départ : rien à annuler
+    else Object.assign(edited, { now, at: Date.now() });
+    updateSteps();
+    return;
+  }
+  const step = { before: was, after: now, undo() { applyEdit(this.after, this.before); }, redo() { applyEdit(this.before, this.after); } };
+  edited = { now, key, step, at: Date.now() };
+  addStep(step);
+}
+function applyEdit(from, to) {
+  const a = JSON.parse(from), b = JSON.parse(to);
+  Object.assign(draft, b);
+  edited = { now: to };
+  openDur = null;
+  $('#w-name').value = draft.name;
+  for (const k of ['work', 'rest']) $(`#val-${k}`).textContent = fmtSet(draft[k]);
+  persist();
+  renderExList();
+  showChange(a, b);
+}
+// amène à l'écran ce qui vient de changer, et le souligne d'un bref fondu
+function showChange(a, b) {
+  const old = new Map(a.exercises.map((x) => [x.id, JSON.stringify(x)])), kept = new Set(b.exercises.map((x) => x.id));
+  const changed = b.exercises.find((x) => old.get(x.id) !== JSON.stringify(x));
+  const lost = a.exercises.findIndex((x) => !kept.has(x.id)), moved = b.exercises.findIndex((x, i) => x.id !== a.exercises[i]?.id);
+  const rows = $('#ex-list').children;
+  const el = a.name !== b.name ? $('#w-name')
+    : a.work !== b.work || a.rest !== b.rest ? $('.steppers')
+    : a.rounds !== b.rounds || a.roundRest !== b.roundRest ? $('.rounds-row')
+    : changed ? $(`.ex-row[data-id="${changed.id}"]`)
+    : rows[Math.min(lost >= 0 ? lost : moved, rows.length - 1)] || $('.section-title');
+  el.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
+  if (el.matches('.ex-row') ? changed && old.has(changed.id) : true) play($('.swipe-face', el) || el, [{ opacity: .45 }, { opacity: 1 }], 320, 'ease-out');
+}
+
 function persist() {
-  hideToast(copyToast);
   if (draft._new) {
     const empty = !draft.name.trim() && !draft.exercises.length;
     if (empty) { updateSummary(); return; }
@@ -862,10 +983,10 @@ function persist() {
     history.replaceState(history.state, '', '#/edit/' + draft.id);
     here = location.hash;
     homeY = 0; // il est en haut de l'accueil
-    // l'entraînement existe désormais : titre « Modifier », menu ⋯ visible
-    $('.title-sm').textContent = t('editWorkout');
+    // l'entraînement existe désormais : menu ⋯ visible
     $('[data-more]').classList.remove('is-hidden');
   }
+  recordEdit();
   draft.updatedAt = Date.now();
   draft.dirty = true;
   saveWorkouts();
@@ -1046,18 +1167,11 @@ let toastTimer;
 // ce que l'on fait dans la liste d'exercices, sur une carte ou sur plusieurs
 const exActions = {
   remove(ids) {
-    const w = draft, gone = w.exercises.map((x, idx) => [x, idx]).filter(([x]) => ids.has(x.id));
-    if (!gone.length) return;
-    const redraw = () => { if (draft === w && $('#ex-list')) renderExList(); };
+    const w = draft;
+    if (!w.exercises.some((x) => ids.has(x.id))) return;
     w.exercises = w.exercises.filter((x) => !ids.has(x.id));
     persist();
-    leaveRows([...$('#ex-list').children].filter((li) => ids.has(li.dataset.id)), redraw);
-    showToast(gone.length > 1 ? t('itemsDeleted', { n: gone.length }) : t(isPause(gone[0][0]) ? 'pauseDeleted' : 'exerciseDeleted'), { action: t('undo'), onAction: () => {
-      if (draft !== w) return;
-      for (const [x, idx] of gone) w.exercises.splice(idx, 0, x);
-      persist();
-      redraw();
-    } });
+    leaveRows([...$('#ex-list').children].filter((li) => ids.has(li.dataset.id)), () => { if (draft === w && $('#ex-list')) renderExList(); });
   },
   // les copies ensemble, dans le même ordre, sous le dernier élément choisi (même nom, même durée)
   copy(ids) {
@@ -1078,17 +1192,15 @@ function moveExercise(from, to) {
   persist();
 }
 
-// Petite notification en bas de l'écran. Avec un bouton (« Annuler »), elle reste plus longtemps.
-function showToast(text, { action, onAction, duration = action ? 4000 : 1800 } = {}) {
+// Petite notification en bas de l'écran
+function showToast(text, { duration = 1800 } = {}) {
   document.querySelector('.toast')?.remove();
   clearTimeout(toastTimer);
   const el = document.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  el.innerHTML = `<span>${esc(text)}</span>`;
   document.body.appendChild(el);
-  el.querySelector('button')?.addEventListener('click', () => { hideToast(el); onAction(); });
   toastTimer = setTimeout(() => hideToast(el), duration);
-  return el;
 }
 // sortie animée : l'inverse de l'apparition (fondu en descendant)
 function hideToast(el) {
@@ -1717,7 +1829,7 @@ function moveWorkout(from, to) {
   const above = workouts.findIndex((x) => x.id === ids[to - 1]), below = workouts.findIndex((x) => x.id === ids[to]);
   to = above >= 0 ? above + 1 : below >= 0 ? below : Math.min(to, workouts.length);
   workouts.splice(to, 0, w);
-  const before = workouts[to - 1], after = workouts[to + 1];
+  const before = workouts[to - 1], after = workouts[to + 1], was = w.position;
   w.position = before && after ? (before.position + after.position) / 2
     : before ? before.position + 1000
     : after ? after.position - 1000 : 0;
@@ -1725,6 +1837,7 @@ function moveWorkout(from, to) {
   w.dirty = true;
   saveWorkouts();
   scheduleSync();
+  addStep(moveStep(w.id, was, w.position));
 }
 
 /* =========================================================
@@ -1980,7 +2093,7 @@ function sessionsPage({ unit, at }) {
   }
   const html = `
     <div class="screen sessions">
-      <header class="bar"><button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button><h1 class="title-sm">${t('history')}</h1></header>
+      ${navHTML(`${backHTML()}<h1>${t('history')}</h1>`)}
       ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">
@@ -1999,7 +2112,8 @@ function sessionsPage({ unit, at }) {
 
   return { html, from, to, rows };
 }
-function renderSessions({ keep = false } = {}) {
+function renderSessions(o) { keepStepFocus(() => drawSessions(o)); }
+function drawSessions({ keep = false } = {}) {
   arrive();
   sessionsStale = false;
   draft = null;
@@ -2026,6 +2140,7 @@ function renderSessions({ keep = false } = {}) {
   if (changed) slideViz(old, bottom, gone);
   if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false, menu: (id) => cardMenu(id, { remove: () => deleteSession(cardOf(id)) }) });
   app.onclick = (e) => {
+    if (navClick(e.target)) return;
     const del = e.target.closest('[data-del-session]');
     if (del) { deleteSession(del.closest('.s-item')); return; }
     const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
@@ -2343,19 +2458,35 @@ app.addEventListener('wheel', (e) => {
   pan.timer = setTimeout(endPan, PAN_QUIET);
 }, { passive: false });
 
-function deleteSession(row) {
-  const all = loadHistory(), gone = all.find((s) => s.id === row.dataset.id);
-  if (!gone || row.inert) return;
-  const redraw = () => { if (!P && location.hash === '#/sessions') renderSessions({ keep: true }); };
+// retire une séance passée, ici et du compte, et la rend
+function dropSession(id) {
+  const all = loadHistory(), gone = all.find((s) => s.id === id);
+  if (!gone) return null;
   saveHistory(all.filter((s) => s !== gone));
-  if (gone.user) { saveHistoryDeletes([...loadHistoryDeletes(), gone.id]); scheduleSync(); }
+  if (gone.user) { saveHistoryDeletes([...loadHistoryDeletes(), id]); scheduleSync(); }
+  return gone;
+}
+function deleteSession(row) {
+  const { id } = row.dataset;
+  let gone = row.inert ? null : dropSession(id);
+  if (!gone) return;
+  const redraw = () => { if (!P && location.hash === '#/sessions') renderSessions({ keep: true }); };
+  addStep({
+    undo() {
+      saveHistoryDeletes(loadHistoryDeletes().filter((x) => x !== id)); // pas encore envoyée : on l'oublie
+      if (!loadHistory().some((s) => s.id === id)) saveHistory([...loadHistory(), { ...gone, synced: false }]); // déjà envoyée : la séance repart dans le compte
+      const [from, to] = period(shown.unit, shown.at);
+      if (gone.at < from || gone.at >= to) shown = { unit: shown.unit, at: gone.at }; // on regarde une autre période : on y revient
+      redraw();
+      scheduleSync();
+    },
+    redo() {
+      const card = cardOf(id);
+      gone = dropSession(id) || gone;
+      if (card) leaveRow(card, redraw); else redraw();
+    },
+  });
   leaveRow(row, redraw);
-  showToast(t('sessionDeleted'), { action: t('undo'), onAction: () => {
-    saveHistoryDeletes(loadHistoryDeletes().filter((id) => id !== gone.id)); // pas encore envoyée : on l'oublie
-    saveHistory([...loadHistory(), { ...gone, synced: false }]); // déjà envoyée : la séance repart dans le compte
-    redraw();
-    scheduleSync();
-  } });
 }
 
 /* =========================================================
@@ -2515,7 +2646,6 @@ function closeResumeSheet() {
 function focusLaunch(id) { $(`[data-play="${id}"], #launch`)?.focus({ preventScroll: true }); }
 
 function startWorkout(w, { enter = true } = {}) {
-  hideToast(copyToast);
   if (P || !w || !exercisesOf(w).length) return; // une seule séance à la fois
   unlockAudio();
   // chaque phase garde son rang dans la séance d'origine (orig), pour mémoriser la position
@@ -3413,6 +3543,7 @@ function refreshEditor(before) {
   if (!location.hash.startsWith('#/edit/')) return;
   if (!workouts.includes(draft)) { goTo('#/'); return; } // supprimé ailleurs
   if (JSON.stringify(toRow(draft)) === before) return;
+  if (snapshot(draft) !== edited.now) { edited = { now: snapshot(draft) }; clearSteps(); } // changé ailleurs : annuler déferait aussi cela
   editorStale = true;
   redrawEditor();
 }
@@ -3420,7 +3551,7 @@ function redrawEditor() {
   if (!editorStale || onCard() || P || !draft || !location.hash.startsWith('#/edit/') || typing()) return;
   editorStale = false;
   const y = window.scrollY, typed = $('#add-input').value;
-  renderEdit(draft.id);
+  renderEdit(draft._new ? 'new' : draft.id);
   $('#add-input').value = typed; // tapé, pas encore ajouté
   updateSummary();
   window.scrollTo(0, y);
@@ -3795,6 +3926,7 @@ function clearDevice() {
   localStorage.removeItem(KEY_OWNER);
   saveDeletes([]);
   closeAccount();
+  steps = { past: [], next: [] };
   route();
 }
 
@@ -3870,9 +4002,10 @@ function setLangFromAccount(l) {
 }
 
 function rerenderForLang() {
-  // l'éditeur et le chrono gardent leur langue jusqu'au prochain affichage, pour ne pas interrompre l'utilisateur
+  // le chrono garde sa langue jusqu'au prochain affichage, et l'éditeur attend la fin d'une saisie, pour ne pas interrompre l'utilisateur
   if (!P && onHome()) renderHome();
   else if (!P && location.hash === '#/sessions') renderSessions();
+  else { editorStale = true; redrawEditor(); }
   if (acct) renderAccount();
 }
 

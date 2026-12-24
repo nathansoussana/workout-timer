@@ -15,7 +15,7 @@ Pour chaque chose ajoutée, modifiée ou retirée, penser tout de suite aux racc
 
 | Où | Clavier | Doigt | Trackpad |
 | --- | --- | --- | --- |
-| Partout | Échap : fermer, sinon accueil ; Entrée ou Espace : ouvrir une carte ; Entrée : premier bouton du panneau (sauf pour supprimer le compte) | retour du téléphone : fermer ce qui est ouvert ; tirer un panneau vers le bas : le fermer | |
+| Partout | Ctrl (ou Cmd) + Z : annuler, avec Maj (ou Ctrl + Y) : rétablir ; Échap : fermer, sinon accueil ; Entrée ou Espace : ouvrir une carte ; Entrée : premier bouton du panneau (sauf pour supprimer le compte) | retour du téléphone : fermer ce qui est ouvert ; tirer un panneau vers le bas : le fermer | |
 | Menu ⋯ ou d'une carte | ↑ ↓ : choisir ; Entrée : valider ; Échap : fermer | toucher ailleurs : fermer | |
 | Accueil, éditeur | touche Menu (ou clic droit) sur une carte : son menu | balayer une carte vers la gauche : copier, supprimer ; appui long : son menu, ou la déplacer si le doigt bouge | |
 | Modifier les entraînements, les exercices | ↑ ↓ sur la poignée : déplacer ; Entrée ou Espace : cocher ; Maj + clic, Entrée ou Espace : cocher jusqu'ici ; Ctrl (ou Cmd) + A : tout cocher ; Échap : tout décocher, sinon fermer | tirer la poignée ≡ : déplacer ; toucher une carte : cocher ; glisser sur les ronds : cocher à la suite ; toucher le vide : fermer | |

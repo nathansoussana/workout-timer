@@ -395,14 +395,13 @@ module.exports = {
     await a.open({ workouts: two });
     await dots(a, 'Supprimer l’entraînement');
     eq(await a.count('.w-row'), 1);
-    await a.tap('.toast button');
-    eq(await a.get(() => location.hash), '#/edit/a');
-    eq(await a.page.inputValue('#w-name'), 'Full body');
+    await a.tap('[data-undo]');
+    eq(await a.get(() => onHome()), true);
     eq((await a.saved()).map((w) => w.id).join(), 'a,b');
-    await a.tap('[data-back]');
+    eq(await a.count('.w-row'), 2);
     await a.get(() => document.querySelector('[data-delete-workout=b]').click());
     await a.wait(300);
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     eq(await a.get(() => onHome()), true);
     eq(await a.count('.w-row'), 2);
   } },
@@ -411,31 +410,37 @@ module.exports = {
     const names = async () => (await a.saved()).map((w) => w.name).join();
     await dots(a, 'Dupliquer l’entraînement');
     eq(await names(), 'Full body,Full body (1),Jambes');
-    ok((await a.text('.toast')).includes('Entraînement dupliqué'));
-    await a.tap('.toast button');
+    eq(await a.count('.toast'), 0);
+    await a.tap('[data-undo]');
     eq(await a.get(() => location.hash), '#/edit/a');
     eq(await a.page.inputValue('#w-name'), 'Full body');
     eq(await names(), 'Full body,Jambes');
     await a.tap('[data-back]');
     await a.get(() => document.querySelector('[data-duplicate-workout=b]').click());
     await a.wait(300);
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     await a.wait(400);
     eq(await a.get(() => onHome()), true);
     eq(await a.count('.w-row'), 2);
     eq(await names(), 'Full body,Jambes');
   } },
-  'undo: once the copy is changed or started, it can no longer be lost': { async run(a) {
+  'undo: a copy that was changed: first the changes, then the copy, and everything can come back': { async run(a) {
     await a.open({ workouts: two });
     await dots(a, 'Dupliquer l’entraînement');
+    await a.wait(300);
     await a.tap(PLUS);
-    await a.wait(200);
-    eq(await a.count('.toast'), 0);
-    await dots(a, 'Dupliquer l’entraînement');
-    await a.tap('#launch');
-    await a.wait(200);
-    eq(await a.count('.toast'), 0);
-    eq((await a.saved()).length, 4);
+    eq((await a.draft()).work, 45);
+    await a.tap('[data-undo]');
+    eq((await a.draft()).work, 40);
+    eq((await a.saved()).length, 3);
+    await a.tap('[data-undo]');
+    await a.wait(300);
+    eq((await a.saved()).length, 2);
+    eq(await a.get(() => location.hash), '#/edit/a');
+    await a.tap('[data-redo]');
+    await a.wait(300);
+    eq((await a.saved()).length, 3);
+    eq(await a.page.inputValue('#w-name'), 'Full body (1)');
   } },
 
   /* ---------- Menu ⋯, réorganiser, sélectionner ---------- */
@@ -536,8 +541,133 @@ module.exports = {
     await a.tap('[data-select-delete]');
     await a.wait(300);
     eq(await exNames(a), 'Burpees,P');
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     eq(await exNames(a), 'Burpees,P,Squats');
+  } },
+  'undo: every change of the editor can be undone and redone, one step for each setting': { async run(a) {
+    await a.open();
+    const state = () => a.get(() => snapshot(draft)), lit = () => a.get(() => ['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled).join(''));
+    eq(await lit(), '00');
+    const states = [await state()], did = async (fn) => { await fn(); await a.wait(350); states.push(await state()); };
+    await did(async () => { await a.tap(PLUS); await a.tap(PLUS); await a.tap(PLUS); });
+    await did(() => a.tap('[data-rounds="1"]'));
+    await did(() => a.tap('[data-rr="1"]'));
+    await did(async () => { await a.tap('#w-name'); await a.type(' bis'); await a.key('Enter'); });
+    await did(async () => { await a.tap(name(1)); await a.type('Fentes'); await a.key('Enter'); });
+    await did(() => a.tap('[data-add-pause]'));
+    await did(() => a.get(() => exActions.move(0, 2)));
+    await did(() => a.get(() => exActions.copy(new Set([draft.exercises[0].id]))));
+    await did(() => a.get(() => exActions.remove(new Set([draft.exercises[2].id]))));
+    eq(new Set(states).size, states.length);
+    eq(await lit(), '10');
+    for (let i = states.length - 2; i >= 0; i--) { await a.tap('[data-undo]'); eq(await state(), states[i], 'undo ' + i); }
+    eq(await lit(), '01');
+    eq(await a.page.inputValue('#w-name'), 'Full body');
+    eq(await a.text('#val-work'), '40s');
+    eq(await a.text('#val-rounds'), '1');
+    eq(await a.page.locator('.ex-row').count(), 3);
+    for (let i = 1; i < states.length; i++) { await a.tap('[data-redo]'); eq(await state(), states[i], 'redo ' + i); }
+    eq(JSON.stringify((await a.saved())[0].exercises), JSON.stringify(JSON.parse(states.at(-1)).exercises), 'saved');
+    await a.tap('[data-undo]');
+    await a.tap(PLUS);
+    eq(await lit(), '10', 'a new change forgets what was undone');
+    // l'accueil repart de zéro, et l'entraînement aussi en y revenant
+    await a.tap('[data-back]');
+    await a.wait(300);
+    eq(await lit(), '00');
+    await a.tap(card(1) + ' h2');
+    await a.wait(300);
+    eq(await lit(), '00');
+    eq(await a.count('.toast'), 0);
+  } },
+  'undo: right after typing a name, one tap brings the old one back': { async run(a) {
+    await a.open();
+    await a.tap('#w-name');
+    await a.type(' bis');
+    await a.tap('[data-undo]');
+    eq(await a.page.inputValue('#w-name'), 'Full body');
+    await a.tap(name(1));
+    await a.type('Fentes');
+    // les flèches s'allument quand la saisie se termine
+    await a.key('Enter');
+    await a.tap('[data-undo]');
+    eq(await exNames(a), 'Squats,P,Burpees');
+  } },
+  'undo: on the home page, deleting, copying and moving, back and forth': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const lit = () => a.get(() => ['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled).join(''));
+    await dots(a, 'Modifier les entraînements');
+    await dragGrip(a, card(1), card(3));
+    await a.tap('[data-select-end]');
+    await a.wait(300);
+    eq(await order(a), 'b,c,a');
+    await a.get(() => homeActions.remove(new Set(['c'])));
+    await a.wait(400);
+    await a.get(() => homeActions.copy(new Set(['b'])));
+    await a.wait(400);
+    const last = await order(a);
+    for (const want of ['b,a', 'b,c,a', 'a,b,c']) { await a.tap('[data-undo]'); await a.wait(200); eq(await order(a), want); eq(await a.count('.w-row'), want.split(',').length); }
+    eq(await lit(), '01');
+    for (const want of ['b,c,a', 'b,a', last]) { await a.tap('[data-redo]'); await a.wait(200); eq(await order(a), want); eq(await a.count('.w-row'), want.split(',').length); }
+    eq(await lit(), '10');
+    const at = (await a.saved()).map((w) => w.position);
+    ok(at.every((p, i) => !i || p > at[i - 1]), 'the order is kept once synced');
+    await a.tap(card(1) + ' [data-play]');
+    await a.key('Escape');
+    await a.wait(300);
+    eq(await lit(), '10', 'a session does not change the page');
+  } },
+  'undo: with the keyboard, but not while typing': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.tap(PLUS);
+    await a.tap('#add-input');
+    await a.type('Fentes');
+    await a.key('Enter');
+    eq(await exNames(a), 'Squats,P,Burpees,Fentes');
+    await a.type('ab');
+    await a.key('Control+z');
+    eq(await exNames(a), 'Squats,P,Burpees,Fentes', 'the field keeps its own undo');
+    await a.page.fill('#add-input', '');
+    await a.key('Control+z');
+    eq(await exNames(a), 'Squats,P,Burpees', 'the empty field lets it through');
+    await a.key('Meta+z');
+    eq((await a.draft()).work, 40);
+    await a.key('Meta+Shift+z');
+    eq((await a.draft()).work, 45);
+    await a.key('Control+y');
+    eq(await exNames(a), 'Squats,P,Burpees,Fentes');
+    await a.key('Escape');
+    // au bout, le focus passe sur l'autre flèche
+    await a.page.focus('[data-undo]');
+    await a.key('Enter');
+    await a.key('Enter');
+    eq(await a.get(() => document.activeElement.matches('[data-redo]')), true);
+    // rien quand un menu ou le mode Modifier est ouvert
+    await a.key('Enter');
+    await a.tap('[data-more]');
+    await a.key('Control+z');
+    eq((await a.draft()).work, 45);
+  } },
+  'nav: the same bar on every page, it stays in sight when scrolling': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 24 }, (_, i) => ex('E' + (i + 1))) })] });
+    const x = () => a.get(() => ['undo', 'redo', 'account'].map((k) => Math.round(document.querySelector(`[data-${k}]`).getBoundingClientRect().x)).join());
+    const at = await x();
+    ok(!(await a.text('.nav')).includes('Modifier'));
+    await a.get(() => { exActions.remove(new Set([draft.exercises[2].id])); });
+    await a.wait(300);
+    await a.get(() => scrollTo(0, 900));
+    eq(await a.get(() => { const r = document.querySelector('[data-undo]').getBoundingClientRect(); return document.querySelector('[data-undo]').contains(document.elementFromPoint(r.x + 20, r.y + 20)); }), true);
+    await a.tap('[data-undo]');
+    await a.wait(700);
+    eq((await a.draft()).exercises.length, 24);
+    ok(await a.get(() => { const r = document.querySelector('.ex-row:nth-child(3)').getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 90; }), 'what came back is on screen');
+    await a.tap('[data-account]');
+    eq(await a.count('.sheet'), 1);
+    await a.key('Escape');
+    await a.wait(400);
+    await a.tap('[data-back]');
+    await a.wait(300);
+    eq(await x(), at, 'at the same place on the home page');
   } },
   'select: several workouts are deleted or copied together, and it can be undone': { async run(a) {
     await a.open({ workouts: three, edit: false });
@@ -549,8 +679,8 @@ module.exports = {
     await a.tap('[data-select-delete]');
     await a.wait(400);
     eq(await order(a), 'b');
-    ok((await a.text('.toast')).includes('2 entraînements supprimés'));
-    await a.tap('.toast button');
+    eq(await a.count('.toast'), 0);
+    await a.tap('[data-undo]');
     eq(await order(a), 'a,b,c');
     eq(await a.count('.w-row'), 3);
     await dots(a, 'Modifier les entraînements');
@@ -561,7 +691,7 @@ module.exports = {
     eq(await names(), 'Full body,Jambes,Abdos,Full body (1),Abdos (1)', 'the copies stay together, below');
     const at = (await a.saved()).map((w) => w.position);
     ok(at.every((p, i) => !i || p > at[i - 1]), 'the order is kept once synced');
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     await a.wait(300);
     eq(await names(), 'Full body,Jambes,Abdos');
   } },
@@ -574,8 +704,7 @@ module.exports = {
     await a.tap('[data-select-delete]');
     await a.wait(300);
     eq(await exNames(a), 'Burpees');
-    ok((await a.text('.toast')).includes('2 éléments supprimés'));
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     eq(await exNames(a), 'Squats,P,Burpees');
     eq(await a.count('.ex-row'), 3);
     await dots(a, 'Modifier les exercices');
@@ -781,7 +910,7 @@ module.exports = {
     await pick(a, 'Supprimer');
     await a.wait(300);
     eq((await a.saved()).map((w) => w.name).join(), 'Jambes,Jambes (1)');
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     eq(await a.count('.w-row'), 3);
   } },
   'card menu: moving the finger closes it and moves the card': { only: 'touch', async run(a) {
@@ -1048,7 +1177,8 @@ module.exports = {
       else if (how === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       else document.querySelector(how).click();
       await changed;
-      return document.querySelector('.screen').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
+      if (document.querySelector('.nav').getAnimations().length) throw new Error('the bar stays still');
+      return document.querySelector('.screen > :not(.nav)').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
     }, how);
     const y = () => a.get(() => Math.round(window.scrollY));
     await a.get(() => window.scrollTo(0, 600));
@@ -1282,7 +1412,7 @@ module.exports = {
     await remove();
     eq(await summary(a), 'Décembre 2026 | 3 | 38 min | 3');
     eq((await a.get(() => loadHistory())).length, 5);
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     eq(await summary(a), 'Décembre 2026 | 4 | 51 min | 4');
     eq(await a.text('.s-info small'), 'Hier');
     for (let i = 0; i < 4; i++) await remove();
@@ -1651,7 +1781,7 @@ module.exports = {
     eq(await b.get(() => mySessions().length), 6);
     eq(cloud.tables.sessions.length, 6);
     // annulée après l'envoi de la suppression : elle revient partout
-    await a.tap('.toast button');
+    await a.tap('[data-undo]');
     await a.sync();
     await b.sync();
     eq(await b.get(() => mySessions().length), 7);

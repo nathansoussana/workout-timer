@@ -7,6 +7,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 ## Features
 
 - Workouts made of exercises, work and rest durations, breaks and rounds; any exercise can have its own duration
+- Undo and redo on every page
 - Full-screen timer with a progress ring, countdown beeps and vibration
 - Overview of the current session: past, current and upcoming exercises
 - History of finished sessions by week, month or year
