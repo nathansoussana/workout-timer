@@ -1038,26 +1038,78 @@ module.exports = {
   } },
   'sessions: let go by the finger, the old period leaves for good and never comes back over the new one': { only: 'touch', async run(a) {
     await openSessions(a);
-    for (const [dir, title] of [[1, 'Novembre 2026'], [-1, 'Décembre 2026']]) {
+    for (const [dir, title, old] of [[1, 'Novembre 2026', 'Décembre 2026'], [-1, 'Décembre 2026', 'Novembre 2026']]) {
       const [x, y] = await a.center('.s-sum'), from = x - dir * 100;
       await a.down(from, y);
       for (let i = 1; i <= 12; i++) await a.move(from + dir * i * 14, y);
       // la place de chaque période à chaque image, jusqu'au bout
       await a.get(() => {
         window.seen = [];
-        const at = (r) => document.querySelector(r + ' .s-sum')?.getBoundingClientRect().x ?? null;
-        const f = () => { seen.push([at('#app'), at('.s-ghost'), document.querySelector('#app h2').textContent]); if (seen.length < 70) requestAnimationFrame(f); };
+        const f = () => {
+          seen.push(Object.fromEntries([...document.querySelectorAll('.sessions')].map((p) => [p.querySelector('h2').textContent, p.querySelector('.s-sum').getBoundingClientRect().x])));
+          if (seen.length < 70) requestAnimationFrame(f);
+        };
         requestAnimationFrame(f);
       });
       await a.touch('touchEnd');
       await a.wait(1400);
-      const seen = (await a.get(() => window.seen)).filter((q) => q[2] === title);
-      const ghosts = seen.map((q) => q[1]).filter((q) => q !== null), pages = seen.map((q) => q[0]);
+      const seen = await a.get(() => window.seen);
+      const ghosts = seen.map((q) => q[old]).filter((q) => q !== undefined), pages = seen.map((q) => q[title]);
+      eq(await a.text('.s-nav h2'), title);
       ok(ghosts.length > 5, 'both are seen: ' + ghosts.length);
       ok(ghosts.every((q, i) => !i || (q - ghosts[i - 1]) * dir > -.6), 'the old one only goes away: ' + ghosts.map(Math.round));
       ok(pages.every((q, i) => !i || (q - pages[i - 1]) * dir > -.6), 'the new one only comes in: ' + pages.map(Math.round));
       eq(await a.count('.s-ghost'), 0);
     }
+  } },
+  'sessions: the neighbours are ready as soon as the finger is down, and gone if it does not swipe': { only: 'touch', async run(a) {
+    await openSessions(a);
+    await a.get(() => document.querySelector('[data-go="-1"]').click());
+    await a.wait(600);
+    const [x, y] = await a.center('.s-sum');
+    await a.down(x, y);
+    await a.wait(120);
+    eq(await a.get(() => [...document.querySelectorAll('.s-ghost h2')].map((h) => h.textContent).join()), 'Octobre 2026,Décembre 2026');
+    ok(await a.get(() => [...document.querySelectorAll('.s-ghost .s-sum')].every((e) => { const r = e.getBoundingClientRect(); return r.right <= 0 || r.left >= innerWidth; })), 'out of sight');
+    await a.up();
+    await a.wait(60);
+    eq(await a.count('.s-ghost'), 0, 'a tap');
+    await a.down(x, y);
+    await a.wait(120);
+    for (let i = 1; i <= 5; i++) await a.move(x, y - i * 8);
+    eq(await a.count('.s-ghost'), 0, 'a scroll');
+    await a.up();
+    eq(await a.text('.s-nav h2'), 'Novembre 2026');
+  } },
+  'sessions: a finger can swipe again, or tap an arrow, while the period is still coming in': { only: 'touch', async run(a) {
+    await openSessions(a);
+    const [x, y] = await a.center('.s-sum');
+    const swipe = async () => {
+      await a.down(x - 100, y);
+      for (let i = 1; i <= 12; i++) await a.move(x - 100 + i * 14, y);
+      await a.touch('touchEnd');
+    };
+    const place = () => a.get(() => [...document.querySelectorAll('.sessions')].find((p) => p.querySelector('h2').textContent === 'Novembre 2026').querySelector('.s-sum').getBoundingClientRect().x);
+    await swipe();
+    await a.wait(40);
+    ok(await a.count('.s-ghost') === 1, 'still coming in');
+    const before = await place();
+    await a.down(x - 100, y);
+    const after = await place();
+    ok(after >= before - 1, `it goes on from where it was: ${before} then ${after}`);
+    for (let i = 1; i <= 12; i++) await a.move(x - 100 + i * 14, y);
+    await a.touch('touchEnd');
+    await a.wait(1200);
+    eq(await a.text('.s-nav h2'), 'Octobre 2026');
+    eq([await a.count('.s-ghost'), await a.count('.sessions')].join(), '0,1');
+    const arrow = await a.center('[data-go="1"]');
+    await swipe(); // septembre
+    await a.wait(40);
+    await a.down(...arrow);
+    await a.touch('touchEnd');
+    await a.wait(1200);
+    eq(await a.text('.s-nav h2'), 'Octobre 2026');
+    eq([await a.count('.s-ghost'), await a.count('.sessions')].join(), '0,1');
   } },
   'sessions: a new trackpad gesture counts even before the first one has died down': { only: 'mouse', async run(a) {
     await openSessions(a);

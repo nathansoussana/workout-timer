@@ -1295,7 +1295,7 @@ function periodTitle(unit, [from, to]) {
   const last = new Date(to - 1), now = new Date().getFullYear();
   const o = { day: 'numeric', month: from.getMonth() === last.getMonth() ? 'long' : 'short' };
   if (from.getFullYear() !== now || last.getFullYear() !== now) o.year = 'numeric';
-  return new Intl.DateTimeFormat(lang, o).formatRange(from, last);
+  return dateFormat(o).formatRange(from, last);
 }
 function dayLabel(ts) {
   const day = (x) => { const d = new Date(x); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
@@ -1352,9 +1352,9 @@ const periodParts = (root = app) => [...root.querySelectorAll('.s-nav h2 span, .
 // le titre, les totaux et le graphique apparaissent, et la suite glisse à sa nouvelle place
 let drawn = null; // { unit, from } à l'écran
 const PERIOD_TIME = 320, PERIOD_EASE = 'cubic-bezier(.22,1,.36,1)';
-let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste (trackpad) ou { speed } la vitesse du doigt, en px par ms
-let arriving = null; // au trackpad : termine le changement une fois la période à sa place, ou plus tôt s'il le faut
-const arrive = () => { while (arriving) arriving(); };
+let handover = null; // la période lâchée par les doigts : { view, page } de la voisine, déjà prête, et { path } le chemin qui lui reste (trackpad), ou { thrown } l'animation en cours (doigt)
+let arriving = null; // termine le changement une fois la période à sa place, ou plus tôt s'il le faut
+const arrive = (e) => { while (arriving) arriving(e); };
 // la fin du mouvement, de « from » jusqu'à 0 : elle part exactement à la vitesse des doigts et se pose sans traîner
 // (une arrivée trop lente avance pixel par pixel, et se voit). Rend ses positions, une toutes les 1/60 s.
 function landing(from, speed) {
@@ -1429,7 +1429,7 @@ function keepOldPeriod() {
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
   return { page, box, x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
 }
-function leavePeriod({ page, box }, dx, { ms, ease, path, glided }) {
+function leavePeriod({ page, box }, dx, { ms, ease, path, glided, at: elapsed = 0 }) {
   clearGhosts();
   if (calmMotion() || path?.length === 1) return; // déjà arrivée
   const ghost = ghostPage(page, box);
@@ -1440,21 +1440,21 @@ function leavePeriod({ page, box }, dx, { ms, ease, path, glided }) {
   } else for (const el of periodParts(page)) {
     if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
-    el.animate(dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' });
+    el.animate(dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' }).currentTime = elapsed;
   }
-  setTimeout(() => ghost.remove(), ms);
+  setTimeout(() => ghost.remove(), ms - elapsed);
 }
 function slideViz(old, bottom, gone) {
   const viz = $('.s-viz', app), end = $('.s-list, .s-none', app);
   const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
   // path : le chemin de la nouvelle période ; l'ancienne fait le même, une largeur plus loin
   const motion = !dx ? { ms: 110, ease: 'ease-out' } : { ms: PERIOD_TIME, ease: PERIOD_EASE, path: [x + dx, 0] };
-  if (dx && handover && !handover.path) Object.assign(motion, throwCurve(Math.abs(x + dx), handover.speed));
+  if (dx && handover?.thrown) Object.assign(motion, handover.thrown); // la même animation, reprise où elle en est
   else if (dx && handover) { motion.path = handover.path; motion.ms = pathTime(motion.path) + 50; motion.glided = true; }
   leavePeriod(gone, dx, motion);
   if (motion.glided) glide(periodParts(), motion.path);
   else for (const el of periodParts()) {
-    if (dx) play(el, motion.path.map(at), motion.ms, motion.ease);
+    if (dx) play(el, motion.path.map(at), motion.ms, motion.ease).currentTime = motion.at || 0;
     else if (el !== end) play(el, [{ opacity: 0 }, { opacity: 0, offset: .2 }, { opacity: 1 }], 320, 'ease-out');
   }
   if (!handover) for (const bar of viz?.querySelectorAll('i') || []) play(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], 380, 'cubic-bezier(.2,.8,.2,1)');
@@ -1526,7 +1526,15 @@ function renderSessions({ keep = false } = {}) {
   if (handover) { // la voisine, déjà dessinée sous les doigts
     handover.page.removeAttribute('style');
     for (const el of periodParts(handover.page)) el.removeAttribute('style');
-    app.replaceChildren(handover.page);
+    if (handover.touched) { // la page touchée reste là, cachée, tant que le doigt est posé : sans elle, le téléphone perdrait le geste
+      const { page } = gone;
+      gone.page = page.cloneNode(true);
+      page.style.display = 'none';
+      app.prepend(handover.page);
+      const drop = () => { window.removeEventListener('pointerup', drop); window.removeEventListener('pointercancel', drop); setTimeout(() => page.remove(), 400); };
+      window.addEventListener('pointerup', drop);
+      window.addEventListener('pointercancel', drop);
+    } else app.replaceChildren(handover.page);
   } else app.innerHTML = html;
 
   if (changed) slideViz(old, bottom, gone);
@@ -1557,12 +1565,44 @@ function slowEnd(far, width) {
   const free = width * .75, rest = width - free;
   return far <= free ? far : width - rest * Math.exp(-(far - free) / rest);
 }
+// la période voisine (side 1 : celle d'avant), prête à côté de celle à l'écran ; rien s'il n'y en a pas
+function neighbour(side, box) {
+  if ($(`[data-go="${-side}"]`, app)?.disabled !== false) return null;
+  const [from, to] = period(shown.unit, shown.at), holder = document.createElement('div');
+  const view = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to });
+  holder.innerHTML = view.html;
+  const ghost = ghostPage(holder.firstElementChild, box), parts = periodParts(ghost);
+  for (const el of parts) { el.style.willChange = PARTS_MOVE; el.style.translate = `${-side * box.width}px`; }
+  return { ghost, view, page: ghost.firstElementChild, parts };
+}
+// au doigt, les voisines sont préparées dès qu'il se pose, une par image : le premier mouvement n'attend rien
+let ahead = null; // { page, raf, [1], [-1] }
+function prepareNeighbours() {
+  dropNeighbours();
+  const mine = ahead = { page: $('.sessions', app) }, sides = [1, -1];
+  const next = () => {
+    if (ahead !== mine || !mine.page.isConnected) return;
+    const side = sides.shift();
+    mine[side] = neighbour(side, mine.page.getBoundingClientRect());
+    if (sides.length) mine.raf = requestAnimationFrame(next);
+  };
+  mine.raf = requestAnimationFrame(next);
+}
+function dropNeighbours() {
+  if (!ahead) return;
+  cancelAnimationFrame(ahead.raf);
+  for (const side of [1, -1]) ahead[side]?.ghost.remove();
+  ahead = null;
+}
 function dragPeriod() {
   arrive();
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { width } = box, parts = periodParts();
   let x = 0, side = 0, next = null; // next : la voisine { ghost, parts }
+  const ready = ahead?.page === page ? ahead : {}; // préparées quand le doigt s'est posé
+  cancelAnimationFrame(ready.raf);
+  ahead = null;
   gestureActive = true;
-  clearGhosts();
+  for (const g of document.querySelectorAll('.s-ghost')) if (g !== ready[1]?.ghost && g !== ready[-1]?.ghost) g.remove();
   // « translate » s'ajoute à l'animation d'un changement encore en cours, sans la couper
   const place = (els, to) => { for (const el of els) el.style.translate = `${to}px`; };
   const back = (els, speed, offset, native) => {
@@ -1609,14 +1649,9 @@ function dragPeriod() {
         side = Math.sign(dx);
         next?.ghost.remove();
         next = null;
-        if (side && !$(`[data-go="${-side}"]`, app).disabled) { // vers la droite : la période d'avant
-          const [from, to] = period(shown.unit, shown.at), holder = document.createElement('div');
-          const view = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to });
-          holder.innerHTML = view.html;
-          const ghost = ghostPage(holder.firstElementChild, box);
-          next = { ghost, view, page: ghost.firstElementChild, parts: periodParts(ghost) };
-          for (const el of next.parts) el.style.willChange = PARTS_MOVE;
-        }
+        ready[-side]?.ghost.remove();
+        if (side) next = ready[side]?.ghost.isConnected ? ready[side] : neighbour(side, box); // vers la droite : la période d'avant
+        if (next) next.page.style.top = box.top + 'px'; // la page a pu défiler depuis
       }
       // rien de ce côté : cela résiste de plus en plus, même avec un grand élan
       x = next ? side * (exact ? Math.min(width, Math.abs(dx)) : slowEnd(Math.abs(dx), width)) : side * 24 * (1 - Math.exp(-Math.abs(dx) / 200));
@@ -1639,8 +1674,8 @@ function dragPeriod() {
       raf ||= requestAnimationFrame(step);
     },
     // lâché, à cette vitesse (positive vers la droite) ; lift : où et à quelle vitesse les doigts se sont levés, si l'élan a continué
-    // later : la page n'est remplacée qu'une fois la période arrivée. Safari perd une image à le faire en plein mouvement.
-    // Pas sous un doigt, qui a besoin que la page touchée reste la même.
+    // La page n'est remplacée qu'une fois la période arrivée : le faire en plein mouvement perd une image.
+    // later : au trackpad, image par image ; sinon, au doigt, par une animation du navigateur.
     end(speed, { cancel = false, lift = { x, v: speed }, later = false, now } = {}) {
       cancelAnimationFrame(raf);
       if (raf && !side) drag.move(Math.sign(goal) * .1); // geste fini avant la première image : la voisine n'est pas encore là
@@ -1648,22 +1683,38 @@ function dragPeriod() {
       const v = lift.v * side, far = lift.x * side;
       if (page.isConnected && next && !cancel && v > -FLICK && (far > FAR || (far > 25 && v > FLICK))) {
         const { view, page: to, parts: theirs } = next, base = new DOMMatrix(getComputedStyle(parts[0]).transform).m41; // un changement encore en cours
-        const path = landing(x + base - side * width, Math.max(0, speed * side) * side);
-        const change = (path) => {
-          handover = { path, speed: Math.max(0, speed * side), view, page: to };
-          $(`[data-go="${-side}"]`, app).click();
+        const change = (how) => {
+          handover = { ...how, view, page: to };
+          app.onclick({ target: $(`[data-go="${-side}"]`, app) }); // pas un vrai clic : ceux qui suivent un geste sont ignorés
           handover = null;
           document.activeElement?.blur?.();
         };
-        if (!later || calmMotion()) change();
-        else {
+        if (calmMotion()) change({ path: [0] });
+        else if (!later) {
+          const from = x + base, { ms, ease } = throwCurve(Math.abs(side * width - from), Math.max(0, speed * side));
+          const send = (els, path) => els.map((el) => { el.style.translate = ''; return el.animate(path.map(at), { duration: ms, easing: ease, fill: 'forwards' }); });
+          const [run] = send(theirs, [from - side * width, 0]);
+          send(parts, [from, side * width]);
+          page.style.touchAction = 'pan-y'; // un doigt posé entre les deux périodes peut déjà en balayer une autre
+          const finish = (e) => {
+            clearTimeout(timer);
+            arriving = null;
+            const elapsed = run.currentTime ?? ms;
+            if (!page.isConnected) { clearGhosts(); return; } // on a quitté l'historique
+            change(elapsed >= ms ? { path: [0] } : { thrown: { path: [from - side * width, 0], ms, ease, at: elapsed }, touched: e?.type === 'pointerdown' && e.pointerType !== 'mouse' });
+          };
+          const timer = setTimeout(() => finish(), ms + 200); // au cas où l'animation ne finit pas (onglet caché)
+          arriving = finish;
+          run.onfinish = () => { if (arriving === finish) finish(); };
+        } else {
+          const path = landing(x + base - side * width, Math.max(0, speed * side) * side);
           for (const el of [...parts, ...theirs]) el.style.translate = '';
           const finish = () => {
             clearTimeout(timer);
             arriving = null;
             for (const el of [...parts, ...theirs]) gliding.delete(el);
             const { at } = run, i = Math.floor(at);
-            if (page.isConnected) change(at >= path.length - 1 ? [0] : [path[i] + (path[i + 1] - path[i]) * (at - i), ...path.slice(i + 1)]);
+            if (page.isConnected) change({ path: at >= path.length - 1 ? [0] : [path[i] + (path[i + 1] - path[i]) * (at - i), ...path.slice(i + 1)] });
             else clearGhosts(); // on a quitté l'historique
           };
           const timer = setTimeout(finish, pathTime(path) + 200); // au cas où les images s'arrêtent (onglet caché)
@@ -1689,7 +1740,12 @@ for (const type of ['pointermove', 'pointerdown', 'keydown', 'scroll', 'hashchan
 const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
 app.addEventListener('pointerdown', (e) => {
   if (location.hash !== '#/sessions' || e.pointerType === 'mouse' || !e.isPrimary || gestureActive) return;
-  if (!e.target.closest('.s-viz, .s-nav, .s-sum') || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
+  const zone = '.s-viz, .s-nav, .s-sum';
+  // posé pendant que la période arrive : la page vient d'être remplacée, seule la hauteur du doigt compte
+  const inside = e.target.getClientRects().length ? e.target.closest(zone)
+    : [...$('.sessions', app).querySelectorAll(zone)].some((el) => { const { top, bottom } = el.getBoundingClientRect(); return e.clientY >= top && e.clientY <= bottom; });
+  if (!inside || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
+  prepareNeighbours();
   const x0 = e.clientX, y0 = e.clientY, speed = speedometer();
   let drag = null, grabbed = 0;
   const move = (ev) => {
@@ -1708,6 +1764,7 @@ app.addEventListener('pointerdown', (e) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
+    if (!drag) dropNeighbours();
   };
   const end = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
