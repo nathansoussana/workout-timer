@@ -482,6 +482,11 @@ module.exports = {
     eq(await a.count('.picked'), 1);
     await a.key('Escape');
     await a.wait(300);
+    eq(await a.count('.picked'), 0, 'first, nothing is checked any more');
+    eq(await a.count('.pick, .select-head'), 3, 'still open');
+    ok((await a.focus()).includes('pick'));
+    await a.key('Escape');
+    await a.wait(300);
     eq(await a.count('.pick, .select-head'), 0);
     eq(await a.get(() => document.activeElement.matches('[data-more]')), true);
   } },
@@ -553,7 +558,7 @@ module.exports = {
     await a.tap(card(2) + ' h2');
     await a.tap('[data-select-copy]');
     const names = async () => (await a.saved()).map((w) => w.name).join();
-    eq(await names(), 'Full body,Full body (1),Jambes,Abdos,Abdos (1)');
+    eq(await names(), 'Full body,Jambes,Abdos,Full body (1),Abdos (1)', 'the copies stay together, below');
     const at = (await a.saved()).map((w) => w.position);
     ok(at.every((p, i) => !i || p > at[i - 1]), 'the order is kept once synced');
     await a.tap('.toast button');
@@ -576,11 +581,17 @@ module.exports = {
     await dots(a, 'Modifier les exercices');
     await a.tap('[data-select-all]');
     await a.tap('[data-select-copy]');
-    eq(await exNames(a), 'Squats,Squats,P,P,Burpees,Burpees');
+    eq(await exNames(a), 'Squats,P,Burpees,Squats,P,Burpees');
+    await a.wait(400);
+    await dots(a, 'Modifier les exercices');
+    await a.tap(row(1) + ' .ex-name');
+    await a.tap(row(3) + ' .ex-name');
+    await a.tap('[data-select-copy]');
+    eq(await exNames(a), 'Squats,P,Burpees,Squats,Burpees,Squats,P,Burpees', 'right below the last one chosen');
   } },
   'select: the cross, Escape and the phone back close it and change nothing': { async run(a) {
     await a.open({ workouts: two, edit: false });
-    for (const close of [() => a.tap('[data-select-end]'), () => a.key('Escape'), () => a.page.goBack()]) {
+    for (const close of [() => a.tap('[data-select-end]'), async () => { await a.key('Escape'); eq(await a.count('.picked'), 0); eq(await a.count('.select-head:not([inert])'), 1); await a.key('Escape'); }, () => a.page.goBack()]) {
       await dots(a, 'Modifier les entraînements');
       await a.tap('[data-select-all]');
       eq(await a.count('.picked'), 2);
@@ -594,6 +605,112 @@ module.exports = {
     eq((await a.draft()).id, 'b');
   } },
 
+  'select: sliding over the circles checks several cards, coming back unchecks them': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 16 }, (_, i) => ex('E' + (i + 1))) })] });
+    await dots(a, 'Modifier les exercices');
+    const on = () => a.get(() => [...document.querySelectorAll('.picked .ex-name')].map((x) => x.textContent.slice(1)).join());
+    const slide = async (from, ...tos) => {
+      let [x, y] = await a.center(row(from) + ' .pick');
+      await a.down(x, y);
+      for (const to of tos) {
+        const y2 = (await a.page.locator(row(to) + ' .pick').boundingBox()).y + 12;
+        for (let i = 1; i <= 5; i++) await a.move(x, y + (y2 - y) * i / 5);
+        y = y2;
+      }
+      await a.up();
+      await a.wait(200);
+    };
+    const top = await a.get(() => scrollY);
+    await slide(2, 5);
+    eq(await on(), '2,3,4,5');
+    eq(await a.get(() => scrollY), top, 'the page does not scroll');
+    await slide(4, 6);
+    eq(await on(), '2,3', 'starting from a checked card unchecks');
+    await slide(4, 6, 5);
+    eq(await on(), '2,3,4,5', 'coming back');
+    await slide(4, 1);
+    eq(await on(), '5', 'upwards');
+    await a.tap(row(5) + ' .pick');
+    eq(await on(), '', 'a simple tap still works');
+    // vers le bas de l'écran, la page défile et la sélection suit
+    const [x, y] = await a.center(row(1) + ' .pick');
+    await a.down(x, y);
+    await a.move(x, y + 30);
+    await a.move(x, await a.get(() => innerHeight - 20));
+    await a.wait(2500);
+    await a.up();
+    await a.wait(200);
+    ok(await a.get(() => scrollY) > top + 100);
+    ok((await on()).startsWith('1,2,3,4,5,6,7,8,9,10'));
+    eq(await a.get(() => gestureActive), false);
+    eq(await a.count('.select-head'), 1);
+  } },
+  'select: sliding, on the home page, then leaving with Escape while sliding': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    await dots(a, 'Modifier les entraînements');
+    const [x, y] = await a.center(card(1) + ' .pick'), [, y2] = await a.center(card(2) + ' .pick');
+    await a.down(x - 14, y); // à côté du rond, au bord de la carte
+    await a.move(x - 14, y + 20);
+    await a.move(x - 14, y2);
+    eq(await a.count('.picked'), 2);
+    await a.key('Escape');
+    await a.move(x - 14, y2 + 90);
+    await a.up();
+    await a.wait(500);
+    eq(await a.count('.pick, .picked, .select-head'), 0);
+    eq(await a.get(() => onHome() && !gestureActive), true);
+    await a.tap(card(2) + ' h2');
+    eq((await a.draft()).id, 'b');
+  } },
+  'select: Shift + click, or Shift + Space, checks everything in between': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 6 }, (_, i) => ex('E' + (i + 1))) })] });
+    await dots(a, 'Modifier les exercices');
+    const on = () => a.get(() => [...document.querySelectorAll('.picked .ex-name')].map((x) => x.textContent.slice(1)).join());
+    const shift = async (n) => { await a.page.keyboard.down('Shift'); await a.tap(row(n) + ' .ex-name'); await a.page.keyboard.up('Shift'); };
+    await shift(2);
+    eq(await on(), '2', 'nothing before: a simple click');
+    await shift(5);
+    eq(await on(), '2,3,4,5');
+    await shift(3);
+    eq(await on(), '2,3', 'the end can still change');
+    await shift(1);
+    eq(await on(), '1,2', 'the other way');
+    await a.tap(row(5) + ' .ex-name');
+    await shift(6);
+    eq(await on(), '1,2,5,6', 'what was checked before stays');
+    await a.tap(row(6) + ' .ex-name');
+    await shift(2);
+    eq(await on(), '1', 'after unchecking, it unchecks');
+    eq(await a.get(() => getSelection().toString()), '');
+    await a.page.focus(row(3) + ' .pick');
+    await a.key('Space');
+    await a.page.focus(row(5) + ' .pick');
+    await a.key('Shift+Space');
+    eq(await on(), '1,3,4,5');
+  } },
+  'select: Ctrl + A or Cmd + A checks everything, only in this mode': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.key('Control+a');
+    eq(await a.count('.select-head, .picked'), 0);
+    await dots(a, 'Modifier les exercices');
+    for (const k of ['Control+a', 'Meta+a']) {
+      await a.key(k);
+      await a.key(k);
+      eq(await a.count('.picked'), 3, k + ', twice: still everything');
+      await a.tap('[data-select-all]');
+      eq(await a.count('.picked'), 0);
+    }
+    eq(await a.get(() => getSelection().toString()), '');
+    await a.key('a');
+    eq(await a.count('.picked'), 0);
+    await a.key('Escape');
+    await a.wait(400);
+    // dans un champ, il sélectionne le texte
+    await a.tap('#w-name');
+    await a.key('ControlOrMeta+a');
+    await a.type('X');
+    eq(await a.get(() => document.querySelector('#w-name').value), 'X');
+  } },
   'select: a tap in the empty space closes it, a tap between two cards does not': { async run(a) {
     await a.open({ workouts: two, edit: false });
     await dots(a, 'Modifier les entraînements');
@@ -643,6 +760,7 @@ module.exports = {
   /* ---------- Menu d'une carte ---------- */
   'card menu: a long press opens it, it stays once the finger is up': { only: 'touch', async run(a) {
     await a.open({ workouts: two, edit: false });
+    eq(await a.get(() => getComputedStyle(document.querySelector('h1')).userSelect), 'none', 'a long press selects nothing');
     await a.hold(card(2) + ' h2', 800);
     await a.wait(500);
     eq(await menuOf(a), 'Dupliquer | Supprimer');
@@ -652,7 +770,7 @@ module.exports = {
     eq(await order(a), 'a,b');
     await a.tapAt(...await a.center(card(1) + ' h2'));
     await a.wait(300);
-    eq(await a.count(POP + ', .has-pop'), 0);
+    eq(await a.count(POP + ', .is-lifted'), 0);
     eq(await a.get(() => onHome()), true);
     await a.hold(card(2) + ' h2', 800);
     await a.wait(400);
@@ -716,6 +834,8 @@ module.exports = {
     eq(await menuOf(a), 'Dupliquer | Supprimer');
     const box = await a.page.locator('.pop').boundingBox();
     ok(Math.abs(box.x - x) < 3 && Math.abs(box.y - y) < 5, 'where the mouse is');
+    eq(await a.get(() => { closePop(); const r = document.querySelector('.w-row h2').getBoundingClientRect(); document.querySelector('.w-row h2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5 })); const pop = document.querySelector('.pop-backdrop:not(.closing) .pop'); return pop.getAnimations().length === 1 && +getComputedStyle(pop).opacity >= .6; }), true, 'animated, and visible from the first frame');
+    eq(await a.get(() => new Set([...document.querySelectorAll('.w-row .swipe-face')].map((c) => getComputedStyle(c).boxShadow)).size), 1, 'the card itself does not change');
     await a.key('ArrowDown');
     await a.key('Enter');
     await a.wait(400);

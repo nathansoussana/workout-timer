@@ -105,6 +105,9 @@ html, body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input { font: inherit; color: inherit; }
+/* au doigt, un appui long ne sélectionne rien : l'iPhone prendrait sinon le texte voisin, ou toute la page ; les champs restent normaux */
+@media (hover: none), (pointer: coarse) { body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+input, textarea { -webkit-user-select: text; user-select: text; }
 /* même teinte dans tous les navigateurs (Firefox l'atténue par défaut) */
 ::placeholder { color: var(--muted); opacity: 1; }
 svg { display: block; }
@@ -149,14 +152,17 @@ svg { display: block; }
   cursor: pointer;
   transition: transform .12s, box-shadow .15s;
 }
-.w-card:active { transform: scale(0.985); }
 /* appui long pour réordonner : pas de sélection de texte ni de menu iOS */
-.w-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.w-card, .ex-item { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Listes de cartes (accueil, éditeur) : chaque rangée = corbeille rouge (derrière)
    + face (devant, qui se décale quand on la balaie vers la gauche) */
 .w-row, .ex-row, .s-item { position: relative; }
 .swipe-face { position: relative; z-index: 1; touch-action: pan-y; } /* le balayage horizontal est géré par l'app */
-.w-row.dragging, .ex-row.dragging { z-index: 2; }
+.w-row.dragging, .ex-row.dragging { z-index: 2; will-change: scale, translate; }
+/* soulevée, elle ne reste pas rétrécie sous le doigt ; l'ombre vient d'un coup, sans être redessinée à chaque image */
+.dragging .swipe-face, .pop-card .swipe-face { transform: none; transition: transform .18s ease-out; }
+.w-row .w-card:active { transform: scale(.985); }
+.w-row.dragging .w-card:active { transform: none; }
 .w-row.dragging:not(.dropped) .w-card { box-shadow: var(--shadow); }
 /* pendant un glisser, la main qui attrape remplace tous les autres curseurs (texte du nom, lien…) */
 html.grabbing, html.grabbing * { cursor: grabbing !important; }
@@ -416,6 +422,9 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .pop .split::before { content: ''; position: absolute; left: 12px; right: 12px; top: -7px; height: 1px; background: var(--line); }
 .pop button:active { background: color-mix(in srgb, var(--muted) 22%, transparent); }
 @media (hover: hover) { .pop button:hover { background: color-mix(in srgb, var(--muted) 16%, transparent); } }
+/* clic droit : même mouvement, mais déjà bien visible dès la première image, sans quoi le menu semble tarder */
+.quick .pop { animation-name: pop-quick; }
+@keyframes pop-quick { from { opacity: .6; transform: scale(.9); } }
 @keyframes pop-in { from { opacity: 0; transform: scale(.9); } }
 .pop-backdrop.closing { pointer-events: none; opacity: 0; transition: opacity .14s ease-in; }
 /* appui long : la page s'assombrit, la carte reste soulevée et le menu se déploie depuis elle ; tout se repose ensemble */
@@ -436,7 +445,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .lifted.closing .pop-card { opacity: 0; transform: none; transition: transform .24s cubic-bezier(.2,.8,.2,1), opacity .08s .16s; }
 .lifted.done.closing .pop-card { transition: transform .24s cubic-bezier(.2,.8,.2,1), opacity .1s; } /* copiée ou supprimée : la vraie carte prend la suite */
 .is-lifted .swipe-face { visibility: hidden; }
-.has-pop:not(.is-lifted) .swipe-face { box-shadow: 0 0 0 2px var(--muted); }
 
 /* ---------- Modifier une liste ---------- */
 .select-head {
@@ -463,6 +471,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   border: 2px solid var(--field); color: transparent; animation: pick-in .22s cubic-bezier(.2,.8,.2,1);
   transition: background .15s, border-color .15s, color .15s;
 }
+/* le doigt a plus de place que le rond : tout le bord de la carte, où glisser coche au lieu de faire défiler */
+.pick, .pick::before { touch-action: none; }
+.pick::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 58px; }
+.ex-item > .pick::before { left: -14px; top: -16px; bottom: -16px; width: 52px; }
 .pick .ico { width: 14px; height: 14px; stroke-width: 3.4; }
 .picked .pick { background: var(--text); border-color: var(--text); color: var(--bg); }
 .selecting .swipe-face { cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .15s, transform .12s; }

@@ -299,7 +299,11 @@ function goTo(hash) {
   byApp = true;
   location.hash = hash;
 }
+// La position dans la page est gérée ici : sinon, fermer un menu ou le mode Modifier ferait sauter la page là où elle était à l'ouverture.
+// À redire à chaque page : Safari l'oublie quand l'adresse change
+const keepScroll = () => { history.scrollRestoration = 'manual'; };
 function route() {
+  keepScroll();
   const before = here, y = window.scrollY, animate = byApp;
   here = onHome() ? 'home' : location.hash;
   byApp = false;
@@ -322,8 +326,6 @@ function slidePage(dir) {
   }
 }
 window.addEventListener('hashchange', route);
-// la position dans la page est gérée ici : sinon, fermer un menu ou le mode Modifier ferait sauter la page là où elle était à l'ouverture
-history.scrollRestoration = 'manual';
 
 // En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
 function dropIfEmpty(w) {
@@ -391,7 +393,7 @@ function renderHome({ animate = false } = {}) {
   if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome(), menu: (id) => cardMenu(id, homeActions) });
 
   app.onclick = (e) => {
-    if (selectClick(e.target)) return;
+    if (selectClick(e.target, e.shiftKey)) return;
     const del = e.target.closest('[data-delete-workout]');
     if (del) { homeActions.remove(new Set([del.dataset.deleteWorkout])); return; }
     const dup = e.target.closest('[data-duplicate-workout]');
@@ -578,7 +580,7 @@ function renderEdit(id) {
 
   app.onclick = (e) => {
     const tgt = e.target;
-    if (selectClick(tgt)) return;
+    if (selectClick(tgt, e.shiftKey)) return;
     // une saisie ou une durée en cours : toucher ailleurs la termine, sans rien ouvrir. Un bouton agit quand même,
     // sauf quand on quitte un nom : ce premier toucher ne fait que terminer la saisie
     const field = downTarget === fieldAtDown ? null : fieldAtDown; // parti du champ : du texte sélectionné à la souris, on y reste
@@ -754,7 +756,9 @@ const homeActions = {
     showToast(t('workoutsDeleted', { n: list.length }), { action: t('undo'), onAction: () => restoreWorkouts(gone) });
   },
   copy(ids) {
-    const copies = workouts.filter((w) => ids.has(w.id)).map(copyWorkout);
+    // les copies ensemble, dans le même ordre, sous le dernier entraînement choisi
+    const chosen = workouts.filter((w) => ids.has(w.id)), copies = [];
+    for (const w of chosen) copies.push(copyWorkout(w, copies.at(-1) || chosen.at(-1)));
     if (!copies.length) return;
     renderHome({ animate: true });
     copyToast = showToast(t('workoutsDuplicated', { n: copies.length }), { action: t('undo'), onAction: () => removeCopies(copies) });
@@ -783,12 +787,12 @@ function copyName(name) {
   return base.slice(0, 60 - suffix.length).trimEnd() + suffix; // 60 : longueur maximale d'un nom
 }
 // Copie placée juste sous l'original
-function copyWorkout(w) {
-  const idx = workouts.indexOf(w), next = workouts[idx + 1], now = Date.now();
+function copyWorkout(w, after = w) { // after : l'entraînement sous lequel la copie se place
+  const idx = workouts.indexOf(after), next = workouts[idx + 1], now = Date.now();
   const copy = {
     id: uid(), name: copyName(w.name), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
     exercises: w.exercises.map((x) => ({ ...x, id: uid() })),
-    position: next ? (w.position + next.position) / 2 : w.position + 1000,
+    position: next ? (after.position + next.position) / 2 : after.position + 1000,
     createdAt: now, updatedAt: now, dirty: true,
   };
   workouts.splice(idx + 1, 0, copy);
@@ -888,6 +892,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.target.tagName === 'INPUT') e.target.blur();
   else if (acct) closeAccount();
   else if (resumeSheet) closeResumeSheet();
+  else if (selecting?.ids.size && !gestureActive) pickAll(false); // d'abord décocher, puis quitter
   else if (selecting) endSelect();
   else if (openDur) closeDuration();
   else if (closeSwiped()) return;
@@ -895,10 +900,11 @@ document.addEventListener('keydown', (e) => {
 });
 // Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (layers() && !selecting)) return;
+  const upTo = e.shiftKey && !!selecting && e.target.matches?.('.pick'); // cocher jusqu'à cette carte
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && !upTo) || (layers() && !selecting)) return;
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('div[role=button], .pick')) {
     e.preventDefault();
-    if (!e.repeat) e.target.click();
+    if (!e.repeat) { if (upTo) selectClick(e.target, true); else e.target.click(); }
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && location.hash === '#/sessions') {
     const go = $(`[data-go="${e.key === 'ArrowLeft' ? -1 : 1}"]`), was = document.activeElement;
     if (!go || go.disabled) return;
@@ -1053,9 +1059,11 @@ const exActions = {
       redraw();
     } });
   },
-  // chaque copie juste sous l'original (même nom, même durée)
+  // les copies ensemble, dans le même ordre, sous le dernier élément choisi (même nom, même durée)
   copy(ids) {
-    draft.exercises = draft.exercises.flatMap((x) => (ids.has(x.id) ? [x, { ...x, id: uid() }] : [x]));
+    const list = draft.exercises, chosen = list.filter((x) => ids.has(x.id));
+    if (!chosen.length) return;
+    list.splice(list.indexOf(chosen.at(-1)) + 1, 0, ...chosen.map((x) => ({ ...x, id: uid() })));
     persist();
     renderExList();
   },
@@ -1101,13 +1109,33 @@ const OPEN_MOVE = '.22s cubic-bezier(.2,.8,.2,1)', BACK_MOVE = `.32s ${BACK_CURV
 const FLICK_BACK_MOVE = '.26s cubic-bezier(.2,.8,.2,1)'; // après un coup sec : elle garde son élan
 // Glisser-déposer vertical d'un élément d'une liste ; onDrop(from, to) est appelé une fois posé.
 // startY : là où le doigt ou la souris a attrapé l'élément ; currentY : où il est maintenant.
+// Pendant un glisser, la page défile quand on approche des bords de l'écran : de plus en plus vite vers le bord,
+// à la même vitesse quel que soit l'écran (60 ou 120 images par seconde). Renvoie de quoi l'arrêter
+function edgeScroll(startY, y, onScroll) {
+  let raf = 0, at = performance.now(), rest = 0;
+  const step = () => {
+    const now = performance.now(), dt = Math.min(50, now - at) / 1000, lastY = y();
+    at = now;
+    const depth = lastY < 90 ? (lastY - 90) / 90 : Math.max(0, (lastY - innerHeight + 150) / 150); // de -1 (haut) à 1 (bas)
+    if (depth && Math.abs(lastY - startY) > 8) { // une carte juste soulevée près d'un bord ne fait rien défiler
+      const k = Math.min(1, Math.abs(depth) / .75); // pleine vitesse un peu avant le bord, difficile à atteindre
+      rest += Math.sign(depth) * (60 + 640 * k * k) * dt;
+      const px = Math.trunc(rest);
+      rest -= px;
+      if (px) { window.scrollBy(0, px); onScroll(); }
+    } else rest = 0;
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(raf);
+}
 function startDragSort(list, item, startY, onDrop, currentY = startY) {
   const items = [...list.children];
   const from = items.indexOf(item);
   const rects = items.map((li) => li.getBoundingClientRect());
   const slot = items.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
   const startScroll = window.scrollY;
-  let to = from, lastY = currentY, scrollRaf = 0, scrollAt = performance.now(), scrollRest = 0;
+  let to = from, lastY = currentY;
 
   item.classList.add('dragging');
   document.documentElement.classList.add('grabbing'); // curseur « main qui attrape » partout pendant le glisser
@@ -1129,22 +1157,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
       li.style.transform = shift ? `translateY(${shift}px)` : '';
     });
   };
-  // défilement automatique quand on approche des bords de l'écran : de plus en plus vite vers le bord,
-  // à la même vitesse quel que soit l'écran (60 ou 120 images par seconde)
-  const autoScroll = () => {
-    const now = performance.now(), dt = Math.min(50, now - scrollAt) / 1000;
-    scrollAt = now;
-    const depth = lastY < 90 ? (lastY - 90) / 90 : Math.max(0, (lastY - innerHeight + 150) / 150); // de -1 (haut) à 1 (bas)
-    if (depth && Math.abs(lastY - startY) > 8) { // une carte juste soulevée près d'un bord ne fait rien défiler
-      const k = Math.min(1, Math.abs(depth) / .75); // pleine vitesse un peu avant le bord, difficile à atteindre
-      scrollRest += Math.sign(depth) * (60 + 640 * k * k) * dt;
-      const px = Math.trunc(scrollRest);
-      scrollRest -= px;
-      if (px) { window.scrollBy(0, px); update(); }
-    } else scrollRest = 0;
-    scrollRaf = requestAnimationFrame(autoScroll);
-  };
-  scrollRaf = requestAnimationFrame(autoScroll);
+  const stopScroll = edgeScroll(startY, () => lastY, update);
   if (currentY !== startY) update();
 
   const move = (ev) => { lastY = ev.clientY; update(); };
@@ -1157,7 +1170,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
     window.removeEventListener('touchmove', noScroll);
-    cancelAnimationFrame(scrollRaf);
+    stopScroll();
     document.documentElement.classList.remove('grabbing');
     // l'élément se pose en douceur dans sa nouvelle place
     item.classList.add('dropped');
@@ -1269,6 +1282,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       if (!canDrag && !holds) return;
       closeSwiped();
       document.activeElement?.blur?.();
+      getSelection()?.removeAllRanges(); // l'iPhone a pu commencer à sélectionner du texte
       gestureActive = true;
       suppressClick = true; // le relâchement ne doit rien ouvrir
       if (holds) holdMenu(row, menu, lastX, lastY, canDrag ? MENU_WAIT - LIFT_WAIT : 0);
@@ -1374,7 +1388,7 @@ function openPop(items, at, { id = null, held = false } = {}) {
   closePop();
   hideToast($('.toast'));
   const el = document.createElement('div');
-  el.className = 'pop-backdrop';
+  el.className = 'pop-backdrop' + (at.getBoundingClientRect ? '' : ' quick'); // clic droit : visible dès la première image
   const lift = held ? liftCard(at) : null;
   el.innerHTML = `<div class="pop" role="menu" tabindex="-1">${items.map((i, k) => `<button role="menuitem" class="${i.danger ? 'danger' : ''} ${i.split && k ? 'split' : ''}">${ICON[i.icon]}<span>${esc(i.label)}</span></button>`).join('')}</div>`;
   document.body.appendChild(el);
@@ -1411,11 +1425,11 @@ function openPop(items, at, { id = null, held = false } = {}) {
   });
   pop = { el, id, held, from: document.activeElement };
   markPop();
-  (held ? box : buttons[0]).focus({ preventScroll: true }); // au doigt : pas de cadre autour du premier choix
-  syncLayers();
+  // la page est mise en attente juste après, pour ne pas retarder le menu (le fond arrête déjà les touchers)
+  if (!held) { buttons[0].focus({ preventScroll: true }); settlePop(); }
 }
 const cardOf = (id) => $(`.w-row[data-id="${id}"], .ex-row[data-id="${id}"], .s-item[data-id="${id}"]`);
-function markPop() { if (pop?.id) cardOf(pop.id)?.classList.add('has-pop', ...(pop.el.matches('.lifted') ? ['is-lifted'] : [])); }
+function markPop() { if (pop?.id && pop.el.matches('.lifted')) cardOf(pop.id)?.classList.add('is-lifted'); } // au clic droit, la carte ne change pas
 // Appui long : une copie de la carte reste soulevée au-dessus de la page assombrie, d'où qu'elle en soit de son mouvement ; la vraie est cachée dessous
 function liftCard(row) {
   const b = row.getBoundingClientRect(), w = row.offsetWidth, h = row.offsetHeight, left = b.left + (b.width - w) / 2, top = b.top + (b.height - h) / 2;
@@ -1432,7 +1446,7 @@ function closePop({ now = false } = {}) { // now : la carte repart avec le doigt
   if (!pop) return;
   const { el, id, from } = pop;
   pop = null;
-  if (id) cardOf(id)?.classList.remove('has-pop', 'is-lifted');
+  if (id) cardOf(id)?.classList.remove('is-lifted');
   if (now) el.remove(); else fadeAway(el, el.matches('.lifted') ? 260 : 140);
   syncLayers();
   if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
@@ -1441,6 +1455,17 @@ function closePop({ now = false } = {}) { // now : la carte repart avec le doigt
 // écran tourné ou fenêtre élargie : la carte n'est plus là où le menu s'est ouvert (la hauteur seule change quand le clavier du téléphone se ferme)
 let popWidth = innerWidth;
 window.addEventListener('resize', () => { if (innerWidth !== popWidth) closePop(); popWidth = innerWidth; });
+function settlePop() {
+  const p = pop;
+  p.moving = true;
+  syncLayers();
+  setTimeout(() => {
+    if (pop !== p) return;
+    p.moving = false;
+    if (!p.el.contains(document.activeElement)) $('.pop', p.el).focus({ preventScroll: true }); // au doigt : pas de cadre autour du premier choix
+    syncLayers();
+  }, 300);
+}
 // La carte est déjà soulevée : le doigt immobile ouvre son menu, qui reste une fois le doigt levé. S'il bouge, le menu se ferme et la carte le suit.
 function holdMenu(row, menu, x, y, wait) {
   const timer = setTimeout(() => { if (row.isConnected) openPop(menu(row.dataset.id), row, { id: row.dataset.id, held: true }); }, wait);
@@ -1448,9 +1473,8 @@ function holdMenu(row, menu, x, y, wait) {
   const up = () => {
     stop();
     if (!pop) return;
-    Object.assign(pop, { held: false, moving: true });
-    syncLayers();
-    setTimeout(() => { if (pop) { pop.moving = false; syncLayers(); } }, 300);
+    pop.held = false;
+    settlePop();
   };
   const stop = () => {
     clearTimeout(timer);
@@ -1470,9 +1494,10 @@ const cardMenu = (id, { copy, remove }) => [
 
 /* ---------- Modifier une liste ----------
    Accueil et exercices de l'éditeur. Un toucher coche une carte, les boutons du bas agissent sur toutes celles cochées ;
-   la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Le reste de la page attend.
-   Fermer : la croix, un toucher dans le vide, Échap ou le retour du téléphone. */
-let selecting = null; // { list, ids, actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+   la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Pour en cocher plusieurs à la suite : glisser sur les ronds,
+   ou Maj + clic (au clavier : Maj + Espace). Le reste de la page attend.
+   Fermer : la croix, un toucher dans le vide, le retour du téléphone, ou Échap (qui décoche d'abord, s'il y a de quoi). */
+let selecting = null; // { list, ids, from (la dernière carte cochée ou décochée, d'où part une suite), actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
   closeSwiped();
@@ -1483,6 +1508,7 @@ function startSelect(list, actions) {
     for (const el of face.children) el.inert = true;
     const name = esc($('h2, .ex-name, .pause-label', face).textContent);
     face.insertAdjacentHTML('afterbegin', `<div class="pick" role="checkbox" tabindex="0" aria-checked="false" aria-label="${name}">${ICON.check}</div>`);
+    bindPick(face.firstElementChild, list);
     if (list.children.length > 1) {
       face.insertAdjacentHTML('beforeend', `<button class="grip" aria-label="${t('move')} : ${name}">${ICON.grip}</button>`);
       bindGrip(face.lastElementChild, list, actions.move);
@@ -1495,7 +1521,7 @@ function startSelect(list, actions) {
       <button class="select-all" data-select-all></button>
     </div></div>
     <div class="bottom-bar select-bar"><div class="inner"><button class="btn" data-select-copy>${ICON.copy} ${t('duplicate')}</button><button class="btn danger" data-select-delete>${ICON.trash} ${t('delete')}</button></div></div>`);
-  selecting = { list, ids: new Set(), actions, behind, ui: [...app.querySelectorAll('.select-head:not([inert]), .select-bar:not([inert])')] };
+  selecting = { list, ids: new Set(), from: null, actions, behind, ui: [...app.querySelectorAll('.select-head:not([inert]), .select-bar:not([inert])')] };
   app.classList.add('selecting');
   settle();
   for (const el of selecting.ui) play(el, [{ opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
@@ -1555,7 +1581,82 @@ function endSelect() {
   catchUp();
 }
 // un clic pendant ce temps ; faux si la page est dans son état normal
-function selectClick(tgt) {
+// Coche (ou décoche) une carte ; ce qui était coché à ce moment-là est gardé : une suite part de là et peut encore changer de longueur
+function pickRow(id) {
+  const { ids } = selecting;
+  if (!ids.delete(id)) ids.add(id);
+  selecting.from = { id, on: ids.has(id), base: new Set(ids) };
+  updateSelect();
+}
+function pickAll(on) {
+  const { list, ids } = selecting;
+  ids.clear();
+  if (on) for (const row of list.children) ids.add(row.dataset.id);
+  selecting.from = null;
+  updateSelect();
+}
+// Ctrl + A, ou Cmd + A sur Mac : tout cocher. Ailleurs, et dans un champ, le raccourci garde son rôle habituel
+document.addEventListener('keydown', (e) => {
+  if (!selecting || e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.target.matches?.('input, textarea')) return;
+  e.preventDefault();
+  if (!gestureActive) pickAll(true);
+});
+// De la dernière carte touchée jusqu'à celle-ci : toutes pareilles, les autres comme avant
+function pickUpTo(id) {
+  const { list, ids, from } = selecting, all = [...list.children].map((row) => row.dataset.id);
+  const a = all.indexOf(from?.id), b = all.indexOf(id);
+  if (a < 0 || b < 0) { pickRow(id); return; }
+  ids.clear();
+  for (const x of from.base) ids.add(x);
+  for (const x of all.slice(Math.min(a, b), Math.max(a, b) + 1)) if (from.on) ids.add(x); else ids.delete(x);
+  updateSelect();
+}
+// Glisser sur les ronds : chaque carte traversée fait comme la première ; revenir en arrière la rend comme avant
+function bindPick(pick, list) {
+  const id = pick.closest('.swipe-face').parentElement.dataset.id;
+  pick.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || e.shiftKey || e.ctrlKey || !e.isPrimary || gestureActive || !selecting) return;
+    gestureActive = true;
+    const mine = selecting, before = new Set(mine.ids), was = mine.from, startY = e.clientY;
+    let y = startY, last = null, stopScroll = null;
+    const update = () => {
+      if (selecting !== mine) return; // fermé entre-temps
+      if (!stopScroll) {
+        if (Math.abs(y - startY) <= 8) return;
+        pickRow(id);
+        last = id;
+        stopScroll = edgeScroll(startY, () => y, update);
+      }
+      const rows = [...list.children], to = (rows.find((row) => y < row.getBoundingClientRect().bottom) || rows.at(-1)).dataset.id;
+      if (to !== last) { last = to; pickUpTo(to); }
+    };
+    const move = (ev) => { if (ev.isPrimary) { y = ev.clientY; update(); } };
+    const end = (ev) => {
+      if (!ev.isPrimary) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      gestureActive = false;
+      if (!stopScroll) { if (!selecting) catchUp(); return; } // un simple toucher : le clic s'en charge
+      if (ev.type === 'pointerup') { y = ev.clientY; update(); }
+      stopScroll();
+      muteNextClick();
+      if (selecting !== mine) { catchUp(); return; }
+      if (ev.type === 'pointercancel') { // interrompu par le téléphone : comme si de rien n'était
+        mine.ids.clear();
+        for (const x of before) mine.ids.add(x);
+        mine.from = was;
+        updateSelect();
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  });
+}
+// Maj + clic ne sélectionne pas le texte de la page
+document.addEventListener('mousedown', (e) => { if (selecting && e.shiftKey) e.preventDefault(); });
+function selectClick(tgt, shift = false) { // shift : jusqu'à cette carte
   if (!selecting) return false;
   const { list, ids, actions } = selecting;
   const act = tgt.closest('[data-select-delete]') ? actions.remove : tgt.closest('[data-select-copy]') ? actions.copy : null;
@@ -1563,13 +1664,10 @@ function selectClick(tgt) {
   else if (tgt.closest('.grip')) return true;
   else if (act) { endSelect(); act(ids); }
   else if (tgt.closest('[data-select-all]')) {
-    const all = ids.size < list.children.length;
-    ids.clear();
-    if (all) for (const row of list.children) ids.add(row.dataset.id);
-    updateSelect();
+    pickAll(ids.size < list.children.length);
   } else {
     const id = tgt.closest('.w-row, .ex-row')?.dataset.id;
-    if (id) { if (!ids.delete(id)) ids.add(id); updateSelect(); }
+    if (id) { if (shift) pickUpTo(id); else pickRow(id); }
     else if (![tgt, downTarget].some((el) => el?.closest('.list, .ex-list, .select-head, .select-bar'))) endSelect(); // dans le vide ; entre deux cartes, on visait une carte
   }
   return true;
@@ -3831,6 +3929,7 @@ function syncLayers() {
     if (unwinding) return;
     const want = layers();
     let n = history.state?.over || 0;
+    keepScroll();
     while (n < want) history.pushState({ over: ++n }, '');
     if (n > want) {
       unwinding = setTimeout(() => { unwinding = 0; }, 500); // au cas où le navigateur ne répondrait pas
