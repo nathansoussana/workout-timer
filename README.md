@@ -8,6 +8,7 @@ A simple interval workout timer that runs in the browser and can be installed on
 
 - Workouts made of exercises, work and rest durations, breaks and rounds; any exercise can have its own duration
 - Undo and redo on every page
+- Everything works by touch, mouse, trackpad or keyboard
 - Full-screen timer with a progress ring, countdown beeps and vibration
 - Overview of the current session: past, current and upcoming exercises
 - History of finished sessions by week, month or year
@@ -34,7 +35,7 @@ Then open http://localhost:8765.
 
 ## Tests
 
-The tests drive the real app in Chromium, with a mouse and with simulated touch (about 30 seconds). They never contact the real account service.
+The tests drive the real app in Chromium, with a mouse and with simulated touch. They never contact the real account service.
 
 ```bash
 npm install --no-save playwright && npx playwright install chromium   # first time only
