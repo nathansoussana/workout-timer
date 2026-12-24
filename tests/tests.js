@@ -942,6 +942,244 @@ module.exports = {
     await a.key('Alt+ArrowUp');
     eq((await a.draft()).exercises.map((x) => x.id).join(), ids.join());
   } },
+  'keyboard: from the framed card, Shift + arrows or Ctrl + A check several, to copy, move or delete them': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout({ id: 'w', name: 'W', exercises: ['A', 'B', 'C', 'D', 'E'].map((n) => ex(n)) }), ...three], edit: false });
+    const on = () => a.get(() => { const r = document.activeElement.closest('.w-row, .ex-row'); return r ? r.querySelector('h2, .ex-name').textContent : ''; });
+    const picked = () => a.get(() => [...document.querySelectorAll('.picked')].map((r) => r.querySelector('h2, .ex-name').textContent).join(''));
+    const press = async (k, want) => { await a.key(k); eq(await picked(), want, k); };
+    const names = async () => (await exNames(a)).replaceAll(',', '');
+    // sans carte entourée : rien
+    await a.key('Shift+ArrowDown');
+    await a.key('Control+a');
+    eq(await a.get(() => !!selecting), false);
+    await a.get(() => goTo('#/edit/w'));
+    await a.wait(300);
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    eq(await on(), 'B');
+    await press('Shift+ArrowDown', 'BC');
+    await press('Shift+ArrowDown', 'BCD');
+    // la page reste comme elle est
+    eq(await a.count('.selecting, .pick, .grip, .select-head, .select-bar'), 0);
+    ok(await a.page.locator('#launch').isVisible());
+    await press('Shift+ArrowUp', 'BC');
+    // déplacer : ensemble, jusqu'au bout ; en une seule étape
+    await a.key('Alt+ArrowDown');
+    eq(await names(), 'ADBCE');
+    await a.key('Alt+ArrowDown');
+    await a.key('Alt+ArrowDown');
+    eq(await names(), 'ADEBC');
+    eq(await picked(), 'BC');
+    eq(await a.get(() => [...document.querySelectorAll('.ex-row .ex-name')].map((x) => x.textContent).join('')), 'ADEBC');
+    await a.key('Control+z');
+    eq(await a.get(() => !!selecting), false);
+    eq(await names(), 'ADBCE');
+    await a.key('Control+z');
+    eq(await names(), 'ABCDE');
+    await a.key('Control+Shift+z');
+    eq(await names(), 'ADBCE');
+    await a.key('Control+z');
+    eq(await on(), 'C', 'still on the same card');
+    // Échap : fini, sur la carte où l'on est
+    await press('Shift+ArrowUp', 'BC');
+    await a.key('Escape');
+    eq(await a.get(() => !!selecting), false);
+    eq(await on(), 'B');
+    await a.wait(300);
+    // copier, coller
+    await press('Shift+ArrowDown', 'BC');
+    await a.key('Control+c');
+    await a.key('Control+v');
+    eq(await names(), 'ABCBCDE');
+    eq(await a.get(() => !!selecting), false);
+    await a.key('Control+z');
+    eq(await names(), 'ABCDE');
+    // cartes séparées : celle qui est au bout attend les autres
+    await a.wait(300);
+    await a.get(() => document.activeElement.blur());
+    await toCards(a);
+    await a.key('ArrowDown');
+    await press('Shift+ArrowUp', 'A'); // rien au-dessus : elle seule
+    await press('Shift+ArrowDown', 'AB');
+    await press('Shift+ArrowUp', 'A');
+    await press('ArrowDown', '');
+    eq(await on(), 'B', 'an arrow alone ends it');
+    await a.key('e'); // cartes séparées : dans Modifier
+    await a.key(' ');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await press(' ', 'AC');
+    await a.key('Alt+ArrowUp');
+    eq(await names(), 'ACBDE');
+    await a.key('Alt+ArrowUp');
+    eq(await names(), 'ACBDE');
+    await a.key('e');
+    await a.wait(300);
+    await a.key('Control+z');
+    eq(await names(), 'ABCDE');
+    await a.wait(300);
+    // un clic enlève la sélection, et agit
+    await a.get(() => document.activeElement.blur());
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('Control+a');
+    eq(await picked(), 'ABCDE');
+    await a.tap('.section-title');
+    eq(await picked(), '');
+    await a.get(() => document.activeElement.blur());
+    await toCards(a);
+    for (let i = 0; i < 3; i++) await a.key('ArrowDown');
+    // supprimer : on passe à la carte suivante
+    eq(await on(), 'C');
+    await press('Shift+ArrowUp', 'BC');
+    await a.key('Delete');
+    eq(await names(), 'ADE');
+    await a.wait(500);
+    eq(await on(), 'D');
+    await a.key('Control+z');
+    eq(await names(), 'ABCDE');
+    // en bas de la page, la carte déplacée reste visible au-dessus des boutons
+    await a.page.setViewportSize({ width: 640, height: 560 });
+    await a.get(() => { document.activeElement.blur(); scrollTo(0, 0); });
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('Shift+ArrowUp');
+    for (let i = 0; i < 4; i++) {
+      await a.key('Alt+ArrowDown');
+      await a.wait(350);
+      ok(await a.get(() => document.querySelector('.picked').getBoundingClientRect().bottom <= document.querySelector('.bottom-bar .inner').getBoundingClientRect().top), 'visible, move ' + i);
+    }
+    await a.key('Escape');
+    // à l'accueil
+    await a.get(() => goTo('#/'));
+    await a.wait(300);
+    const start = await order(a), list = start.split(',');
+    await a.get(() => document.activeElement.blur());
+    await a.key('ArrowDown');
+    await a.key('Shift+ArrowDown');
+    await a.key('Alt+ArrowDown');
+    eq(await order(a), [list[2], list[0], list[1], list[3]].join());
+    await a.key('Control+z');
+    await a.wait(300);
+    eq(await order(a), start);
+    await a.key('Meta+a');
+    eq(await a.count('.picked'), 4);
+    await a.key('Backspace');
+    await a.wait(500);
+    eq((await a.saved()).length, 0);
+    await a.key('Control+z');
+    await a.wait(300);
+    eq(await order(a), start);
+  } },
+  'keyboard: Ctrl + X cuts one or several cards; they are pasted after the framed card, or at the end': { only: 'mouse', async run(a) {
+    const w = (id, name, list, i) => workout({ id, name, position: 1000 * i, exercises: list.map((n) => ex(n)) });
+    await a.open({ workouts: [w('a', 'Un', ['A', 'B', 'C', 'D'], 1), w('b', 'Deux', ['X', 'Y'], 2), w('c', 'Trois', ['Z'], 3)] , edit: false });
+    const on = () => a.get(() => { const r = document.activeElement.closest('.w-row, .ex-row'); return r ? r.querySelector('h2, .ex-name').textContent : ''; });
+    const names = async () => (await exNames(a)).replaceAll(',', '');
+    const go = async (hash) => { await a.get((h) => goTo(h), hash); await a.wait(300); };
+    const down = async (n) => { for (let i = 0; i < n; i++) await a.key('ArrowDown'); };
+    await a.key('Control+x');
+    eq((await a.saved()).length, 3, 'on no card');
+    // un exercice, puis plusieurs, dans un autre entraînement
+    await go('#/edit/a');
+    await toCards(a);
+    await down(2);
+    await a.key('Control+x');
+    eq(await names(), 'ACD');
+    await a.wait(450);
+    eq(await on(), 'C');
+    await a.key('Control+v');
+    eq(await names(), 'ACBD', 'after the framed card');
+    eq(await on(), 'B');
+    await a.key('Shift+ArrowUp');
+    await a.key('Meta+x');
+    eq(await names(), 'AD');
+    eq(await a.count('.selecting'), 0);
+    await a.wait(450);
+    await go('#/edit/b');
+    await a.key('Control+v');
+    eq(await names(), 'XYCB', 'at the end without a framed card');
+    await a.key('Control+z');
+    eq(await names(), 'XY');
+    await a.get(() => document.activeElement.blur());
+    await toCards(a);
+    await down(1);
+    eq(await on(), 'X');
+    await a.key('Control+v');
+    eq(await names(), 'XCBY', 'after the framed card');
+    eq((await a.saved()).find((x) => x.id === 'a').exercises.map((x) => x.name).join(''), 'AD');
+    // copiés : les originaux restent
+    await a.key('Shift+ArrowUp');
+    await a.key('Control+c');
+    await a.wait(100);
+    await go('#/edit/c');
+    await a.key('Control+v');
+    eq(await names(), 'ZCB');
+    eq((await a.saved()).find((x) => x.id === 'b').exercises.length, 4);
+    // tout couper, et coller dans une liste vide
+    await a.key('Control+a');
+    await a.key('Control+x');
+    await a.wait(450);
+    eq(await names(), '');
+    await a.key('Control+v');
+    eq(await names(), 'ZCB');
+    // dans un champ, couper reste couper du texte
+    await a.tap('#w-name');
+    await a.key('Control+x');
+    eq(await names(), 'ZCB');
+    // un entraînement coupé garde son nom et son identité à sa nouvelle place ; collé encore, c'est une copie
+    await go('#/');
+    await a.get(() => document.activeElement.blur());
+    await down(1);
+    await a.key('Control+x');
+    await a.wait(450);
+    eq(await order(a), 'b,c');
+    await a.key('ArrowDown');
+    await a.key('Control+v');
+    await a.wait(300);
+    eq(await order(a), 'b,c,a');
+    eq((await a.saved()).find((x) => x.id === 'a').name, 'Un');
+    eq(await a.get(() => loadDeletes().length), 0);
+    await a.key('Control+v');
+    await a.wait(300);
+    const l = await a.saved();
+    eq(l.length, 4);
+    eq(l.filter((x) => x.name === 'Un (1)').length, 1);
+    for (const want of ['b,c,a', 'b,c', 'a,b,c']) { await a.key('Control+z'); await a.wait(450); eq(await order(a), want); }
+    // plusieurs, sans carte entourée : à la fin
+    await a.get(() => document.activeElement.blur());
+    await down(1);
+    await a.key('Shift+ArrowDown');
+    await a.key('Control+x');
+    await a.wait(450);
+    eq(await order(a), 'c');
+    await a.key('Escape');
+    await a.key('Control+v');
+    await a.wait(300);
+    eq(await order(a), 'c,a,b');
+    // dans Modifier, rien de coché : après la carte entourée
+    await a.key('Control+z');
+    await a.wait(450);
+    await a.get(() => document.activeElement.blur());
+    await a.key('ArrowDown');
+    await a.key('Control+z');
+    await a.wait(450);
+    eq(await order(a), 'a,b,c');
+    await a.key('e');
+    await a.key('ArrowDown');
+    await a.key('Control+v');
+    await a.wait(300);
+    const k = (await order(a)).split(',');
+    eq([k[0], k[1], k[4]].join(), 'a,b,c');
+    // l'historique ne change pas : ni couper, ni coller
+    await a.get(() => { addSession(workouts[0], 600, Date.now()); });
+    await go('#/sessions');
+    await a.key('ArrowDown');
+    await a.key('Control+x');
+    await a.key('Control+v');
+    eq((await a.get(() => loadHistory())).length, 1);
+  } },
   'keyboard: Ctrl + Enter on the home page starts the framed card, and closing comes back to it': { only: 'mouse', async run(a) {
     await a.open({ workouts: [...two, workout({ id: 'z', name: 'Vide', position: 9, exercises: [] })], edit: false });
     const on = () => a.get(() => { const el = document.activeElement; return el.matches('.info') ? el.closest('.w-row').dataset.id : el.tagName; });

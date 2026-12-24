@@ -509,9 +509,10 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ex-item > .pick::before { left: -14px; top: -16px; bottom: -16px; width: 52px; }
 .pick .ico { width: 14px; height: 14px; stroke-width: 3.4; }
 .picked .pick { background: var(--text); border-color: var(--text); color: var(--bg); }
+.swipe-face { transition: box-shadow .15s; }
 .selecting .swipe-face { cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .15s, transform .12s; }
 /* cochée : le rond le dit déjà, le fond change à peine */
-.selecting .picked .swipe-face { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--text) 7%, transparent), var(--shadow-card, 0 0 transparent); }
+.picked .swipe-face { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--text) 7%, transparent), var(--shadow-card, 0 0 transparent); }
 .selecting .hover-trash { display: none !important; }
 .selecting .play-btn { display: none; }
 /* un exercice : le rond prend la place du numéro */

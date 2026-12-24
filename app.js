@@ -394,11 +394,18 @@ function navClick(tgt) {
    carried : les étapes qui suivent d'une page à l'autre (un entraînement supprimé ou copié depuis l'éditeur). */
 let steps = { past: [], next: [] }, carried = null;
 const STEPS_MAX = 100;
+let stepGroup = null; // plusieurs étapes qui n'en font qu'une
 function addStep(step) {
+  if (stepGroup) { stepGroup.push(step); return; }
   steps.past.push(step);
   if (steps.past.length > STEPS_MAX) steps.past.shift();
   steps.next = [];
   updateSteps();
+}
+function asOneStep(act) {
+  const all = stepGroup = [];
+  try { act(); } finally { stepGroup = null; }
+  if (all.length) addStep(all.length === 1 ? all[0] : { undo() { [...all].reverse().forEach((x) => x.undo()); }, redo() { all.forEach((x) => x.redo()); } });
 }
 function clearSteps() { steps = { past: [], next: [] }; updateSteps(); }
 function travel(dir) {
@@ -423,7 +430,7 @@ const CARD_FOCUS = '.info, div.ex-name, .ex-dur, div.s-row';
 const FRAMED = `${CARD_FOCUS}, [data-write], .add-pause, .s-row`; // entouré avec ↑ ↓ : Échap enlève d'abord ce cadre
 function focusedCard() {
   const el = document.activeElement;
-  return !selecting && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row, .s-item') : null;
+  return (!selecting || selecting.quick) && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row, .s-item') : null;
 }
 function focusCard(id) { $(CARD_FOCUS, cardOf(id) || document.createElement('i'))?.focus({ preventScroll: true }); }
 // une liste redessinée laisse sur la même carte
@@ -460,7 +467,7 @@ function keepStepFocus(draw) {
 // sauf dans le champ d'ajout vide, où l'on reste entre deux exercices
 document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), redo = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey);
-  if ((k !== 'z' && !redo) || !(e.ctrlKey || e.metaKey) || e.altKey || P || layers() || pop) return;
+  if ((k !== 'z' && !redo) || !(e.ctrlKey || e.metaKey) || e.altKey || P || layers() || pop || gestureActive) return;
   if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && !e.target.value)) return;
   e.preventDefault();
   stayOnCard(() => travel(redo ? 1 : -1));
@@ -959,9 +966,10 @@ const homeActions = {
     addStep(copyStep(copies));
   },
   take: (ids) => structuredClone(workouts.filter((w) => ids.has(w.id))),
-  paste(items, id) {
+  // cut : coupés, ils reviennent eux-mêmes à leur nouvelle place ; collés une fois de plus, ce sont des copies
+  paste(items, id, cut) {
     const copies = [], after = workouts.find((w) => w.id === id) || workouts.at(-1);
-    for (const w of items) copies.push(copyWorkout(w, copies.at(-1) || after));
+    for (const w of items) copies.push(copyWorkout(w, copies.at(-1) || after, cut && !workouts.some((x) => x.id === w.id)));
     renderHome({ animate: true });
     addStep(copyStep(copies));
     return copies.at(-1).id;
@@ -977,13 +985,14 @@ function copyName(name) {
   return base.slice(0, 60 - suffix.length).trimEnd() + suffix; // 60 : longueur maximale d'un nom
 }
 // Copie placée juste sous l'original
-function copyWorkout(w, after = w) { // after : l'entraînement sous lequel la copie se place
+function copyWorkout(w, after = w, same = false) { // after : l'entraînement sous lequel la copie se place ; same : c'est lui-même, coupé puis collé
   const idx = workouts.indexOf(after), next = workouts[idx + 1], now = Date.now();
+  if (same) saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
   const copy = {
-    id: uid(), name: copyName(w.name), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
-    exercises: w.exercises.map((x) => ({ ...x, id: uid() })),
+    ...(same ? { ...structuredClone(w), id: w.id, name: w.name } : { id: uid(), name: copyName(w.name) }), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
+    exercises: w.exercises.map((x) => ({ ...x, id: same ? x.id : uid() })),
     position: !after ? topPosition() : next ? (after.position + next.position) / 2 : after.position + 1000,
-    createdAt: now, updatedAt: now, dirty: true,
+    createdAt: same && w.createdAt || now, updatedAt: now, dirty: true,
   };
   workouts.splice(idx + 1, 0, copy);
   saveWorkouts();
@@ -1179,7 +1188,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.target.tagName === 'INPUT') e.target.blur();
   else if (acct) closeAccount();
   else if (resumeSheet) closeResumeSheet();
-  else if (selecting?.ids.size && !gestureActive) pickAll(false); // d'abord décocher, puis quitter
+  else if (selecting?.ids.size && !selecting.quick && !gestureActive) pickAll(false); // d'abord décocher, puis quitter
   else if (selecting) endSelect();
   else if (openDur) closeDuration();
   else if (closeSwiped()) return;
@@ -1232,8 +1241,15 @@ document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || (layers() && !selecting)) return;
   // du nom de l'entraînement et du champ d'ajout aussi, ↑ ↓ mènent plus loin : ce qui est tapé y reste
   if (e.target.matches?.('input, textarea') && !(e.target.matches('#w-name, #add-input') && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
-  const k = e.key.toLowerCase(), extend = e.shiftKey && !!selecting && k.startsWith('arrow');
-  if (e.shiftKey && !extend) return;
+  const k = e.key.toLowerCase();
+  let extend = e.shiftKey && !!selecting && k.startsWith('arrow');
+  // hors de Modifier, Maj + ↑ ↓ sur une carte : elle est sélectionnée avec sa voisine, puis la suite l'est en chemin
+  if (e.shiftKey && !extend) {
+    const row = (k === 'arrowup' || k === 'arrowdown') && !e.target.matches?.('input, textarea') && selectFrom();
+    if (!row) return;
+    pickRow(row.dataset.id);
+    extend = true;
+  }
   if (k === 'arrowup' || k === 'arrowdown') {
     const all = stops(), was = document.activeElement;
     // la carte choisie au clavier, sinon la dernière cochée à la souris
@@ -1254,7 +1270,7 @@ document.addEventListener('keydown', (e) => {
       if (k === 'arrowup' && !selecting) { was.blur(); window.scrollTo({ top: 0, behavior: calmMotion() ? 'auto' : 'smooth' }); }
       return;
     }
-    const main = selecting ? '.pick' : '.info, .ex-name, .s-row, [data-write], #add-input';
+    const main = selecting && !selecting.quick ? '.pick' : '.info, .ex-name, .s-row, [data-write], #add-input';
     if (openDur && next.dataset.id !== openDur) closeDuration();
     if (!row || !row.matches(':has(.pause-item)')) durColumn = was.matches('.ex-time *'); // une pause n'a que sa durée : on garde le chemin suivi
     (next.matches(ALONE) ? next : (!selecting && durColumn && $('.ex-dur', next)) || $(main, next) || $('.ex-dur', next)).focus({ preventScroll: true });
@@ -1264,10 +1280,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if ((k === 'delete' || k === 'backspace') && selecting?.ids.size) {
-    const { actions, ids } = selecting;
     e.preventDefault();
-    endSelect();
-    actions.remove(ids);
+    removePicked();
   } else if ((k === 'delete' || k === 'backspace') && focusedCard()) {
     e.preventDefault();
     const { id } = focusedCard().dataset, past = location.hash === '#/sessions';
@@ -1319,13 +1333,13 @@ document.addEventListener('keyup', (e) => {
 // Alt (Option sur Mac) + ↑ ↓ : déplacer la carte où l'on est, comme avec sa poignée dans Modifier
 document.addEventListener('keydown', (e) => {
   if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || P || gestureActive || (layers() && !selecting)) return;
-  const by = e.key === 'ArrowUp' ? -1 : 1, pick = selecting && document.activeElement?.closest?.('.pick');
+  const by = e.key === 'ArrowUp' ? -1 : 1, was = document.activeElement, pick = selecting && was?.closest?.('.pick');
   const row = pick ? pick.closest('.w-row, .ex-row') : focusedCard();
   if (!row || row.inert || row.matches('.s-item')) return;
   e.preventDefault();
-  if (pick) {
-    $('.grip', row)?.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, cancelable: true }));
-    pick.focus({ preventScroll: true });
+  if (selecting) {
+    movePicked(row, by);
+    was.focus({ preventScroll: true });
     return;
   }
   const from = [...row.parentElement.children].indexOf(row), to = from + by, { id } = row.dataset;
@@ -2030,11 +2044,30 @@ const cardMenu = (id, { copy, remove }) => [
    la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Pour en cocher plusieurs à la suite : glisser sur les ronds,
    ou Maj + clic (au clavier : Maj + Espace). Le reste de la page attend.
    Fermer : la croix, un toucher dans le vide, le retour du téléphone, ou Échap (qui décoche d'abord, s'il y a de quoi). */
-let selecting = null; // { list, ids, from (la dernière carte cochée ou décochée, d'où part une suite), end (où la suite s'arrête), actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+let selecting = null; // { list, ids, from (la dernière carte cochée ou décochée, d'où part une suite), end (où la suite s'arrête), actions, behind (ce qui attend), ui (barre du haut et boutons du bas), quick (sélection au clavier hors de Modifier, voir selectFrom) }
 function editPage() {
   if (onHome()) startSelect($('.list'), homeActions);
   else if (draft?.exercises.length) startSelect($('#ex-list'), exActions);
 }
+// Au clavier (Maj + ↑ ↓, Ctrl + A), on sélectionne depuis la carte où l'on est sans ouvrir Modifier : la page reste comme elle est,
+// les cartes choisies ressortent. Rend cette carte, s'il y en a une
+function selectFrom() {
+  const row = !layers() && document.activeElement?.closest?.('.w-row, .ex-row');
+  if (!row || row.inert) return null;
+  if (openDur) closeDuration();
+  closeSwiped();
+  selecting = { list: row.parentElement, ids: new Set(), from: null, quick: true, actions: onHome() ? homeActions : exActions, behind: [], ui: [] };
+  return row;
+}
+// Tout autre geste ou touche enlève cette sélection, puis agit comme d'habitude
+window.addEventListener('pointerdown', () => { if (selecting?.quick) endSelect(); }, true);
+window.addEventListener('keydown', (e) => {
+  if (!selecting?.quick) return;
+  const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown', cmd = e.ctrlKey || e.metaKey;
+  if (['Shift', 'Alt', 'Control', 'Meta', 'Escape', 'Delete', 'Backspace'].includes(e.key)) return;
+  if (vertical ? e.shiftKey !== e.altKey && !cmd : cmd && !e.altKey && !e.shiftKey && 'acxv'.includes(e.key.toLowerCase())) return;
+  endSelect();
+}, true);
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
   closeSwiped();
@@ -2079,20 +2112,26 @@ function slideTexts(list) {
   };
 }
 function updateSelect() {
-  const { list, ids, ui: [head, foot] } = selecting;
+  const { list, ids, quick, ui: [head, foot] } = selecting;
   for (const row of list.children) {
     const on = ids.has(row.dataset.id);
     row.classList.toggle('picked', on);
-    $('.pick', row).setAttribute('aria-checked', on);
+    if (!quick) $('.pick', row).setAttribute('aria-checked', on);
   }
+  if (quick) return;
   $('.title-sm', head).textContent = ids.size ? t('selected', { n: ids.size }) : t('editWorkout');
   $('[data-select-all]', head).textContent = t(ids.size === list.children.length ? 'selectNone' : 'selectAll');
   for (const b of foot.querySelectorAll('.btn')) b.disabled = !ids.size;
 }
 function endSelect() {
   if (!selecting) return;
-  const { list, behind, ui } = selecting, focused = app.contains(document.activeElement);
+  const { list, behind, ui, quick } = selecting, focused = app.contains(document.activeElement);
   selecting = null;
+  if (quick) {
+    for (const row of list.children) row.classList.remove('picked');
+    catchUp();
+    return;
+  }
   const settle = slideTexts(list), all = [...list.querySelectorAll('.pick, .grip')], tools = all.filter(onScreen), plays = [...list.querySelectorAll('.play-btn')];
   // les ronds et les poignées s'effacent sur place, sans plus compter dans la carte
   const at = tools.map((el) => [el.offsetLeft, el.offsetTop]);
@@ -2133,26 +2172,43 @@ function pickAll(on) {
   selecting.from = null;
   updateSelect();
 }
-// Ctrl + A, ou Cmd + A sur Mac : tout cocher. Ailleurs, et dans un champ, le raccourci garde son rôle habituel
+// Ctrl + A, ou Cmd + A sur Mac : tout cocher, aussi depuis la carte où l'on est (↑ ↓). Ailleurs, et dans un champ, le raccourci garde son rôle habituel
 document.addEventListener('keydown', (e) => {
-  if (!selecting || e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.target.matches?.('input, textarea')) return;
+  if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || P || e.target.matches?.('input, textarea')) return;
+  if (!selecting && (gestureActive || !selectFrom())) return;
   e.preventDefault();
   if (!gestureActive) pickAll(true);
 });
-// Ctrl (ou Cmd) + C : retenir les cartes cochées, ou hors de Modifier celle où l'on est (↑ ↓) ; + V : les coller sous la
-// dernière cochée ou sous celle où l'on est, sinon sous ce que l'on vient de copier ou de coller, sinon à la fin. Des exercices se collent aussi dans un autre entraînement, sans passer par Modifier
-let clip = null; // { actions, items, last (la carte sous laquelle coller) }
+// Ctrl (ou Cmd) + C : retenir les cartes cochées, ou hors de Modifier celle où l'on est (↑ ↓) ; + X : pareil, en les retirant ;
+// + V : les coller juste après la dernière cochée ou celle où l'on est, sinon à la fin. Des exercices se collent aussi dans un autre entraînement
+// Supprime ce qui est coché, au clavier : on continue sur la carte suivante
+function removePicked() {
+  const { actions, ids, list } = selecting, last = [...list.children].filter((row) => ids.has(row.dataset.id)).at(-1);
+  endSelect();
+  if (last) focusCard(last.dataset.id);
+  stayOnCard(() => actions.remove(ids));
+}
+let clip = null; // { actions, items, cut, last (la dernière carte collée) }
 document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
-  if ((k !== 'c' && k !== 'v') || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.target.matches?.('input, textarea')) return;
+  if ((k !== 'c' && k !== 'x' && k !== 'v') || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.target.matches?.('input, textarea')) return;
   if (P || layers() > (selecting ? 1 : 0) || pop || gestureActive) return;
   const actions = onHome() ? homeActions : draft && $('#ex-list') ? exActions : null;
   const at = !selecting && document.activeElement?.closest?.('.w-row, .ex-row');
+  if (k === 'x') {
+    const ids = selecting ? selecting.ids : new Set(at ? [at.dataset.id] : []);
+    if (!ids.size || !actions || e.repeat || String(getSelection())) return;
+    e.preventDefault();
+    clip = { actions, items: actions.take(ids), cut: true };
+    closeSwiped();
+    if (selecting) removePicked(); else { focusCard(at.dataset.id); stayOnCard(() => actions.remove(ids)); }
+    return;
+  }
   if (k === 'c' && at && actions) {
     if (String(getSelection())) return; // du texte est sélectionné : c'est lui que l'on copie
     e.preventDefault();
     const { id } = at.dataset;
-    clip = { actions, items: actions.take(new Set([id])), last: id };
+    clip = { actions, items: actions.take(new Set([id])) };
     play($('.swipe-face', at), [{}, { transform: 'scale(.98)' }, {}], 240, 'ease-out'); // elle réagit : c'est copié
     return;
   }
@@ -2160,8 +2216,12 @@ document.addEventListener('keydown', (e) => {
     if (!selecting?.ids.size) return;
     e.preventDefault();
     const { actions, ids, list, ui: [head] } = selecting, items = actions.take(ids);
-    clip = { actions, items, last: items.at(-1).id };
+    clip = { actions, items };
     // rien d'autre ne change à l'écran : le titre le dit un instant, et les ronds cochés réagissent
+    if (selecting.quick) {
+      for (const el of list.querySelectorAll('.picked .swipe-face')) play(el, [{}, { transform: 'scale(.98)' }, {}], 240, 'ease-out');
+      return;
+    }
     const title = $('.title-sm', head);
     title.textContent = t('copied', { n: items.length });
     play(title, [{ opacity: 0 }, {}], 200, 'ease-out');
@@ -2172,13 +2232,15 @@ document.addEventListener('keydown', (e) => {
   }
   if (!clip || clip.actions !== actions || e.repeat) return;
   e.preventDefault();
-  const under = selecting?.ids.size ? [...selecting.list.children].filter((row) => selecting.ids.has(row.dataset.id)).at(-1).dataset.id : at ? at.dataset.id : clip.last;
+  // la carte où l'on est, si son cadre se voit (pas après un simple clic), ou celle que l'on vient de coller
+  const here = document.activeElement, row0 = here?.closest('.w-row, .ex-row'), framed = row0 && (here.matches(':focus-visible') || row0.dataset.id === clip.last) ? row0 : null;
+  const under = (selecting?.ids.size ? [...selecting.list.children].filter((row) => selecting.ids.has(row.dataset.id)).at(-1) : framed)?.dataset?.id;
   endSelect();
   closeSwiped();
-  clip.last = actions.paste(clip.items, under);
-  pastedUnder.set(clip.last, under);
-  const row = cardOf(clip.last);
-  focusCard(clip.last); // on est sur la copie : ↑ ↓ et Ctrl + V repartent d'elle
+  const last = clip.last = actions.paste(clip.items, under, clip.cut);
+  if (under) pastedUnder.set(last, under);
+  const row = cardOf(last);
+  focusCard(last); // on est sur la copie : ↑ ↓ et Ctrl + V repartent d'elle
   row.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
 });
 // De la dernière carte touchée jusqu'à celle-ci : toutes pareilles, les autres comme avant
@@ -2255,15 +2317,32 @@ function selectClick(tgt, shift = false) { // shift : jusqu'à cette carte
 }
 // à côté ou en dessous de la page, où elle ne reçoit pas les clics
 document.addEventListener('click', (e) => { if (selecting && (e.target === document.body || e.target === document.documentElement)) selectClick(e.target); });
+// la rangée change de place sans redessiner la liste
+function placeRow(list, onMove, from, to) {
+  onMove(from, to);
+  list.insertBefore(list.children[from], list.children[to > from ? to + 1 : to] || null);
+  [...list.querySelectorAll('.num')].filter((n) => n.textContent).forEach((n, i) => { n.textContent = i + 1; });
+  markUnused();
+}
+// Alt + ↑ ↓ : cette carte d'un rang ; cochée, toutes celles cochées avec elle. Au bout, les autres viennent se ranger contre elle
+function movePicked(row, by) {
+  const { list, ids, actions } = selecting, before = rowTops(list);
+  const all = ids.has(row.dataset.id) ? [...list.children].filter((li) => ids.has(li.dataset.id)) : [row];
+  if (by > 0) all.reverse();
+  let edge = by < 0 ? 0 : list.children.length - 1;
+  asOneStep(() => {
+    for (const li of all) {
+      const from = [...list.children].indexOf(li);
+      if (from === edge) { edge -= by; continue; } // déjà au bout
+      placeRow(list, actions.move, from, from + by);
+    }
+  });
+  row.scrollIntoView({ block: 'nearest' }); // avant de glisser : c'est sa place d'arrivée qui doit se voir
+  slideRows(list, before);
+}
 function bindGrip(grip, list, onMove) {
   const row = grip.closest('.swipe-face').parentElement;
-  // la rangée change de place sans redessiner la liste
-  const place = (from, to) => {
-    onMove(from, to);
-    list.insertBefore(row, list.children[to > from ? to + 1 : to] || null);
-    [...list.querySelectorAll('.num')].filter((n) => n.textContent).forEach((n, i) => { n.textContent = i + 1; });
-    markUnused();
-  };
+  const place = (from, to) => placeRow(list, onMove, from, to);
   grip.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || !e.isPrimary || gestureActive) return;
     gestureActive = true;
@@ -2281,9 +2360,9 @@ function bindGrip(grip, list, onMove) {
     if (gestureActive || to < 0 || to >= list.children.length) return;
     const before = rowTops(list);
     place(from, to);
+    row.scrollIntoView({ block: 'nearest' });
     slideRows(list, before);
     grip.focus({ preventScroll: true });
-    row.scrollIntoView({ block: 'nearest' });
   });
 }
 
@@ -4638,7 +4717,7 @@ const acctStep = () => acct.page === 'account' && !user && ['forgot', 'reset', '
 function layers() {
   if (P) return P.overview ? 2 : 1;
   if (acct) return 1 + (acct.page !== 'menu') + (acctStep() || !!acct.confirmDelete);
-  return resumeSheet || selecting || (pop && !pop.held) ? 1 : 0; // le doigt encore posé tient peut-être la carte pour la déplacer
+  return resumeSheet || (selecting && !selecting.quick) || (pop && !pop.held) ? 1 : 0; // le doigt encore posé tient peut-être la carte pour la déplacer
 }
 let layerTimer = 0, unwinding = 0; // unwinding : l'app retire elle-même des entrées, ce n'est pas un retour de l'utilisateur
 function syncLayers() {
