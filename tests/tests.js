@@ -44,6 +44,21 @@ const trackpad = (a, ...lists) => a.get(async (all) => {
   }
   return out.join(' ');
 }, lists);
+// les petits menus : ⋯ en haut de la page, ou celui d'une carte
+const POP = '.pop-backdrop:not(.closing)';
+const pick = (a, label) => a.tap(`${POP} [role=menuitem]:has-text("${label}")`);
+const menuOf = (a) => a.page.locator(`${POP} [role=menuitem]`).allTextContents().then((l) => l.join(' | '));
+async function dots(a, label) { await a.tap('[data-more]'); if (label) { await pick(a, label); await a.wait(400); } }
+const three = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 }), workout({ id: 'c', name: 'Abdos', position: 3 })];
+const order = async (a) => (await a.saved()).map((w) => w.id).join();
+const exNames = async (a) => (await a.draft()).exercises.map((x) => x.name || 'P').join();
+async function dragGrip(a, from, to) {
+  const [x, y] = await a.center(from + ' .grip'), [, y2] = await a.center(to + ' .grip');
+  await a.down(x, y);
+  for (let i = 1; i <= 8; i++) await a.move(x, y + (y2 - y) * i / 8);
+  await a.up();
+  await a.wait(500);
+}
 const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation comprise
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
@@ -378,7 +393,7 @@ module.exports = {
   /* ---------- Annuler une suppression ou une copie ---------- */
   'undo: a workout deleted in the editor opens again, one deleted on the home page stays there': { async run(a) {
     await a.open({ workouts: two });
-    await a.tap('[data-delete]');
+    await dots(a, 'Supprimer l’entraînement');
     eq(await a.count('.w-row'), 1);
     await a.tap('.toast button');
     eq(await a.get(() => location.hash), '#/edit/a');
@@ -394,7 +409,7 @@ module.exports = {
   'undo: a copy made in the editor goes back to the original, one made on the home page stays there': { async run(a) {
     await a.open({ workouts: two });
     const names = async () => (await a.saved()).map((w) => w.name).join();
-    await a.tap('[data-duplicate]');
+    await dots(a, 'Dupliquer l’entraînement');
     eq(await names(), 'Full body,Full body (1),Jambes');
     ok((await a.text('.toast')).includes('Entraînement dupliqué'));
     await a.tap('.toast button');
@@ -412,15 +427,251 @@ module.exports = {
   } },
   'undo: once the copy is changed or started, it can no longer be lost': { async run(a) {
     await a.open({ workouts: two });
-    await a.tap('[data-duplicate]');
+    await dots(a, 'Dupliquer l’entraînement');
     await a.tap(PLUS);
     await a.wait(200);
     eq(await a.count('.toast'), 0);
-    await a.tap('[data-duplicate]');
+    await dots(a, 'Dupliquer l’entraînement');
     await a.tap('#launch');
     await a.wait(200);
     eq(await a.count('.toast'), 0);
     eq((await a.saved()).length, 4);
+  } },
+
+  /* ---------- Menu ⋯, réorganiser, sélectionner ---------- */
+  'more: the menu of each page, closed by a tap elsewhere, Escape or the phone back': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await dots(a);
+    eq(await menuOf(a), 'Modifier les entraînements');
+    for (const close of [async () => a.tapAt(...await a.center(card(2) + ' h2')), () => a.key('Escape'), () => a.page.goBack()]) {
+      if (!await a.count(POP)) await dots(a);
+      await close();
+      await a.wait(400);
+      eq(await a.count(POP), 0);
+      eq(await a.get(() => onHome() && !app.inert), true, 'nothing else happens');
+    }
+    const at = await a.page.locator('[data-more]').boundingBox();
+    await a.tap(card(1) + ' h2');
+    assert.deepStrictEqual(await a.page.locator('[data-more]').boundingBox(), at, 'same place on both pages');
+    await dots(a);
+    eq(await menuOf(a), 'Modifier les exercices | Dupliquer l’entraînement | Supprimer l’entraînement');
+    await a.key('Escape');
+    eq(await a.get(() => location.hash), '#/edit/a');
+    await a.wait(300);
+    await a.get(() => { location.hash = '#/edit/new'; });
+    await a.wait(300);
+    eq(await a.page.locator('[data-more]').isVisible(), false, 'nothing to act on yet');
+    await a.tap('#w-name');
+    await a.type('Dos');
+    await a.key('Enter');
+    await dots(a);
+    eq(await menuOf(a), 'Dupliquer l’entraînement | Supprimer l’entraînement');
+  } },
+  'more: with the keyboard': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await a.page.focus('[data-more]');
+    await a.key('Enter');
+    await a.key('ArrowUp');
+    eq(await a.get(() => document.activeElement.textContent), 'Modifier les entraînements');
+    await a.key('Escape');
+    eq(await a.get(() => document.activeElement.matches('[data-more]')), true);
+    await a.key('Enter');
+    await a.key('End');
+    await a.key('Enter');
+    await a.key('Space');
+    eq(await a.count('.picked'), 1);
+    await a.key('Escape');
+    await a.wait(300);
+    eq(await a.count('.pick, .select-head'), 0);
+    eq(await a.get(() => document.activeElement.matches('[data-more]')), true);
+  } },
+  'reorder: the handle moves a workout at once': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    await dots(a, 'Modifier les entraînements');
+    await dragGrip(a, card(1), card(3));
+    eq(await order(a), 'b,c,a');
+    await dragGrip(a, card(2), card(1));
+    eq(await order(a), 'c,b,a');
+    await a.tap(card(1) + ' h2');
+    eq(await a.get(() => onHome()), true, 'a card does not open meanwhile');
+    await a.tap('[data-select-end]');
+    eq(await a.page.locator('.w-row h2').allTextContents().then((l) => l.join()), 'Abdos,Jambes,Full body');
+    ok(await a.get(() => [...document.querySelectorAll('.w-row')].every((r) => !r.style.transform && !r.style.translate)));
+    await a.tap(card(1) + ' h2');
+    eq((await a.draft()).id, 'c');
+  } },
+  'reorder: exercises, with the handle or the arrows, the numbers follow': { async run(a) {
+    await a.open();
+    await dots(a, 'Modifier les exercices');
+    await dragGrip(a, row(1), row(3));
+    eq(await exNames(a), 'P,Burpees,Squats');
+    await a.page.focus(row(3) + ' .grip');
+    for (let i = 0; i < 3; i++) await a.key('ArrowUp');
+    await a.wait(300);
+    eq(await exNames(a), 'Squats,P,Burpees');
+    ok((await a.focus()).includes('grip'));
+    await a.key('ArrowDown');
+    await a.tap('[data-select-end]');
+    eq(await a.page.locator('.ex-row .num').allTextContents().then((l) => l.join()), ',1,2');
+    eq(await a.count('.pause-item.unused'), 1);
+    eq((await a.saved())[0].exercises.map((x) => x.name || 'P').join(), 'P,Squats,Burpees');
+  } },
+  'organize: exercises are checked and moved in the same place, what is checked stays checked': { async run(a) {
+    await a.open();
+    await dots(a, 'Modifier les exercices');
+    eq(await a.text('.select-head .title-sm'), 'Modifier');
+    await a.tap(row(1) + ' .ex-name');
+    await dragGrip(a, row(1), row(3));
+    eq(await exNames(a), 'P,Burpees,Squats');
+    await dragGrip(a, row(2), row(1));
+    eq(await exNames(a), 'Burpees,P,Squats');
+    await a.tap(row(2) + ' .grip');
+    eq(await a.count('.picked'), 1, 'the handle does not check a card');
+    eq(await a.text('.picked .ex-name'), 'Squats');
+    await a.tap('[data-select-delete]');
+    await a.wait(300);
+    eq(await exNames(a), 'Burpees,P');
+    await a.tap('.toast button');
+    eq(await exNames(a), 'Burpees,P,Squats');
+  } },
+  'select: several workouts are deleted or copied together, and it can be undone': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    await dots(a, 'Modifier les entraînements');
+    eq(await a.page.locator('[data-select-delete]').isEnabled(), false);
+    await a.tap(card(1) + ' h2');
+    await a.tap(card(3) + ' .pick');
+    eq(await a.text('.select-head .title-sm'), '2 sélectionnés');
+    await a.tap('[data-select-delete]');
+    await a.wait(400);
+    eq(await order(a), 'b');
+    ok((await a.text('.toast')).includes('2 entraînements supprimés'));
+    await a.tap('.toast button');
+    eq(await order(a), 'a,b,c');
+    eq(await a.count('.w-row'), 3);
+    await dots(a, 'Modifier les entraînements');
+    await a.tap('[data-select-all]');
+    await a.tap(card(2) + ' h2');
+    await a.tap('[data-select-copy]');
+    const names = async () => (await a.saved()).map((w) => w.name).join();
+    eq(await names(), 'Full body,Full body (1),Jambes,Abdos,Abdos (1)');
+    const at = (await a.saved()).map((w) => w.position);
+    ok(at.every((p, i) => !i || p > at[i - 1]), 'the order is kept once synced');
+    await a.tap('.toast button');
+    await a.wait(300);
+    eq(await names(), 'Full body,Jambes,Abdos');
+  } },
+  'select: several exercises are deleted or copied together, and it can be undone': { async run(a) {
+    await a.open();
+    await dots(a, 'Modifier les exercices');
+    await a.tap(row(1) + ' .ex-name');
+    await a.tap(row(2) + ' .pause-label');
+    eq(await a.count(EDITING), 0);
+    await a.tap('[data-select-delete]');
+    await a.wait(300);
+    eq(await exNames(a), 'Burpees');
+    ok((await a.text('.toast')).includes('2 éléments supprimés'));
+    await a.tap('.toast button');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    eq(await a.count('.ex-row'), 3);
+    await dots(a, 'Modifier les exercices');
+    await a.tap('[data-select-all]');
+    await a.tap('[data-select-copy]');
+    eq(await exNames(a), 'Squats,Squats,P,P,Burpees,Burpees');
+  } },
+  'select: the cross, Escape and the phone back close it and change nothing': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    for (const close of [() => a.tap('[data-select-end]'), () => a.key('Escape'), () => a.page.goBack()]) {
+      await dots(a, 'Modifier les entraînements');
+      await a.tap('[data-select-all]');
+      eq(await a.count('.picked'), 2);
+      if (a.mode === 'touch') { await a.swipe(card(1) + ' h2'); eq(await a.isSwiped(), false); }
+      await close();
+      await a.wait(700);
+      eq(await a.count('.pick, .picked, .select-head, .select-bar, .screen [inert]'), 0);
+    }
+    eq(await order(a), 'a,b');
+    await a.tap(card(2) + ' h2');
+    eq((await a.draft()).id, 'b');
+  } },
+
+  /* ---------- Menu d'une carte ---------- */
+  'card menu: a long press opens it, it stays once the finger is up': { only: 'touch', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await a.hold(card(2) + ' h2', 800);
+    await a.wait(500);
+    eq(await menuOf(a), 'Dupliquer | Supprimer');
+    eq(await a.count('.w-row.has-pop'), 1);
+    eq(await order(a), 'a,b');
+    await a.tapAt(...await a.center(card(1) + ' h2'));
+    await a.wait(300);
+    eq(await a.count(POP + ', .has-pop'), 0);
+    eq(await a.get(() => onHome()), true);
+    await a.hold(card(2) + ' h2', 800);
+    await a.wait(400);
+    await pick(a, 'Dupliquer');
+    eq((await a.saved()).map((w) => w.name).join(), 'Full body,Jambes,Jambes (1)');
+    await a.hold(card(1) + ' h2', 800);
+    await a.wait(400);
+    await pick(a, 'Supprimer');
+    await a.wait(300);
+    eq((await a.saved()).map((w) => w.name).join(), 'Jambes,Jambes (1)');
+    await a.tap('.toast button');
+    eq(await a.count('.w-row'), 3);
+  } },
+  'card menu: moving the finger closes it and moves the card': { only: 'touch', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const [x, y] = await a.center(card(1) + ' h2'), [, y2] = await a.center(card(2) + ' h2');
+    await a.down(x, y);
+    await a.wait(700);
+    eq(await a.count(POP), 1);
+    for (let i = 1; i <= 8; i++) await a.move(x, y + (y2 - y) * i / 8);
+    eq(await a.count(POP), 0);
+    await a.up();
+    await a.wait(500);
+    eq(await order(a), 'b,a');
+    eq(await a.count(POP), 0);
+    eq(await a.get(() => !gestureActive && !app.inert), true);
+  } },
+  'card menu: a single workout, an exercise and a past session have it too': { only: 'touch', async run(a) {
+    await a.open();
+    await a.hold(name(1), 800);
+    await a.wait(400);
+    eq(await a.count(EDITING), 0);
+    await pick(a, 'Dupliquer');
+    eq(await exNames(a), 'Squats,Squats,P,Burpees');
+    await a.hold(row(3) + ' .pause-label', 800);
+    await a.wait(400);
+    await pick(a, 'Supprimer');
+    await a.wait(300);
+    eq(await exNames(a), 'Squats,Squats,Burpees');
+    await a.tap('[data-back]');
+    await a.hold(card(1) + ' h2', 800);
+    eq(await menuOf(a), 'Dupliquer | Supprimer');
+    await a.page.goBack();
+    await a.wait(400);
+    eq(await a.count(POP), 0);
+    eq(await a.get(() => onHome()), true);
+  } },
+  'card menu: a past session can be deleted from it': { only: 'touch', async run(a) {
+    await openSessions(a);
+    const n = await a.count('#app .s-row');
+    await a.hold('.s-item .s-info', 800);
+    eq(await menuOf(a), 'Supprimer');
+    await pick(a, 'Supprimer');
+    await a.wait(300);
+    eq(await a.count('#app .s-row'), n - 1);
+  } },
+  'card menu: right click, and the arrows then Enter': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const [x, y] = await a.center(card(1) + ' h2');
+    await a.page.mouse.click(x, y, { button: 'right' });
+    eq(await menuOf(a), 'Dupliquer | Supprimer');
+    const box = await a.page.locator('.pop').boundingBox();
+    ok(Math.abs(box.x - x) < 3 && Math.abs(box.y - y) < 5, 'where the mouse is');
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    await a.wait(400);
+    eq(await order(a), 'b');
   } },
 
   /* ---------- Menu et panneaux ---------- */

@@ -33,6 +33,11 @@ function leaveRow(li, done) {
   play(li, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], 160, 'ease-in')
     .onfinish = () => { li.style.opacity = '0'; done(); };
 }
+// plusieurs à la fois : done une seule fois, quand toutes sont sorties
+function leaveRows(rows, done) {
+  let left = rows.length;
+  for (const row of rows) leaveRow(row, () => { if (!--left) done(); });
+}
 // ferme un panneau ou le chrono en douceur ; pendant ce temps, il ne réagit plus à rien
 function fadeAway(el, ms) {
   if (calmMotion()) { el.remove(); return; }
@@ -74,6 +79,9 @@ const ICON = {
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
+  more: svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>'),
+  select: svg('<path d="M3.5 7l1.8 1.8L9 5M3.5 17l1.8 1.8L9 15M13 7h7.5M13 17h7.5"/>'),
+  grip: svg('<path d="M5 8h14M5 12h14M5 16h14"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
 
@@ -295,6 +303,8 @@ function route() {
   const before = here, y = window.scrollY, animate = byApp;
   here = onHome() ? 'home' : location.hash;
   byApp = false;
+  closePop();
+  endSelect();
   addTyped();
   dropIfEmpty(draft);
   const m = location.hash.match(/^#\/edit\/(.+)$/);
@@ -317,10 +327,7 @@ window.addEventListener('hashchange', route);
 function dropIfEmpty(w) {
   if (!w || w._new || !workouts.includes(w) || location.hash === '#/edit/' + w.id) return;
   if (w.name.trim() || w.exercises.length) return;
-  markDeleted(w);
-  workouts = workouts.filter((x) => x !== w);
-  saveWorkouts();
-  scheduleSync();
+  dropWorkouts([w]);
 }
 
 /* =========================================================
@@ -329,7 +336,7 @@ function dropIfEmpty(w) {
 // Redessin demandé par une synchronisation : jamais sous le doigt ni quand une carte est ouverte (elle se refermerait,
 // ou le déplacement serait perdu). Il attend alors la fin du geste.
 let homeStale = false;
-const onCard = () => pressing || gestureActive || !!swiped;
+const onCard = () => pressing || gestureActive || !!swiped || !!pop || !!selecting;
 function refreshHome() {
   if (P || !onHome()) return;
   if (onCard()) homeStale = true; else renderHome();
@@ -338,6 +345,7 @@ function refreshHome() {
 function catchUp() { setTimeout(() => { if (homeStale) refreshHome(); if (sessionsStale) refreshSessions(); redrawEditor(); }, 400); }
 
 function renderHome({ animate = false } = {}) {
+  endSelect();
   homeStale = false;
   const before = animate ? rowTops($('.w-row')?.parentElement) : new Map();
   draft = null;
@@ -364,7 +372,7 @@ function renderHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button></header>
+      <header class="bar"><h1>${t('workouts')}</h1><button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>${workouts.length ? moreHTML() : ''}</header>
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -378,17 +386,20 @@ function renderHome({ animate = false } = {}) {
   slideRows($('.list'), before);
   // la dernière carte est partie, ou la première revient : pas de rangée à faire glisser, un simple fondu
   if (animate && (!workouts.length || !before.size)) play($('.empty, .list'), [{ opacity: 0 }, {}], 220, 'ease-out');
-  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome() });
+  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome(), menu: (id) => cardMenu(id, homeActions) });
 
   app.onclick = (e) => {
+    if (selectClick(e.target)) return;
     const del = e.target.closest('[data-delete-workout]');
-    if (del) { deleteWorkout(workouts.find((w) => w.id === del.dataset.deleteWorkout), { fromHome: true }); return; }
+    if (del) { homeActions.remove(new Set([del.dataset.deleteWorkout])); return; }
     const dup = e.target.closest('[data-duplicate-workout]');
-    if (dup) { duplicateWorkout(workouts.find((w) => w.id === dup.dataset.duplicateWorkout), { fromHome: true }); return; }
+    if (dup) { homeActions.copy(new Set([dup.dataset.duplicateWorkout])); return; }
     // une carte balayée (boutons Dupliquer et Supprimer visibles) : toucher ailleurs la referme, sans rien ouvrir
     if (closeSwiped()) return;
     const play = e.target.closest('[data-play]');
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
+    const more = e.target.closest('[data-more]');
+    if (more) { openPop([{ icon: 'select', label: t('editWorkouts'), run: () => startSelect($('.list'), homeActions) }], more); return; }
     if (e.target.closest('[data-account]')) { openMenu(); return; }
     if (e.target.closest('[data-example]')) { addExample(); return; }
     if (e.target.closest('[data-new]')) { goTo('#/edit/new'); return; }
@@ -468,6 +479,7 @@ app.addEventListener('click', (e) => {
 
 function renderEdit(id) {
   editorStale = false;
+  endSelect();
   let w = workouts.find((x) => x.id === id);
   if (!w) {
     if (id !== 'new') { goTo('#/'); return; }
@@ -481,8 +493,7 @@ function renderEdit(id) {
       <header class="bar">
         <button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>
         <div class="title-sm">${t(w._new ? 'newWorkout' : 'editWorkout')}</div>
-        <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-duplicate aria-label="${t('duplicateWorkout')}">${ICON.copy}</button>
-        <button class="icon-btn del-workout ${w._new ? 'is-hidden' : ''}" data-delete aria-label="${t('deleteWorkout')}">${ICON.trash}</button>
+        ${moreHTML(w._new)}
       </header>
 
       <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off" enterkeyhint="done">
@@ -565,6 +576,7 @@ function renderEdit(id) {
 
   app.onclick = (e) => {
     const tgt = e.target;
+    if (selectClick(tgt)) return;
     // une saisie ou une durée en cours : toucher ailleurs la termine, sans rien ouvrir. Un bouton agit quand même,
     // sauf quand on quitte un nom : ce premier toucher ne fait que terminer la saisie
     const field = downTarget === fieldAtDown ? null : fieldAtDown; // parti du champ : du texte sélectionné à la souris, on y reste
@@ -588,8 +600,16 @@ function renderEdit(id) {
       return;
     }
     if (tgt.closest('#launch')) { if (addTyped()) renderExList(); if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
-    if (tgt.closest('[data-duplicate]')) { addTyped(); duplicateWorkout(draft); return; }
-    if (tgt.closest('[data-delete]')) { $('#add-input').value = ''; deleteWorkout(draft); return; }
+    const more = tgt.closest('[data-more]');
+    if (more) {
+      if (addTyped()) renderExList();
+      openPop([
+        ...(draft.exercises.length ? [{ icon: 'select', label: t('editExercises'), run: () => startSelect($('#ex-list'), exActions) }] : []),
+        { icon: 'copy', label: t('duplicateWorkout'), run: () => duplicateWorkout(draft), split: true },
+        { icon: 'trash', label: t('deleteWorkout'), run: () => deleteWorkout(draft), danger: true },
+      ], more);
+      return;
+    }
     if (tgt.closest('[data-add-pause]')) {
       addTyped();
       const added = { id: uid(), type: 'pause', dur: PAUSE_DEFAULT };
@@ -639,21 +659,18 @@ function renderEdit(id) {
       return;
     }
     const del = tgt.closest('[data-del-ex]');
-    if (del) { removeExercise(del.closest('.ex-row').dataset.id); return; }
+    if (del) { exActions.remove(new Set([del.closest('.ex-row').dataset.id])); return; }
     const dupEx = tgt.closest('[data-dup-ex]');
-    if (dupEx) { duplicateExercise(dupEx.closest('.ex-row').dataset.id); return; }
+    if (dupEx) { exActions.copy(new Set([dupEx.closest('.ex-row').dataset.id])); return; }
     const nameEl = tgt.closest('div.ex-name');
     if (nameEl) editExerciseName(nameEl);
   };
 
   enableRowGestures($('#ex-list'), {
     ignore: 'button:not(.ex-dur), input', // la durée est au bord de la carte : on peut aussi la balayer ou la soulever de là
-    onMove: (from, to) => {
-      const [moved] = draft.exercises.splice(from, 1);
-      draft.exercises.splice(to, 0, moved);
-      persist();
-    },
+    onMove: moveExercise,
     afterDrop: () => renderExList(false),
+    menu: (id) => cardMenu(id, exActions),
   });
 }
 
@@ -712,25 +729,43 @@ function leaveSuggestions() {
   }, 60);
 }
 
-function deleteWorkout(w, { fromHome = false } = {}) {
-  if (!w) return;
-  const idx = workouts.indexOf(w);
-  markDeleted(w);
-  workouts = workouts.filter((x) => x !== w);
+// Retire ces entraînements, ici et dans le compte ; rend de quoi les remettre à leur place
+function dropWorkouts(list) {
+  const gone = workouts.map((w, idx) => [w, idx]).filter(([w]) => list.includes(w));
+  gone.forEach(([w]) => markDeleted(w));
+  workouts = workouts.filter((w) => !list.includes(w));
   saveWorkouts();
   scheduleSync();
-  if (fromHome) {
-    const row = $(`.w-row[data-id="${w.id}"]`);
-    // redessiné seulement si on est encore sur l'accueil une fois la carte partie
-    if (row) leaveRow(row, () => { if (!P && onHome()) renderHome({ animate: true }); });
-    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => restoreWorkout(w, idx) });
-    return;
-  }
-  // la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours)
-  // « Annuler » ramène alors dans l'entraînement, là où l'on était
+  return gone;
+}
+// les cartes sortent, puis l'accueil est redessiné sans elles, seulement si on y est encore
+function leaveHome(list) {
+  leaveRows(list.map((w) => $(`.w-row[data-id="${w.id}"]`)).filter(Boolean), () => { if (!P && onHome()) renderHome({ animate: true }); });
+}
+// ce que l'on fait depuis l'accueil, sur une carte ou sur plusieurs ; on y reste
+const homeActions = {
+  remove(ids) {
+    const list = workouts.filter((w) => ids.has(w.id));
+    if (!list.length) return;
+    const gone = dropWorkouts(list);
+    leaveHome(list);
+    showToast(t('workoutsDeleted', { n: list.length }), { action: t('undo'), onAction: () => restoreWorkouts(gone) });
+  },
+  copy(ids) {
+    const copies = workouts.filter((w) => ids.has(w.id)).map(copyWorkout);
+    if (!copies.length) return;
+    renderHome({ animate: true });
+    copyToast = showToast(t('workoutsDuplicated', { n: copies.length }), { action: t('undo'), onAction: () => removeCopies(copies) });
+  },
+  move: moveWorkout,
+};
+// Depuis l'éditeur : la notification s'affiche une fois revenu à l'accueil (un changement d'écran ferme la notification en cours).
+// « Annuler » ramène alors dans l'entraînement, là où l'on était
+function deleteWorkout(w) {
+  const gone = dropWorkouts([w]);
   window.addEventListener('hashchange', () => {
-    showToast(t('workoutDeleted'), { action: t('undo'), onAction: () => {
-      restoreWorkout(w, idx);
+    showToast(t('workoutsDeleted', { n: 1 }), { action: t('undo'), onAction: () => {
+      restoreWorkouts(gone);
       if (!layers()) goTo('#/edit/' + w.id);
     } });
   }, { once: true });
@@ -745,12 +780,9 @@ function copyName(name) {
   const suffix = ` (${n})`;
   return base.slice(0, 60 - suffix.length).trimEnd() + suffix; // 60 : longueur maximale d'un nom
 }
-// Copie placée juste sous l'original. Depuis l'accueil on y reste ; depuis l'éditeur, la copie s'ouvre.
-function duplicateWorkout(w, { fromHome = false } = {}) {
-  document.activeElement?.blur?.(); // un nom en cours de saisie est d'abord enregistré
-  const idx = workouts.indexOf(w);
-  if (idx < 0) return;
-  const next = workouts[idx + 1], now = Date.now();
+// Copie placée juste sous l'original
+function copyWorkout(w) {
+  const idx = workouts.indexOf(w), next = workouts[idx + 1], now = Date.now();
   const copy = {
     id: uid(), name: copyName(w.name), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
     exercises: w.exercises.map((x) => ({ ...x, id: uid() })),
@@ -760,33 +792,36 @@ function duplicateWorkout(w, { fromHome = false } = {}) {
   workouts.splice(idx + 1, 0, copy);
   saveWorkouts();
   scheduleSync();
-  const toast = () => { copyToast = showToast(t('workoutDuplicated'), { action: t('undo'), onAction: () => removeCopy(copy, w) }); };
-  if (fromHome) { renderHome({ animate: true }); toast(); return; }
-  window.addEventListener('hashchange', toast, { once: true });
+  return copy;
+}
+// Depuis l'éditeur, la copie s'ouvre
+function duplicateWorkout(w) {
+  if (!workouts.includes(w)) return;
+  const copy = copyWorkout(w);
+  window.addEventListener('hashchange', () => {
+    copyToast = showToast(t('workoutsDuplicated', { n: 1 }), { action: t('undo'), onAction: () => removeCopies([copy], w) });
+  }, { once: true });
   goTo('#/edit/' + copy.id);
 }
 // La notification d'une copie disparaît dès qu'on modifie la copie ou qu'on lance une séance : l'annuler ferait perdre plus qu'une copie
 let copyToast = null;
-// Annule une copie : sur l'accueil on y reste ; dans l'éditeur, on revient à l'entraînement d'origine
-function removeCopy(copy, w) {
-  if (!workouts.includes(copy)) return;
-  const inEditor = draft === copy;
+// Annule des copies : sur l'accueil on y reste ; dans l'éditeur, on revient à l'entraînement d'origine
+function removeCopies(copies, w) {
+  const inEditor = copies.includes(draft);
   if (inEditor) $('#add-input').value = '';
-  markDeleted(copy);
-  workouts = workouts.filter((x) => x !== copy);
-  saveWorkouts();
-  scheduleSync();
+  dropWorkouts(copies);
   if (inEditor) { goTo(workouts.includes(w) ? '#/edit/' + w.id : '#/'); return; }
-  const row = $(`.w-row[data-id="${copy.id}"]`);
-  if (row) leaveRow(row, () => { if (!P && onHome()) renderHome({ animate: true }); });
+  leaveHome(copies);
 }
 
-function restoreWorkout(w, idx) {
-  if (workouts.includes(w)) return;
-  saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
-  w.updatedAt = Date.now();
-  w.dirty = true; // déjà supprimé en ligne : il sera renvoyé
-  workouts.splice(Math.min(idx, workouts.length), 0, w);
+function restoreWorkouts(gone) {
+  for (const [w, idx] of gone) {
+    if (workouts.includes(w)) continue;
+    saveDeletes(loadDeletes().filter((id) => id !== w.id)); // suppression pas encore envoyée : on l'oublie
+    w.updatedAt = Date.now();
+    w.dirty = true; // déjà supprimé en ligne : il sera renvoyé
+    workouts.splice(Math.min(idx, workouts.length), 0, w);
+  }
   saveWorkouts();
   scheduleSync();
   if (!P && onHome()) renderHome({ animate: true });
@@ -821,9 +856,9 @@ function persist() {
     history.replaceState(history.state, '', '#/edit/' + draft.id);
     here = location.hash;
     homeY = 0; // il est en haut de l'accueil
-    // l'entraînement existe désormais : titre « Modifier », boutons Dupliquer et Supprimer visibles
+    // l'entraînement existe désormais : titre « Modifier », menu ⋯ visible
     $('.title-sm').textContent = t('editWorkout');
-    document.querySelectorAll('.del-workout').forEach((b) => b.classList.remove('is-hidden'));
+    $('[data-more]').classList.remove('is-hidden');
   }
   draft.updatedAt = Date.now();
   draft.dirty = true;
@@ -847,17 +882,19 @@ function closeDuration() { openDur = null; if (draft) updateDurations(); }
 // Pendant une saisie, il la termine d'abord : ce qui est tapé n'est pas perdu.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing || e.repeat || P) return;
-  if (e.target.tagName === 'INPUT') e.target.blur();
+  if (pop) closePop();
+  else if (e.target.tagName === 'INPUT') e.target.blur();
   else if (acct) closeAccount();
   else if (resumeSheet) closeResumeSheet();
+  else if (selecting) endSelect();
   else if (openDur) closeDuration();
   else if (closeSwiped()) return;
   else if (!onHome()) goTo('#/');
 });
 // Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || layers()) return;
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('div[role=button]')) {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (layers() && !selecting)) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('div[role=button], .pick')) {
     e.preventDefault();
     if (!e.repeat) e.target.click();
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && location.hash === '#/sessions') {
@@ -991,35 +1028,38 @@ function editExerciseName(div) {
 }
 
 let toastTimer;
-function removeExercise(id) {
-  const idx = draft.exercises.findIndex((x) => x.id === id);
-  if (idx < 0) return;
-  const li = $(`.ex-row[data-id="${id}"]`);
-  if (li && !li.dataset.leaving) {
-    // petite sortie animée avant la suppression
-    li.dataset.leaving = '1';
-    leaveRow(li, () => removeExercise(id));
-    return;
-  }
-  const [removed] = draft.exercises.splice(idx, 1);
-  persist();
-  renderExList();
-  const msg = t(isPause(removed) ? 'pauseDeleted' : 'exerciseDeleted');
-  showToast(msg, { action: t('undo'), onAction: () => {
-    draft.exercises.splice(idx, 0, removed);
+// ce que l'on fait dans la liste d'exercices, sur une carte ou sur plusieurs
+const exActions = {
+  remove(ids) {
+    const w = draft, gone = w.exercises.map((x, idx) => [x, idx]).filter(([x]) => ids.has(x.id));
+    if (!gone.length) return;
+    const redraw = () => { if (draft === w && $('#ex-list')) renderExList(); };
+    w.exercises = w.exercises.filter((x) => !ids.has(x.id));
+    persist();
+    leaveRows([...$('#ex-list').children].filter((li) => ids.has(li.dataset.id)), redraw);
+    showToast(gone.length > 1 ? t('itemsDeleted', { n: gone.length }) : t(isPause(gone[0][0]) ? 'pauseDeleted' : 'exerciseDeleted'), { action: t('undo'), onAction: () => {
+      if (draft !== w) return;
+      for (const [x, idx] of gone) w.exercises.splice(idx, 0, x);
+      persist();
+      redraw();
+    } });
+  },
+  // chaque copie juste sous l'original (même nom, même durée)
+  copy(ids) {
+    draft.exercises = draft.exercises.flatMap((x) => (ids.has(x.id) ? [x, { ...x, id: uid() }] : [x]));
     persist();
     renderExList();
-  } });
-}
-
-// Copie d'un exercice ou d'une pause, placée juste en dessous (même nom, même durée)
-function duplicateExercise(id) {
-  const idx = draft.exercises.findIndex((x) => x.id === id);
-  if (idx < 0) return;
-  const copy = { ...draft.exercises[idx], id: uid() };
-  draft.exercises.splice(idx + 1, 0, copy);
+  },
+  move: moveExercise,
+  redraw: () => renderExList(false),
+};
+// from, to : rangs à l'écran, comme dans moveWorkout
+function moveExercise(from, to) {
+  const ids = [...$('#ex-list').children].map((li) => li.dataset.id);
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  draft.exercises = [...draft.exercises].sort((a, b) => (rank.get(a.id) ?? 1e4) - (rank.get(b.id) ?? 1e4));
   persist();
-  renderExList();
 }
 
 // Petite notification en bas de l'écran. Avec un bouton (« Annuler »), elle reste plus longtemps.
@@ -1129,6 +1169,7 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
 
 // Gestes communs aux listes de cartes (accueil et éditeur) :
 // - réordonner : au doigt, appui long (sans bouger) puis glisser ; à la souris, on attrape et on tire directement ;
+// - menu (Dupliquer, Supprimer) : au doigt, garder l'appui sans bouger ; à la souris, clic droit ; au clavier, la touche Menu ;
 // - supprimer : au doigt, balayer vers la gauche fait apparaître la corbeille, qu'on touche pour confirmer ;
 //   à la souris, une corbeille apparaît au survol de la carte
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del (et .swipe-dup sur l'accueil) et une face .swipe-face qui se décale.
@@ -1184,34 +1225,50 @@ function closeSwiped() {
   catchUp();
   return true;
 }
-function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', drag = true }) {
+function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', drag = true, menu }) {
   let suppressClick = false;
   const muteClick = (ms = 50) => { suppressClick = true; setTimeout(() => { suppressClick = false; }, ms); };
   list.addEventListener('pointerdown', (e) => {
     const row = e.target.closest('.swipe-face')?.parentElement;
-    if (!row || row.parentElement !== list || e.button > 0 || !e.isPrimary) return;
+    if (selecting || !row || row.parentElement !== list || e.button > 0 || !e.isPrimary) return;
+    if (e.pointerType === 'mouse' && e.ctrlKey) return; // clic droit du Mac
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
     const wasOpen = row === swiped; // au doigt seulement : la souris l'a déjà refermée
     if (e.target.closest(ignore) && !wasOpen) return;
     const openW = swipeWidth(row);
     const canDrag = drag && list.children.length > 1;
-    let lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0;
+    let lastX = x0, lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0;
     const speed = speedometer();
     speed.add(x0);
     // une autre carte est balayée : ce toucher sert seulement à la refermer
 
     const begin = () => {
       cancel();
-      if (!canDrag) return;
+      const holds = menu && !mouse;
+      if (!canDrag && !holds) return;
       closeSwiped();
       document.activeElement?.blur?.();
       gestureActive = true;
       suppressClick = true; // le relâchement ne doit rien ouvrir
+      if (holds) holdMenu(row, menu, lastX, lastY, canDrag ? MENU_WAIT - LIFT_WAIT : 0);
+      if (!canDrag) {
+        const free = () => {
+          window.removeEventListener('pointerup', free);
+          window.removeEventListener('pointercancel', free);
+          gestureActive = false;
+          muteClick(300);
+          catchUp();
+        };
+        window.addEventListener('pointerup', free);
+        window.addEventListener('pointercancel', free);
+        return;
+      }
       startDragSort(list, row, y0, (from, to) => {
         gestureActive = false;
         if (to !== from) onMove(from, to);
         afterDrop();
+        markPop(); // la liste vient d'être redessinée
         muteClick();
       }, lastY);
     };
@@ -1241,7 +1298,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       if (open) swiped = row; else if (swiped === row) swiped = null;
     };
     const watch = (ev) => {
-      lastY = ev.clientY;
+      lastX = ev.clientX; lastY = ev.clientY;
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (swiping) {
         // la carte suit le doigt, avec un peu de résistance au-delà des boutons
@@ -1265,7 +1322,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       } else { cancel(); if (wasOpen) closeSwiped(); }
     };
     pressing = true;
-    if (!wasOpen && drag) timer = setTimeout(begin, 250); // appui court : la carte se soulève vite
+    if (!wasOpen && (canDrag || menu)) timer = setTimeout(begin, canDrag ? LIFT_WAIT : MENU_WAIT);
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -1276,7 +1333,218 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
   // l'iPhone ne tient compte que d'un écouteur déjà en place au début du toucher : sans lui, il peut prendre
   // le geste pour un défilement et l'interrompre, et la carte revient d'où elle vient
   list.addEventListener('touchmove', (e) => { if (gestureActive && e.cancelable) e.preventDefault(); }, { passive: false });
-  list.addEventListener('contextmenu', (e) => e.preventDefault()); // pas de menu à l'appui long
+  // jamais le menu du navigateur ; le nôtre au clic droit et avec la touche Menu (au doigt, voir holdMenu)
+  list.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const row = e.target.closest('.swipe-face')?.parentElement;
+    if (!menu || !row || selecting || pop || pressing || gestureActive || e.pointerType === 'touch' || e.target.closest('input')) return;
+    const r = row.getBoundingClientRect(), { clientX: x, clientY: y } = e;
+    closeSwiped();
+    openPop(menu(row.dataset.id), x > r.left && x < r.right && y > r.top && y < r.bottom ? { left: x, right: x, top: y, bottom: y } : row, { id: row.dataset.id });
+  });
+}
+
+/* ---------- Petit menu ----------
+   Ouvert par ⋯, sous le bouton, ou en gardant l'appui sur une carte. Fermer : toucher ailleurs, Échap ou le retour du téléphone. */
+const LIFT_WAIT = 250, MENU_WAIT = 500; // appui sur une carte : elle se soulève vite, puis son menu s'ouvre si le doigt ne bouge pas
+let pop = null; // { el, id (carte concernée), held (le doigt n'a pas encore quitté l'écran), from (où rendre le focus) }
+const moreHTML = (hidden) => `<button class="icon-btn ${hidden ? 'is-hidden' : ''}" data-more aria-haspopup="menu" aria-label="${t('moreOptions')}">${ICON.more}</button>`;
+// items : { icon, label, run, danger, split (trait au-dessus) } ; at : un élément, ou un point { left, right, top, bottom }
+function openPop(items, at, { id = null, held = false } = {}) {
+  closePop();
+  hideToast($('.toast'));
+  const el = document.createElement('div');
+  el.className = 'pop-backdrop';
+  el.innerHTML = `<div class="pop" role="menu">${items.map((i, k) => `<button role="menuitem" class="${i.danger ? 'danger' : ''} ${i.split && k ? 'split' : ''}">${ICON[i.icon]}<span>${esc(i.label)}</span></button>`).join('')}</div>`;
+  document.body.appendChild(el);
+  const box = el.firstChild, buttons = [...box.children], isPoint = !at.getBoundingClientRect, r = isPoint ? at : at.getBoundingClientRect();
+  const gap = isPoint ? 2 : 8, w = box.offsetWidth, h = box.offsetHeight;
+  const low = r.bottom + gap + h > innerHeight - 12; // pas la place en dessous : au-dessus
+  const x = isPoint && r.left + w < innerWidth - 12 ? r.left : r.right - w;
+  box.style.left = Math.max(12, Math.min(x, innerWidth - w - 12)) + 'px';
+  box.style.top = Math.max(12, low ? r.top - gap - h : r.bottom + gap) + 'px';
+  box.style.transformOrigin = `${x === r.left ? 'left' : 'right'} ${low ? 'bottom' : 'top'}`;
+  let down = false; // le clic qui suit l'appui long ne compte pas : il faut un nouveau toucher
+  el.addEventListener('pointerdown', () => { down = true; });
+  el.addEventListener('click', (e) => {
+    if (e.detail && !down) return;
+    const item = items[buttons.indexOf(e.target.closest('button'))];
+    if (!item && e.target !== el) return;
+    closePop();
+    item?.run();
+  });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('wheel', closePop, { passive: true }); // la page défile dessous
+  el.addEventListener('keydown', (e) => {
+    const k = buttons.indexOf(document.activeElement), n = buttons.length;
+    const to = { ArrowDown: (k + 1) % n, ArrowUp: (Math.max(k, 0) - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    buttons[to].focus();
+  });
+  pop = { el, id, held, from: document.activeElement };
+  markPop();
+  buttons[0].focus({ preventScroll: true });
+  syncLayers();
+}
+const cardOf = (id) => $(`.w-row[data-id="${id}"], .ex-row[data-id="${id}"], .s-item[data-id="${id}"]`);
+function markPop() { if (pop?.id) cardOf(pop.id)?.classList.add('has-pop'); }
+function closePop() {
+  if (!pop) return;
+  const { el, id, from } = pop;
+  pop = null;
+  if (id) cardOf(id)?.classList.remove('has-pop');
+  fadeAway(el, 140);
+  syncLayers();
+  if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
+  catchUp();
+}
+// écran tourné ou fenêtre élargie : la carte n'est plus là où le menu s'est ouvert (la hauteur seule change quand le clavier du téléphone se ferme)
+let popWidth = innerWidth;
+window.addEventListener('resize', () => { if (innerWidth !== popWidth) closePop(); popWidth = innerWidth; });
+// La carte est déjà soulevée : le doigt immobile ouvre son menu, qui reste une fois le doigt levé. S'il bouge, le menu se ferme et la carte le suit.
+function holdMenu(row, menu, x, y, wait) {
+  const timer = setTimeout(() => { if (row.isConnected) openPop(menu(row.dataset.id), row, { id: row.dataset.id, held: true }); }, wait);
+  const move = (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) { stop(); closePop(); } };
+  const up = () => { stop(); if (pop) { pop.held = false; syncLayers(); } };
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+// actions : { remove(ids), copy(ids), move(from, to) }, les deux dernières facultatives
+const cardMenu = (id, { copy, remove }) => [
+  ...(copy ? [{ icon: 'copy', label: t('duplicate'), run: () => copy(new Set([id])) }] : []),
+  { icon: 'trash', label: t('delete'), run: () => remove(new Set([id])), danger: true },
+];
+
+/* ---------- Modifier une liste ----------
+   Accueil et exercices de l'éditeur. Un toucher coche une carte, les boutons du bas agissent sur toutes celles cochées ;
+   la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Le reste de la page attend.
+   Fermer : la croix, Échap ou le retour du téléphone. */
+let selecting = null; // { list, ids, actions, moved, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+function startSelect(list, actions) {
+  if (selecting || !list?.isConnected) return;
+  closeSwiped();
+  const behind = [...app.children, ...$('.screen').children].filter((el) => !el.inert && !el.matches('.screen, .list, .ex-list'));
+  behind.forEach((el) => { el.inert = true; });
+  for (const face of list.querySelectorAll('.swipe-face')) {
+    for (const el of face.children) el.inert = true;
+    const name = esc($('h2, .ex-name, .pause-label', face).textContent);
+    face.insertAdjacentHTML('afterbegin', `<div class="pick" role="checkbox" tabindex="0" aria-checked="false" aria-label="${name}">${ICON.check}</div>`);
+    if (list.children.length > 1) {
+      face.insertAdjacentHTML('beforeend', `<button class="grip" aria-label="${t('move')} : ${name}">${ICON.grip}</button>`);
+      bindGrip(face.lastElementChild, list, actions.move);
+    }
+  }
+  app.insertAdjacentHTML('beforeend', `
+    <div class="select-head"><div class="bar">
+      <button class="icon-btn" data-select-end aria-label="${t('close')}">${ICON.close}</button>
+      <div class="title-sm" aria-live="polite"></div>
+      <button class="select-all" data-select-all></button>
+    </div></div>
+    <div class="bottom-bar select-bar"><div class="inner"><button class="btn" data-select-copy>${ICON.copy} ${t('duplicate')}</button><button class="btn danger" data-select-delete>${ICON.trash} ${t('delete')}</button></div></div>`);
+  selecting = { list, ids: new Set(), actions, moved: false, behind, ui: [...app.querySelectorAll('.select-head, .select-bar')] };
+  app.classList.add('selecting');
+  for (const el of selecting.ui) play(el, [{ opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
+  updateSelect();
+  $('.pick', list).focus({ preventScroll: true });
+  // des exercices cachés plus bas : la liste monte sous la barre
+  if (list.getBoundingClientRect().bottom > innerHeight - 100) $('.section-title')?.scrollIntoView({ block: 'start', behavior: calmMotion() ? 'auto' : 'smooth' });
+  syncLayers();
+}
+function updateSelect() {
+  const { list, ids, ui: [head, foot] } = selecting;
+  for (const row of list.children) {
+    const on = ids.has(row.dataset.id);
+    row.classList.toggle('picked', on);
+    $('.pick', row).setAttribute('aria-checked', on);
+  }
+  $('.title-sm', head).textContent = ids.size ? t('selected', { n: ids.size }) : t('editWorkout');
+  $('[data-select-all]', head).textContent = t(ids.size === list.children.length ? 'selectNone' : 'selectAll');
+  for (const b of foot.querySelectorAll('.btn')) b.disabled = !ids.size;
+}
+function endSelect() {
+  if (!selecting) return;
+  const { list, behind, ui, moved, actions } = selecting, focused = app.contains(document.activeElement);
+  selecting = null;
+  app.classList.remove('selecting');
+  behind.forEach((el) => { el.inert = false; });
+  for (const row of list.children) {
+    row.classList.remove('picked');
+    row.querySelectorAll('.pick, .grip').forEach((el) => el.remove());
+    for (const el of $('.swipe-face', row).children) el.inert = false;
+  }
+  for (const el of ui) {
+    el.inert = true;
+    play(el, [{}, { opacity: 0 }], 160, 'ease-in').onfinish = () => el.remove();
+  }
+  if (moved && list.isConnected) actions.redraw?.(); // une pause devenue inutile se grise
+  if (focused) $('[data-more]')?.focus({ preventScroll: true });
+  syncLayers();
+  catchUp();
+}
+// un clic pendant ce temps ; faux si la page est dans son état normal
+function selectClick(tgt) {
+  if (!selecting) return false;
+  const { list, ids, actions } = selecting;
+  const act = tgt.closest('[data-select-delete]') ? actions.remove : tgt.closest('[data-select-copy]') ? actions.copy : null;
+  if (tgt.closest('[data-select-end]')) endSelect();
+  else if (tgt.closest('.grip')) return true;
+  else if (act) { endSelect(); act(ids); }
+  else if (tgt.closest('[data-select-all]')) {
+    const all = ids.size < list.children.length;
+    ids.clear();
+    if (all) for (const row of list.children) ids.add(row.dataset.id);
+    updateSelect();
+  } else {
+    const id = tgt.closest('.w-row, .ex-row')?.dataset.id;
+    if (id) { if (!ids.delete(id)) ids.add(id); updateSelect(); }
+  }
+  return true;
+}
+function bindGrip(grip, list, onMove) {
+  const row = grip.closest('.swipe-face').parentElement;
+  // la rangée change de place sans redessiner la liste
+  const place = (from, to) => {
+    onMove(from, to);
+    list.insertBefore(row, list.children[to > from ? to + 1 : to] || null);
+    [...list.querySelectorAll('.num')].filter((n) => n.textContent).forEach((n, i) => { n.textContent = i + 1; });
+    if (selecting) selecting.moved = true;
+  };
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || !e.isPrimary || gestureActive) return;
+    gestureActive = true;
+    startDragSort(list, row, e.clientY, (from, to) => {
+      gestureActive = false;
+      if (!list.isConnected) { catchUp(); return; } // on est parti ailleurs entre-temps
+      for (const li of list.children) {
+        li.style.transition = 'none';
+        li.style.transform = li.style.translate = li.style.scale = '';
+        li.classList.remove('dragging', 'dropped');
+      }
+      if (to !== from) place(from, to);
+      list.getBoundingClientRect(); // tout est à sa place avant de rendre les transitions
+      for (const li of list.children) li.style.transition = '';
+      if (!selecting) catchUp();
+    });
+  });
+  grip.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const from = [...list.children].indexOf(row), to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (gestureActive || to < 0 || to >= list.children.length) return;
+    const before = rowTops(list);
+    place(from, to);
+    slideRows(list, before);
+    grip.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 // Déplace un entraînement : seule sa position change (entre ses deux nouveaux voisins)
@@ -1597,7 +1865,7 @@ function renderSessions({ keep = false } = {}) {
   } else app.innerHTML = html;
 
   if (changed) slideViz(old, bottom, gone);
-  if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false });
+  if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false, menu: (id) => cardMenu(id, { remove: () => deleteSession(cardOf(id)) }) });
   app.onclick = (e) => {
     const del = e.target.closest('[data-del-session]');
     if (del) { deleteSession(del.closest('.s-item')); return; }
@@ -3491,11 +3759,11 @@ const acctStep = () => acct.page === 'account' && !user && ['forgot', 'reset', '
 function layers() {
   if (P) return P.overview ? 2 : 1;
   if (acct) return 1 + (acct.page !== 'menu') + (acctStep() || !!acct.confirmDelete);
-  return resumeSheet ? 1 : 0;
+  return resumeSheet || selecting || (pop && !pop.held) ? 1 : 0; // le doigt encore posé tient peut-être la carte pour la déplacer
 }
 let layerTimer = 0, unwinding = 0; // unwinding : l'app retire elle-même des entrées, ce n'est pas un retour de l'utilisateur
 function syncLayers() {
-  app.inert = layers() > 0; // la page derrière ne répond plus, au clavier non plus
+  app.inert = layers() > 0 && !selecting; // la page derrière ne répond plus, au clavier non plus
   clearTimeout(layerTimer);
   // un instant plus tard : fermer puis rouvrir, ou fermer puis changer de page, ne compte que pour le résultat
   layerTimer = setTimeout(() => {
@@ -3510,12 +3778,14 @@ function syncLayers() {
   }, 0);
 }
 function closeTopLayer() {
-  if (P?.overview) closeOverview();
+  if (pop) closePop();
+  else if (P?.overview) closeOverview();
   else if (P) closePlayer();
   else if (acct?.confirmDelete) { acct.confirmDelete = false; acct.error = ''; renderAccount(); }
   else if (acct && acct.page !== 'menu') goBack();
   else if (acct) closeAccount();
-  else closeResumeSheet();
+  else if (resumeSheet) closeResumeSheet();
+  else endSelect();
 }
 window.addEventListener('popstate', () => {
   if (unwinding) { clearTimeout(unwinding); unwinding = 0; }

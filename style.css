@@ -13,6 +13,7 @@
   --home-track: 32%;
   --field: #6b7384;                    /* contour des champs de saisie */
   --seg-on: #434a5a;
+  --pop: #222631;
   --toast-link: #1d4ed8;               /* le message a les couleurs inverses du thème */
   --work: #22c55e;
   --day: #22c55e;                      /* jour d'entraînement : le chiffre posé dessus reste lisible */
@@ -44,6 +45,7 @@
     --home-track: 18%;
     --field: #828997;
     --seg-on: #ffffff;
+    --pop: #ffffff;
     --toast-link: #60a5fa;
     --work: #16a34a;
     --day: #15803d;
@@ -72,6 +74,7 @@
   --home-track: 18%;
   --field: #828997;
   --seg-on: #ffffff;
+  --pop: #ffffff;
   --toast-link: #60a5fa;
   --work: #16a34a;
   --day: #15803d;
@@ -118,7 +121,7 @@ svg { display: block; }
 
 /* ---------- Header ---------- */
 .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-.bar h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; flex: 1; }
+.bar h1 { font-size: min(30px, 13.3vw - 19px); font-weight: 800; letter-spacing: -0.02em; flex: 1; }
 .bar .title-sm { font-size: 17px; font-weight: 700; flex: 1; text-align: center; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%;
@@ -391,13 +394,62 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .suggest b { font-weight: inherit; color: var(--day); }
 .suggest button:active { transform: scale(.97); }
 
-/* corbeille en haut à droite de l'éditeur, grise comme celles des exercices ; cachée tant que l'entraînement n'existe pas */
-.del-workout { color: var(--muted); }
-.del-workout .ico { width: 21px; height: 21px; }
-.del-workout.is-hidden { visibility: hidden; }
-/* nouvel entraînement : pas de place réservée à Dupliquer ; ensuite, le titre reste centré malgré les deux boutons à droite */
-[data-duplicate].is-hidden { display: none; }
-.bar:has([data-duplicate]:not(.is-hidden)) .title-sm { margin-left: 56px; }
+/* un nouvel entraînement n'a pas encore de menu ⋯ ; sa place reste, le titre est centré */
+.icon-btn.is-hidden { visibility: hidden; }
+
+/* ---------- Petit menu ---------- */
+.pop-backdrop { position: fixed; inset: 0; z-index: 60; touch-action: none; }
+.pop {
+  position: absolute; min-width: 210px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 18px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background: var(--pop); box-shadow: 0 0 0 1px var(--line), var(--shadow); animation: pop-in .18s cubic-bezier(.2,.8,.2,1);
+}
+.pop button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 16px 0 12px; border-radius: 12px; font-size: 16px; font-weight: 600; text-align: left; outline-offset: -2px; }
+.pop .ico { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.pop .danger, .pop .danger .ico { color: var(--danger); }
+.pop .split { margin-top: 13px; position: relative; }
+.pop .split::before { content: ''; position: absolute; left: 12px; right: 12px; top: -7px; height: 1px; background: var(--line); }
+.pop button:active { background: color-mix(in srgb, var(--muted) 22%, transparent); }
+@media (hover: hover) { .pop button:hover { background: color-mix(in srgb, var(--muted) 16%, transparent); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.9); } }
+.pop-backdrop.closing { pointer-events: none; opacity: 0; transition: opacity .14s ease-in; }
+.has-pop .swipe-face { box-shadow: 0 0 0 2px var(--muted); }
+
+/* ---------- Modifier une liste ---------- */
+.select-head {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 11;
+  padding: calc(env(safe-area-inset-top) + 18px) 16px 12px;
+  background: linear-gradient(to bottom, var(--bg) 85%, transparent);
+}
+.select-head .bar { max-width: 608px; margin: 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; }
+.select-head .title-sm { color: var(--text); font-variant-numeric: tabular-nums; }
+.select-all { justify-self: end; min-width: 44px; height: 44px; font-weight: 700; }
+.select-bar .btn { flex: 1; }
+.select-bar .btn:not(.danger):disabled { color: var(--muted); opacity: .6; }
+.bottom-bar.select-bar .inner { padding: 6px; gap: 6px; }
+@media (max-width: 359px) { .select-bar .btn { padding: 0 8px; font-size: 15px; } .select-bar .ico { display: none; } }
+#app .section-title { scroll-margin-top: calc(env(safe-area-inset-top) + 84px); } /* amené sous la barre du haut */
+/* poignée : on tire tout de suite, la page ne défile pas */
+.grip { flex: none; width: 44px; height: 44px; margin: -2px 0; display: grid; place-items: center; border-radius: 12px; color: var(--muted); cursor: grab; touch-action: none; -webkit-touch-callout: none; animation: pick-in .22s cubic-bezier(.2,.8,.2,1); }
+.w-card .grip { height: 56px; margin: 0 -4px 0 0; }
+.selecting .w-card { min-height: 92px; } /* la carte garde sa hauteur sans son bouton ▶ */
+.selecting .screen > *, .selecting > .fab, .selecting > .bottom-bar { transition: opacity .2s; }
+.selecting .screen > [inert] { opacity: .3; }
+.selecting .screen > .bar, .selecting > .fab[inert], .selecting > .bottom-bar[inert] { opacity: 0; }
+.pick {
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid var(--field); color: transparent; animation: pick-in .22s cubic-bezier(.2,.8,.2,1);
+  transition: background .15s, border-color .15s, color .15s;
+}
+.pick .ico { width: 14px; height: 14px; stroke-width: 3.4; }
+.picked .pick { background: var(--text); border-color: var(--text); color: var(--bg); }
+.selecting .swipe-face { cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .15s, transform .12s; }
+.selecting .picked .swipe-face { box-shadow: 0 0 0 2px var(--text); }
+.selecting .hover-trash { display: none !important; }
+.selecting .play-btn { display: none; }
+/* un exercice : le rond prend la place du numéro */
+.ex-item > .pick { position: absolute; left: 12px; }
+.selecting .ex-item .num { opacity: 0; }
+@keyframes pick-in { from { opacity: 0; transform: scale(.4); } }
 
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0;
