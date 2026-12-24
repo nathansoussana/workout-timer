@@ -436,8 +436,8 @@ module.exports = {
     ok(await a.get(() => document.activeElement.dataset.play === 'b'), 'focus is back on the button');
     await a.key('Enter');
     eq(await a.count(SHEET), 1);
-    await a.key('Enter'); // « Annuler » a le focus
-    await a.wait(300);
+    await a.wait(400); // le panneau a fini de monter
+    await a.tap('.sheet-cancel');
     eq(await a.count(SHEET), 0);
     eq(await a.inPlayer(), false);
     eq(await current(), 'a');
@@ -447,8 +447,13 @@ module.exports = {
     eq(await a.count('[data-sheet-replace]'), 0);
     await a.tap('.resume-sheet [data-close-sheet]');
     // commencer quand même : la première n'est oubliée qu'une fois la préparation passée
-    await a.tap('[data-play=b]');
-    await a.tap('[data-sheet-replace]');
+    await a.page.locator('[data-play=b]').focus();
+    await a.page.keyboard.down('Enter');
+    await a.page.keyboard.down('Enter'); // Entrée restée enfoncée : ne valide rien
+    await a.page.keyboard.up('Enter');
+    eq(await a.count(SHEET), 1);
+    eq(await a.inPlayer(), false);
+    await a.key('Enter'); // le premier bouton a le focus
     eq(await a.get(() => P.w.id), 'b');
     await a.tap('.p-top [data-close]');
     eq(await current(), 'a');
