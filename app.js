@@ -312,9 +312,17 @@ const onHome = () => !/^#\/(edit\/|sessions$)/.test(location.hash);
 let here = null;   // page à l'écran
 let homeY = 0;     // où l'on en était dans la liste de l'accueil, retrouvé en y revenant
 let byApp = false; // changement de page venu de l'app, et non du retour du téléphone, qui a sa propre animation
+// L'historique ouvert depuis un entraînement y ramène (flèche, Échap), là où l'on en était ; sinon, à l'accueil
+let cameFrom = null, editY = 0; // cameFrom : l'adresse de cet entraînement
+function leaveSessions() {
+  if (!cameFrom) { goTo('#/'); return; }
+  goTo(cameFrom);
+  slide = { dir: -1 };
+}
 function goTo(hash) {
   if (location.hash === hash) return;
   if (here === 'home') homeY = window.scrollY;
+  if (hash === '#/sessions') editY = window.scrollY;
   byApp = true;
   location.hash = hash;
 }
@@ -331,13 +339,23 @@ function route() {
   endSelect();
   writing?.finish(true);
   addTyped();
+  here = onHome() ? 'home' : location.hash; // enregistré en partant, un nouvel entraînement s'est cru encore à l'écran
   dropIfEmpty(draft);
+  const returning = before === '#/sessions' && here === cameFrom;
+  if (here !== before) {
+    const saved = !!draft && workouts.includes(draft); // un nouvel entraînement a pu prendre son adresse, un entraînement vide disparaître
+    cameFrom = here !== '#/sessions' || !before?.startsWith('#/edit/') ? null : saved ? '#/edit/' + draft.id : before === '#/edit/new' ? before : null;
+  }
   if (before !== here) { steps = carried || { past: [], next: [] }; carried = null; } // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
   else if (location.hash === '#/sessions') renderSessions();
   else renderHome();
-  window.scrollTo(0, before === here ? y : here === 'home' ? homeY : 0);
+  window.scrollTo(0, before === here ? y : here === 'home' ? homeY : returning ? editY : 0);
+  if (here === 'home' && backTo) { focusCard(backTo); cardOf(backTo)?.scrollIntoView({ block: 'nearest' }); }
+  backTo = null;
+  // un nouvel entraînement : on écrit aussitôt son nom. Pas au doigt, où le clavier cacherait la moitié de la page
+  if (here === '#/edit/new' && before !== here && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
   if (animate && before && before !== here) slidePage(how?.dir ?? (here === 'home' ? -1 : 1), how?.ms);
 }
 // D'un entraînement à sa copie, et retour : les deux se ressemblent, la page glisse donc un peu plus longuement
@@ -399,10 +417,11 @@ function updateSteps() {
   }
 }
 // La carte où l'on est au clavier (↑ ↓), entourée
-const CARD_FOCUS = '.info, div.ex-name, .ex-dur';
+const CARD_FOCUS = '.info, div.ex-name, .ex-dur, div.s-row';
+const FRAMED = `${CARD_FOCUS}, [data-write], .add-pause, .s-row`; // entouré avec ↑ ↓ : Échap enlève d'abord ce cadre
 function focusedCard() {
   const el = document.activeElement;
-  return !selecting && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row') : null;
+  return !selecting && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row, .s-item') : null;
 }
 function focusCard(id) { $(CARD_FOCUS, cardOf(id) || document.createElement('i'))?.focus({ preventScroll: true }); }
 // une liste redessinée laisse sur la même carte
@@ -419,7 +438,7 @@ const pastedUnder = new Map(); // copie → la carte où l'on était en la colla
 function stayOnCard(act) {
   const row = focusedCard();
   if (!row) { act(); return; }
-  const page = location.hash, { id } = row.dataset, ids = () => (onHome() ? workouts : draft?.exercises || []).map((x) => x.id);
+  const page = location.hash, { id } = row.dataset, ids = () => (onHome() ? workouts : page === '#/sessions' ? within(mySessions(), period(shown.unit, shown.at)) : draft?.exercises || []).map((x) => x.id);
   const was = ids(), i = was.indexOf(id);
   act();
   if (location.hash !== page) return;
@@ -1131,8 +1150,11 @@ document.addEventListener('keydown', (e) => {
   else if (selecting) endSelect();
   else if (openDur) closeDuration();
   else if (closeSwiped()) return;
-  else if (!onHome()) goTo('#/');
+  else if (document.activeElement?.matches(FRAMED) && document.activeElement.matches(':focus-visible')) document.activeElement.blur(); // d'abord le cadre
+  else if (location.hash === '#/sessions') leaveSessions();
+  else if (!onHome()) { backTo = $('#ex-list') && draft ? draft.id : null; goTo('#/'); }
 });
+let backTo = null; // revenu à l'accueil avec Échap : la carte de l'entraînement que l'on quitte est entourée
 // Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
 document.addEventListener('keydown', (e) => {
   const upTo = e.shiftKey && !!selecting && e.target.matches?.('.pick'); // cocher jusqu'à cette carte
@@ -1142,34 +1164,48 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) { if (upTo) selectClick(e.target, true); else e.target.click(); }
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && location.hash === '#/sessions') {
     const go = $(`[data-go="${e.key === 'ArrowLeft' ? -1 : 1}"]`), was = document.activeElement;
-    if (!go || go.disabled) return;
+    if (!go || go.disabled || was.closest('.s-list')) return; // sur une séance, ← → ne changent pas de période
     e.preventDefault();
     go.click();
     if (was === document.body) document.activeElement.blur();
   }
 });
-// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ;
+// Historique : 1, 2, 3 : semaine, mois, année ; Maj + ← → : de l'un à l'autre, sauf sur une séance (comme ← →).
+// Sans Ctrl ni Cmd : le navigateur s'en sert pour changer d'onglet ou de page
+document.addEventListener('keydown', (e) => {
+  if (location.hash !== '#/sessions' || !shown || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || P || gestureActive || layers()) return;
+  const by = e.shiftKey && { ArrowLeft: -1, ArrowRight: 1 }[e.key], n = e.code.match(/^(?:Digit|Numpad)([123])$/)?.[1]; // la touche elle-même : sur un clavier français, « 1 » s'écrit avec Maj
+  if ((!by && !n) || !$('[data-unit]', app) || (by && document.activeElement.closest('.s-list'))) return;
+  e.preventDefault();
+  const unit = by ? UNITS[UNITS.indexOf(shown.unit) + by] : UNITS[n - 1], was = document.activeElement;
+  if (e.repeat || !unit || unit === shown.unit) return;
+  $(`[data-unit="${unit}"]`, app).click();
+  if (!was.matches('[data-unit]')) document.activeElement.blur();
+});
+// une séance de l'historique ne se choisit qu'au clavier : seulement cliquée, Suppr ne la supprime pas
+document.addEventListener('mousedown', (e) => { if (e.target.closest?.('div.s-row') && !e.target.closest('button')) { e.preventDefault(); if (document.activeElement?.matches('.s-row')) document.activeElement.blur(); } });
+// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'historique, et en revenir ;
 // Suppr ou retour arrière : supprimer ce qui est coché, ou la carte où l'on est ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier).
-// Dans un entraînement, ↑ ↓ passent d'abord par ses réglages (effort, repos, tours, pause entre les tours),
+// Dans un entraînement, ↑ ↓ passent d'abord par son nom et ses réglages (effort, repos, tours, pause entre les tours),
 // et après les exercices par le champ d'ajout et le bouton « Ajouter une pause »
-const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause';
+const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause', ALONE = '#w-name, .add-pause, button.s-row'; // ALONE : prend lui-même le focus
 let durColumn = false; // on descend de durée en durée, plutôt que de carte en carte
 function stops() {
   const editing = !selecting && !!$('#ex-list');
   const settings = !editing ? [] : [...document.querySelectorAll('[data-write]')].filter((el) => !el.closest('[inert]')).map((el) => el.closest(SETTING));
-  return [...settings, ...($('.list, #ex-list')?.children || []), ...(editing ? document.querySelectorAll(ADDING) : [])];
+  return [...(editing ? [$('#w-name')] : []), ...settings, ...($('.list, #ex-list, .s-list', app)?.children || []), ...(editing ? document.querySelectorAll(ADDING) : [])];
 }
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || (layers() && !selecting)) return;
-  // du champ d'ajout aussi, ↑ ↓ mènent plus loin : ce qui est tapé y reste
-  if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
+  // du nom de l'entraînement et du champ d'ajout aussi, ↑ ↓ mènent plus loin : ce qui est tapé y reste
+  if (e.target.matches?.('input, textarea') && !(e.target.matches('#w-name, #add-input') && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
   const k = e.key.toLowerCase(), extend = e.shiftKey && !!selecting && k.startsWith('arrow');
   if (e.shiftKey && !extend) return;
   if (k === 'arrowup' || k === 'arrowdown') {
     const all = stops(), was = document.activeElement;
     // la carte choisie au clavier, sinon la dernière cochée à la souris
-    const row = was?.closest?.(`.w-row, .ex-row, ${SETTING}, ${ADDING}`) || (was === document.body && selecting?.end && all.find((li) => li.dataset.id === selecting.end));
-    if (!all.length || (was !== document.body && !row)) return;
+    const row = was?.closest?.(`.w-row, .ex-row, .s-item, button.s-row, ${SETTING}, ${ADDING}, #w-name`) || (was === document.body && selecting?.end && all.find((li) => li.dataset.id === selecting.end));
+    if (!all.length) return;
     // la première visible, si aucune n'est choisie : la page ne saute pas
     const next = row ? all[all.indexOf(row) + (k === 'arrowup' ? -1 : 1)] : k === 'arrowdown' && all.find((li) => li.getBoundingClientRect().top > 60);
     if (!next && !row) return;
@@ -1180,11 +1216,16 @@ document.addEventListener('keydown', (e) => {
       if (!selecting.from || selecting.end !== id) { if (ids.has(id)) Object.assign(selecting, { from: { id, on: true, base: new Set(ids) }, end: id }); else { pickRow(id); $('.pick', row || next).focus({ preventScroll: true }); return; } }
       if (row && next) pickUpTo(next.dataset.id);
     }
-    if (!next) return;
-    const main = selecting ? '.pick' : '.info, .ex-name, [data-write], #add-input';
+    if (!next) {
+      // au-dessus de la première carte : plus de cadre, et tout en haut de la page
+      if (k === 'arrowup' && !selecting) { was.blur(); window.scrollTo({ top: 0, behavior: calmMotion() ? 'auto' : 'smooth' }); }
+      return;
+    }
+    const main = selecting ? '.pick' : '.info, .ex-name, .s-row, [data-write], #add-input';
     if (openDur && next.dataset.id !== openDur) closeDuration();
     if (!row || !row.matches(':has(.pause-item)')) durColumn = was.matches('.ex-time *'); // une pause n'a que sa durée : on garde le chemin suivi
-    (next.matches('.add-pause') ? next : (!selecting && durColumn && $('.ex-dur', next)) || $(main, next) || $('.ex-dur', next)).focus({ preventScroll: true });
+    (next.matches(ALONE) ? next : (!selecting && durColumn && $('.ex-dur', next)) || $(main, next) || $('.ex-dur', next)).focus({ preventScroll: true });
+    if (next.id === 'w-name') next.setSelectionRange(next.value.length, next.value.length); // on écrit à la suite
     next.scrollIntoView({ block: 'nearest' });
     return;
   }
@@ -1196,9 +1237,9 @@ document.addEventListener('keydown', (e) => {
     actions.remove(ids);
   } else if ((k === 'delete' || k === 'backspace') && focusedCard()) {
     e.preventDefault();
-    const { id } = focusedCard().dataset;
+    const { id } = focusedCard().dataset, past = location.hash === '#/sessions';
     closeSwiped();
-    stayOnCard(() => (onHome() ? homeActions : exActions).remove(new Set([id])));
+    stayOnCard(() => (past ? deleteSession(cardOf(id)) : (onHome() ? homeActions : exActions).remove(new Set([id]))));
   } else if (k === 'e' && (onHome() || $('#ex-list'))) {
     e.preventDefault();
     closeSwiped();
@@ -1206,6 +1247,10 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'n' && onHome() && !selecting) {
     e.preventDefault(); // le « n » ne s'écrit pas dans le nom
     goTo('#/edit/new');
+  } else if (k === 'h') { // l'historique, et en revenir
+    e.preventDefault();
+    closeSwiped();
+    if (location.hash === '#/sessions') leaveSessions(); else goTo('#/sessions');
   }
 });
 // + et −, ou → et ← : comme les boutons à l'écran, sur le réglage où l'on est (effort, repos, tours), ou la carte (exercice, pause),
@@ -1243,7 +1288,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || P || gestureActive || (layers() && !selecting)) return;
   const by = e.key === 'ArrowUp' ? -1 : 1, pick = selecting && document.activeElement?.closest?.('.pick');
   const row = pick ? pick.closest('.w-row, .ex-row') : focusedCard();
-  if (!row || row.inert) return;
+  if (!row || row.inert || row.matches('.s-item')) return;
   e.preventDefault();
   if (pick) {
     $('.grip', row)?.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, cancelable: true }));
@@ -2480,7 +2525,7 @@ function sessionsPage({ unit, at }) {
     // comme les autres cartes : balayée au doigt, ou survolée à la souris, elle montre sa corbeille
     const trash = (cls, more = '') => `<button class="${cls}" data-del-session ${more} aria-label="${t('deleteSession')}">${ICON.trash}</button>`;
     rows = list.map((s) => `<div class="s-item" data-id="${s.id}">${trash('swipe-btn swipe-del', 'tabindex="-1"')}${
-      card('div', '', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
+      card('div', 'tabindex="0"', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
   }
   const html = `
     <div class="screen sessions">
@@ -2503,7 +2548,7 @@ function sessionsPage({ unit, at }) {
 
   return { html, from, to, rows };
 }
-function renderSessions(o) { keepStepFocus(() => drawSessions(o)); }
+function renderSessions(o) { keepStepFocus(() => keepCard(() => drawSessions(o))); }
 function drawSessions({ keep = false } = {}) {
   arrive();
   sessionsStale = false;
@@ -2535,7 +2580,7 @@ function drawSessions({ keep = false } = {}) {
     const del = e.target.closest('[data-del-session]');
     if (del) { deleteSession(del.closest('.s-item')); return; }
     const show = (u, at) => { shown = { unit: u, at }; renderSessions({ keep: true }); };
-    if (e.target.closest('[data-back]')) { goTo('#/'); return; } // toujours à l'accueil, d'où que l'on vienne
+    if (e.target.closest('[data-back]')) { leaveSessions(); return; }
     const u = e.target.closest('[data-unit]')?.dataset.unit;
     if (u) { show(u, Math.min(to - 1, Date.now())); $(`[data-unit="${u}"]`).focus({ preventScroll: true }); return; } // le même moment, vu de plus près ou de plus loin
     const go = e.target.closest('[data-go]')?.dataset.go;
@@ -3218,7 +3263,12 @@ function onPlayerClick(e) {
 
 function onPlayerKey(e) {
   if (!P || e.altKey || e.ctrlKey || e.metaKey) return; // raccourcis du navigateur
-  if (P.done) { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer(); return; }
+  if (P.done) {
+    if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
+    // Entrée : « Terminer », sauf sur un autre bouton
+    else if (e.key === 'Enter' && !e.repeat && !document.activeElement?.closest?.('button')) { e.preventDefault(); closePlayer(); }
+    return;
+  }
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
   else if (e.key === 'ArrowLeft') skip(-1);
@@ -3737,6 +3787,9 @@ function finish(now) {
   $('#p-stats', P.el).innerHTML =
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   P.el.classList.add('done');
+  // les boutons du chrono sont derrière : le clavier ne s'y arrête plus
+  if (document.activeElement?.closest?.('.p-top, .p-ctrl')) document.activeElement.blur();
+  for (const el of P.el.querySelectorAll('.p-top, .p-ctrl')) el.inert = true;
   cue.finish();
   releaseWakeLock();
 }

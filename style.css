@@ -142,7 +142,7 @@ svg { display: block; }
 .steps .ico { width: 21px; height: 21px; }
 @media (max-width: 350px) { .nav { gap: 4px; } .steps button { width: 34px; } .nav .icon-btn { width: 40px; height: 40px; } }
 /* ce que l'on amène à l'écran (étape annulée, carte déplacée) ne se cache pas sous les barres */
-.w-row, .ex-row, .steppers, .stepper, .rounds-row, .rc-line, .add-row, .add-pause, .name-input { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
+.w-row, .ex-row, .steppers, .stepper, .rounds-row, .rc-line, .add-row, .add-pause, .name-input, .s-item, button.s-row { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
 .bar .title-sm { font-size: 17px; font-weight: 700; flex: 1; text-align: center; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%;
@@ -881,6 +881,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* ---------- Au clavier ----------
    Le cadre entoure toute la carte, pas seulement son texte ; un bouton dans la carte garde le sien. */
 .swipe-face:has(> :is(.info, .ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible), .stepper:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: 1px; }
+.s-row:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
 .rc-line:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius); }
 .swipe-face > :is(.info, div.ex-name, .pick):focus-visible, .pause-item .ex-dur:focus-visible, [data-write]:focus-visible { outline: none; }
 

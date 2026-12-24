@@ -63,10 +63,10 @@ const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation 
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
 
-// dans un entraînement, ↓ passe d'abord par effort, repos et tours : juste avant le premier exercice
+// dans un entraînement, ↓ passe d'abord par le nom, effort, repos et tours : juste avant le premier exercice
 async function toCards(a) {
   await a.get(() => document.activeElement.blur());
-  for (let i = 0; i < 3; i++) await a.key('ArrowDown');
+  for (let i = 0; i < 4; i++) await a.key('ArrowDown');
 }
 
 module.exports = {
@@ -1042,6 +1042,8 @@ module.exports = {
     await a.key('Enter');
     await a.wait(400);
     await a.key('ArrowDown');
+    eq(await at(), 'w-name', 'the name first');
+    await a.key('ArrowDown');
     eq(await at(), 'val-work');
     eq(await framed(), 'stepper');
     await a.key('ArrowRight');
@@ -1078,8 +1080,9 @@ module.exports = {
     await a.key('ArrowDown');
     const first = await a.get(() => draft.exercises[0].id);
     eq(await at(), first);
-    for (const want of ['val-rr', 'val-rounds', 'val-rest', 'val-work', 'val-work']) { await a.key('ArrowUp'); eq(await at(), want); }
+    for (const want of ['val-rr', 'val-rounds', 'val-rest', 'val-work', 'w-name']) { await a.key('ArrowUp'); eq(await at(), want); }
     // un seul tour : pas de pause entre les tours
+    await a.key('ArrowDown');
     await a.key('ArrowDown');
     await a.key('ArrowDown');
     await a.type('1');
@@ -1196,6 +1199,288 @@ module.exports = {
     await a.tap('.add-pause');
     eq(await a.count(OPEN), 1);
     ok(await on() !== 'add-input');
+  } },
+  'keyboard: the whole app without the mouse, from a new workout to the end of the session': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout()], edit: false });
+    const on = () => a.get(() => { const el = document.activeElement; return el.id || el.closest('.w-row, .ex-row')?.dataset.id || el.classList[0] || el.tagName; });
+    // créer : nom, durées, tours, exercices
+    await a.key('n');
+    await a.wait(400);
+    eq(await on(), 'w-name');
+    await a.type('Clavier');
+    await a.key('ArrowDown');
+    eq(await on(), 'val-work');
+    await a.type('5');
+    await a.key('Enter');
+    await a.key('ArrowDown');
+    await a.type('0');
+    await a.key('Enter');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    eq(await on(), 'add-input');
+    await a.type('Squats');
+    await a.key('Enter');
+    await a.type('Fentes');
+    await a.key('Enter');
+    const d = await a.draft();
+    eq([d.name, d.work, d.rest, d.exercises.map((x) => x.name).join()].join(), 'Clavier,5,0,Squats,Fentes');
+    // démarrer, quitter : les flèches repartent
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), true);
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await a.inPlayer(), false);
+    await a.key('ArrowDown');
+    eq(await on(), 'w-name');
+    await a.key('ArrowDown');
+    // Échap enlève d'abord le cadre, puis ramène à l'accueil, où la carte que l'on quitte est entourée
+    eq(await on(), 'val-work');
+    await a.key('Escape');
+    eq([await on(), await a.get(() => location.hash)].join(), 'BODY,#/edit/' + d.id);
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await on(), d.id);
+    await a.key('Enter');
+    await a.wait(400);
+    eq(await a.get(() => location.hash), '#/edit/' + d.id);
+    await a.key('Escape');
+    await a.wait(400);
+    // une séance interrompue : Entrée la reprend
+    await a.key('Control+Enter');
+    await a.key('ArrowRight');
+    await a.key('ArrowRight');
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await on(), d.id);
+    await a.key('Control+Enter');
+    await a.wait(300);
+    eq(await a.count(SHEET), 1);
+    await a.key('Enter');
+    await a.wait(300);
+    eq(await a.inPlayer(), true);
+    // jusqu'à la fin, puis « Terminer »
+    for (let i = 0; i < 5; i++) await a.key('ArrowRight');
+    await a.page.waitForFunction(() => P.done);
+    // Tab ne passe que par les boutons de la fin
+    await a.get(() => { P.el.querySelector('.p-count').hidden = true; });
+    const label = () => a.get(() => ['close', 'restart'].find((k) => document.activeElement.matches(`.p-end [data-${k}]`)) || document.activeElement.className);
+    await a.key('Tab');
+    eq(await label(), 'close');
+    await a.key('Tab');
+    eq(await label(), 'restart');
+    await a.key('Enter');
+    await a.wait(300);
+    eq(await a.get(() => !!P && !P.done), true, 'started again');
+    for (let i = 0; i < 8 && !(await a.get(() => P.done)); i++) await a.key('ArrowRight');
+    await a.page.waitForFunction(() => P.done);
+    await a.key('Enter');
+    await a.wait(400);
+    eq(await a.inPlayer(), false);
+  } },
+  'keyboard: Escape first takes the frame away, on the home page and in a workout': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const on = () => a.get(() => [location.hash, document.activeElement.closest('.w-row, .ex-row')?.dataset.id || document.activeElement.tagName].join());
+    await a.key('ArrowDown');
+    eq(await on(), ',a');
+    await a.key('Escape');
+    eq(await on(), ',BODY');
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    await a.wait(400);
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('ArrowRight');
+    const id = await a.get(() => draft.exercises[0].id);
+    // − et +, puis le cadre, puis l'accueil
+    await a.key('Escape');
+    eq([await a.count(OPEN), await on()].join(), `0,#/edit/a,${id}`);
+    await a.key('Escape');
+    eq(await on(), '#/edit/a,BODY');
+    await a.key('Escape');
+    await a.wait(400);
+    eq((await on()).split(',')[1], 'a');
+  } },
+  'keyboard: in the history, arrows go through the sessions, Delete removes one, and it can be undone': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    await a.wait(400);
+    await a.get(() => document.activeElement.blur());
+    const on = () => a.get(() => document.activeElement.closest('.s-item')?.dataset.id || document.activeElement.dataset.month && 'month' || document.activeElement.tagName);
+    const list = () => a.get(() => [...document.querySelectorAll('#app .s-item')].map((r) => r.dataset.id).join());
+    eq(await list(), 's0,s1,s2,s3');
+    await a.key('ArrowDown');
+    eq(await on(), 's0');
+    await a.key('ArrowDown');
+    eq(await on(), 's1');
+    eq(await a.get(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
+    // rien de ce qui est propre aux entraînements
+    for (const k of ['Alt+ArrowDown', 'Control+c', 'Control+v', '+']) await a.key(k);
+    eq([await list(), await on()].join(), 's0,s1,s2,s3,s1');
+    await a.key('Delete');
+    eq(await on(), 's2', 'the next one');
+    await a.wait(600);
+    eq([await list(), await on()].join(), 's0,s2,s3,s2');
+    await a.key('Control+z');
+    await a.wait(500);
+    eq([await list(), await on()].join(), 's0,s1,s2,s3,s1');
+    await a.key('Escape');
+    eq([await on(), await a.get(() => location.hash)].join(), 'BODY,#/sessions');
+    // une séance cliquée n'est pas supprimée
+    await a.tap('.s-item .s-info');
+    await a.key('Delete');
+    await a.wait(500);
+    eq(await list(), 's0,s1,s2,s3');
+    // ← : le mois d'avant, sauf sur une séance ; l'année : ses mois, qu'Entrée ouvre
+    await a.get(() => document.activeElement.blur());
+    await a.key('ArrowDown');
+    await a.key('ArrowLeft');
+    await a.key('Shift+ArrowRight');
+    await a.wait(300);
+    eq([await list(), await on()].join(), 's0,s1,s2,s3,s0', 'nothing moves');
+    // ↑ sur la première : plus de cadre, tout en haut
+    await a.page.setViewportSize({ width: 900, height: 420 });
+    await a.key('ArrowDown');
+    await a.key('ArrowUp');
+    ok(await a.get(() => window.scrollY) > 0);
+    await a.key('ArrowUp');
+    eq(await on(), 'BODY');
+    await a.page.waitForFunction(() => window.scrollY === 0);
+    await a.page.setViewportSize({ width: 900, height: 800 });
+    await a.key('ArrowLeft');
+    await a.wait(600);
+    eq([await list(), await on()].join(), 's4,BODY');
+    await a.key('ArrowDown');
+    eq(await on(), 's4');
+    await a.tap('[data-unit=year]');
+    await a.wait(600);
+    await a.key('ArrowDown');
+    eq(await on(), 'month');
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    await a.wait(600);
+    eq(await list(), 's4');
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await a.get(() => location.hash), '#/');
+  } },
+  'history: opened from a workout, the arrow and Escape go back to it, where it was; otherwise to the home page': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 20 }, (_, i) => ex('E' + i)) })], edit: false });
+    const at = () => a.get(() => location.hash);
+    const history = async () => { await a.tap('[data-account]'); await a.tap('[data-page=sessions]'); await a.wait(400); eq(await at(), '#/sessions'); };
+    await history();
+    await a.tap('[data-back]');
+    await a.wait(400);
+    eq(await a.get(() => onHome()), true);
+    await a.tap(card(1) + ' h2');
+    await a.wait(400);
+    for (const back of ['arrow', 'Escape']) {
+      await a.get(() => window.scrollTo(0, 300));
+      await history();
+      if (back === 'Escape') await a.key('Escape'); else await a.tap('[data-back]');
+      await a.wait(400);
+      eq(await at(), '#/edit/a', back);
+      eq(await a.get(() => Math.round(window.scrollY)), 300, back);
+    }
+    // de l'entraînement, toujours à l'accueil
+    await a.tap('[data-back]');
+    await a.wait(400);
+    eq(await a.get(() => onHome()), true);
+    await history();
+    await a.tap('[data-back]');
+    await a.wait(400);
+    eq(await a.get(() => onHome()), true, 'the workout is forgotten');
+    // un nouvel entraînement, dont le premier exercice est tapé mais pas encore ajouté
+    await a.get(() => goTo('#/edit/new'));
+    await a.wait(400);
+    await a.page.fill('#add-input', 'Gainage');
+    await a.get(() => goTo('#/sessions'));
+    await a.wait(400);
+    await a.tap('[data-back]');
+    await a.wait(400);
+    eq((await a.draft()).exercises.map((x) => x.name).join(), 'Gainage');
+    ok((await at()).startsWith('#/edit/') && await at() !== '#/edit/new');
+  } },
+  'keyboard: in the history, week, month and year with 1, 2, 3, or one after the other with Shift + arrows': { only: 'mouse', async run(a) {
+    await openSessions(a);
+    await a.wait(400);
+    await a.get(() => document.activeElement.blur());
+    const is = async (k, want) => { await a.key(k); await a.wait(400); eq(await a.get(() => [shown.unit, document.querySelector('#app [aria-pressed=true]').dataset.unit].join()), want + ',' + want, k); };
+    await is('Digit1', 'week');
+    await is('Digit3', 'year');
+    await is('Digit2', 'month');
+    await is('Shift+ArrowRight', 'year');
+    await is('Shift+ArrowRight', 'year');
+    await is('Shift+ArrowLeft', 'month');
+    await is('Shift+ArrowLeft', 'week');
+    await is('Shift+ArrowLeft', 'week');
+    eq(await a.get(() => document.activeElement.tagName), 'BODY');
+    // avec Ctrl ou Cmd, la touche reste au navigateur
+    const send = (o) => a.get((x) => document.dispatchEvent(new KeyboardEvent('keydown', { ...x, bubbles: true, cancelable: true })), o);
+    for (const mod of ['metaKey', 'ctrlKey']) {
+      for (const [key, code] of [['3', 'Digit3'], ['ArrowRight', 'ArrowRight'], ['ArrowLeft', 'ArrowLeft']]) eq(await send({ key, code, [mod]: true }), true, mod + key);
+    }
+    eq(await a.get(() => shown.unit), 'week');
+    // sur une séance : les chiffres, mais pas ← →
+    await a.key('ArrowDown');
+    await is('Shift+ArrowRight', 'week');
+    await is('Digit2', 'month');
+    // un clavier français : la touche « 1 » envoie « & », ou « 1 » avec Maj
+    await send({ key: '&', code: 'Digit1' });
+    eq(await a.get(() => shown.unit), 'week');
+    await send({ key: '3', code: 'Digit3', shiftKey: true });
+    eq(await a.get(() => shown.unit), 'year');
+  } },
+  'keyboard: H opens the history from any page, and goes back; not while typing, nor in the timer': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const is = async (k, want, msg) => { await a.key(k); await a.wait(400); eq(await a.get(() => location.hash.slice(1) || '/'), want, msg || k); };
+    await is('h', '/sessions', 'home');
+    await is('h', '/', 'back home');
+    await a.key('ArrowDown');
+    await is('h', '/sessions', 'on a framed card');
+    await is('h', '/');
+    await a.key('e');
+    await is('h', '/sessions', 'while editing the list');
+    eq(await a.get(() => !!selecting), false);
+    await is('h', '/');
+    await a.tap(card(1) + ' h2');
+    await a.wait(400);
+    await is('h', '/sessions', 'a workout');
+    await is('Shift+H', '/sessions', 'with Shift, nothing');
+    await is('h', '/edit/a', 'back to it');
+    // dans un champ, on écrit ; dans un menu ou le chrono, rien
+    await a.tap('#add-input');
+    await is('h', '/edit/a', 'typing');
+    eq(await a.get(() => document.querySelector('#add-input').value), 'h');
+    await a.page.fill('#add-input', '');
+    await a.key('Escape');
+    await a.tap('[data-account]');
+    await is('h', '/edit/a', 'menu open');
+    await a.key('Escape');
+    await a.wait(400);
+    await a.key('Control+Enter');
+    await is('h', '/edit/a', 'timer');
+    eq(await a.inPlayer(), true);
+  } },
+  'new workout: its name can be written at once with a mouse; on a phone, the keyboard does not pop up': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await a.tap('.fab');
+    await a.wait(400);
+    const on = () => a.get(() => document.activeElement.id || document.activeElement.tagName);
+    const mouse = await a.get(() => matchMedia('(hover: hover) and (pointer: fine)').matches);
+    eq(await on(), mouse ? 'w-name' : 'BODY');
+    if (mouse) {
+      await a.type('Dos');
+      eq((await a.draft()).name, 'Dos');
+      eq(await on(), 'w-name', 'once saved');
+      await a.key('ArrowDown');
+      eq(await on(), 'val-work');
+      await a.key('Escape');
+    }
+    await a.tap('[data-back]');
+    await a.wait(400);
+    // un entraînement qui existe déjà : rien n'est choisi
+    await a.tap(card(2) + ' h2');
+    await a.wait(400);
+    eq(await on(), 'BODY');
   } },
   'keyboard: the rounds are written with a tap too': { async run(a) {
     await a.open();
@@ -2175,6 +2460,7 @@ module.exports = {
     await a.open();
     await a.key('Escape');
     eq(await a.get(() => location.hash), '#/');
+    await a.wait(200);
     await a.get(() => { location.hash = '#/sessions'; });
     await a.wait(200);
     await a.key('Escape');
