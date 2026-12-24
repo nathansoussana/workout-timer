@@ -702,6 +702,21 @@ function renderEdit(id) {
   $('#add-input').addEventListener('input', () => { updateSummary(); updateSuggestions(); }); // un premier exercice tapé suffit pour démarrer
   $('#add-input').addEventListener('focus', updateSuggestions);
   $('#add-form').addEventListener('focusout', leaveSuggestions);
+  $('#suggest').addEventListener('scroll', suggestEdges, { passive: true });
+  // une souris n'a qu'une molette verticale : sur les noms, elle les fait défiler
+  $('#suggest').addEventListener('wheel', (e) => {
+    const box = e.currentTarget;
+    if (e.deltaX || e.ctrlKey || e.shiftKey || box.scrollWidth <= box.clientWidth) return;
+    e.preventDefault();
+    box.scrollLeft += e.deltaY;
+  }, { passive: false });
+  $('#suggest').addEventListener('keydown', (e) => { // ← → : d'un nom à l'autre ; avant le premier, le champ
+    const to = { ArrowLeft: 'previousElementSibling', ArrowRight: 'nextElementSibling' }[e.key];
+    if (!to || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    (e.target[to] || (e.key === 'ArrowLeft' ? $('#add-input') : e.target)).focus({ preventScroll: true });
+    document.activeElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   $('#suggest').addEventListener('keydown', (e) => { // Échap : comme dans le champ, termine la saisie
     if (e.key !== 'Escape' || e.repeat) return;
     e.stopPropagation();
@@ -833,18 +848,26 @@ function addTyped() {
 }
 
 // Noms suggérés au-dessus du champ d'ajout, dès la première lettre : ceux des exercices déjà enregistrés, les plus utilisés d'abord,
-// sans ceux de cet entraînement. Une lettre reste une lettre (sans accent ni majuscule), le reste une espace : même longueur que le nom.
-const plain = (s) => [...s.normalize('NFC')].map((c) => { const b = c.normalize('NFD')[0].toLowerCase(); return /[\p{L}\p{N}]/u.test(b) ? b[0] : ' '; }).join('');
+// ceux de cet entraînement en dernier. Sur une seule ligne, qui défile. Une lettre reste une lettre (sans accent ni majuscule), le reste une espace : même longueur que le nom.
+const plainOf = (s) => [...s.normalize('NFC')].map((c) => { const b = c.normalize('NFD')[0].toLowerCase(); return /[\p{L}\p{N}]/u.test(b) ? b[0] : ' '; }).join('');
+const plainNames = new Map(); // déjà calculés : avec des milliers d'exercices, chaque lettre tapée reste instantanée
+function plain(s) {
+  let p = plainNames.get(s);
+  if (p === undefined) { if (plainNames.size > 20000) plainNames.clear(); plainNames.set(s, p = plainOf(s)); }
+  return p;
+}
+const SUGGEST_MAX = 20; // au-delà, une lettre de plus trouve mieux que faire défiler
 function suggestedNames(typed) {
   const q = plain(typed.trim());
   if (!q.trim()) return [];
   const here = new Set(exercisesOf(draft).map((x) => plain(x.name))), found = new Map();
   for (const w of workouts) for (const { name } of exercisesOf(w)) {
     const key = plain(name), at = (' ' + key).indexOf(' ' + q); // au début d'un mot
-    if (at < 0 || key === q || here.has(key)) continue;
+    if (at < 0 || key === q) continue;
     if (found.has(key)) found.get(key).n++; else found.set(key, { name, at, len: q.length, n: 1 });
   }
-  return [...found.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+  const last = (x) => here.has(plain(x.name));
+  return [...found.values()].sort((a, b) => last(a) - last(b) || b.n - a.n).slice(0, SUGGEST_MAX);
 }
 function updateSuggestions() {
   const box = $('#suggest'), inp = $('#add-input');
@@ -856,13 +879,21 @@ function updateSuggestions() {
     return `<button type="button" data-suggest="${esc(name)}"><span>${esc(c.slice(0, at).join(''))}<b>${esc(c.slice(at, at + len).join(''))}</b>${esc(c.slice(at + len).join(''))}</span></button>`;
   }).join('');
   box.hidden = !list.length;
-  // une seule ligne : ce qui n'y tient pas n'est pas montré
-  for (const b of [...box.children]) if (b.offsetTop > box.firstChild.offsetTop) b.remove();
+  box.scrollLeft = 0;
+  suggestEdges();
   if (was === !box.hidden) return;
   // le champ ne bouge pas sous les yeux : c'est la liste au-dessus qui fait de la place
   window.scrollBy({ top: inp.getBoundingClientRect().top - top, behavior: 'instant' });
   if (!was) play(box, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 180, 'ease-out');
 }
+// un bord s'estompe quand d'autres noms suivent de ce côté
+function suggestEdges() {
+  const box = $('#suggest');
+  if (!box) return;
+  box.style.setProperty('--l', box.scrollLeft > 1 ? '28px' : '0px');
+  box.style.setProperty('--r', box.scrollLeft < box.scrollWidth - box.clientWidth - 1 ? '28px' : '0px');
+}
+window.addEventListener('resize', suggestEdges);
 // champ quitté : les noms partent une fois le toucher fini, pour que rien ne bouge sous le doigt ou la souris
 let pointerHeld = false;
 for (const [type, held] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) window.addEventListener(type, () => { pointerHeld = held; }, { capture: true, passive: true });

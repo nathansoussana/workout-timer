@@ -366,8 +366,8 @@ module.exports = {
     const names = () => a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join());
     await a.tap('#add-input');
     eq(await names(), '', 'nothing before the first letter');
-    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont'], ['LAT', 'Planche latérale'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
-      ['pont', ''], ['ompes', ''], ['burp', ''], ['-', ''], ['<b>', '']]) {
+    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont,Pistols'], ['LAT', 'Planche latérale'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
+      ['pont', ''], ['ompes', ''], ['burp', 'Burpees'], ['-', ''], ['<b>', '']]) {
       await a.page.fill('#add-input', typed);
       eq(await names(), want, typed);
     }
@@ -390,7 +390,7 @@ module.exports = {
     eq(await a.get(() => workouts[0].exercises.at(-1).name), 'Pompes <b>');
     eq(await a.count('.suggest button'), 0);
     await a.type('po');
-    eq(await a.text('.suggest'), 'Pont fessier', 'not the one just added');
+    eq(await a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join()), 'Pont fessier,Pompes <b>', 'the one just added comes last');
     await a.key('Enter'); // Entrée ajoute exactement ce qui est tapé
     eq(await a.get(() => workouts[0].exercises.at(-1).name), 'po');
   } },
@@ -430,12 +430,63 @@ module.exports = {
     ok(await a.get(() => location.hash.startsWith('#/edit/')), 'still in the editor');
     eq(await a.page.inputValue('#add-input'), 'po');
   } },
+  'suggestions: all the names, on a line that scrolls': { async run(a) {
+    const names = Array.from({ length: 12 }, (_, i) => 'Pompes ' + 'abcdefghijkl'[i]);
+    await a.open({ workouts: [workout(), workout({ id: 'b', exercises: names.map((n) => ex(n)) })] });
+    await a.tap('#add-input');
+    await a.wait(300);
+    await a.type('p');
+    await a.wait(300);
+    eq(await a.count('.suggest button'), 12);
+    const box = () => a.get(() => { const b = document.querySelector('.suggest'); return { x: b.scrollLeft, max: b.scrollWidth - b.clientWidth, edges: ['--l', '--r'].map((k) => b.style.getPropertyValue(k)).join() }; });
+    ok((await box()).max > 100);
+    eq((await box()).edges, '0px,28px', 'more on the right');
+    const [x, y] = await a.center('.suggest button:nth-child(2)');
+    if (await a.get(() => matchMedia('(pointer: fine)').matches)) {
+      await a.page.mouse.move(x, y);
+      await a.page.mouse.wheel(0, 120);
+      await a.wait(200);
+      ok((await box()).x > 50, 'the wheel of a mouse');
+      eq((await box()).edges, '28px,28px');
+      await a.page.mouse.wheel(5000, 0);
+      await a.wait(200);
+      eq((await box()).edges, '28px,0px', 'the end, on a trackpad');
+      // au clavier
+      await a.key('Tab');
+      await a.key('ArrowRight');
+      const on = () => a.get(() => document.activeElement.textContent || document.activeElement.id);
+      eq(await on(), 'Pompes b');
+      for (let i = 0; i < 12; i++) await a.key('ArrowRight');
+      eq(await on(), 'Pompes l');
+      eq(await a.get(() => { const r = document.activeElement.getBoundingClientRect(), b = document.querySelector('.suggest').getBoundingClientRect(); return r.left >= b.left && r.right <= b.right; }), true, 'in sight');
+      for (let i = 0; i < 12; i++) await a.key('ArrowLeft');
+      eq(await on(), 'add-input');
+    } else {
+      await a.touch('touchStart', x, y);
+      for (let i = 1; i <= 8; i++) { await a.touch('touchMove', x - i * 15, y); await a.wait(16); }
+      await a.touch('touchEnd');
+      await a.wait(500);
+      ok((await box()).x > 50, 'a finger');
+      eq(await a.focus(), 'add-input', 'the keyboard stays');
+      eq((await a.draft()).exercises.length, 3, 'nothing added');
+    }
+    ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth));
+  } },
+  'suggestions: with thousands of exercises, twenty names at most, and one more letter finds the others': { only: 'touch', async run(a) {
+    const names = Array.from({ length: 2000 }, (_, i) => 'Pompes ' + i);
+    await a.open({ workouts: [workout(), ...Array.from({ length: 100 }, (_, w) => workout({ id: 'w' + w, exercises: names.slice(w * 20, w * 20 + 20).map((n) => ex(n)) }))] });
+    await a.tap('#add-input');
+    await a.type('p');
+    eq(await a.count('.suggest button'), 20);
+    await a.page.fill('#add-input', '1999');
+    eq(await a.text('.suggest'), 'Pompes 1999');
+  } },
   'suggestions: a single line, even with long names': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes ' + 'x'.repeat(50)), ex('Pompes diamant'), ex('Pompes inclinées')] })] });
     await a.tap('#add-input');
     await a.type('po');
-    eq(await a.get(() => document.querySelector('.suggest').offsetHeight), 44);
-    eq(await a.count('.suggest button'), 1);
+    eq(await a.get(() => document.querySelector('.suggest').clientHeight - 8), 44);
+    eq(await a.count('.suggest button'), 3);
     ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth));
   } },
   'add field: an exercise typed but not added is never lost': { async run(a) {
@@ -1600,11 +1651,16 @@ module.exports = {
     eq((await a.saved()).length, 2);
   } },
   'nav: every icon has the same color, signed in or not': { async run(a) {
-    const colors = () => a.get(() => new Set([...document.querySelectorAll('.nav button')].map((b) => getComputedStyle(b).color)).size);
+    const colors = async (on) => {
+      await a.get((x) => { document.querySelector('.acct-btn').classList.toggle('on', x); }, on);
+      await a.wait(300); // à la souris, la couleur change en fondu
+      return a.get(() => new Set([...document.querySelectorAll('.nav button')].map((b) => getComputedStyle(b).color)).size);
+    };
     await a.open();
-    eq(await colors(), 1);
+    eq([await colors(false), await colors(true)].join(), '1,1', 'in a workout');
     await a.tap('[data-back]');
-    eq(await colors(), 1);
+    await a.wait(300);
+    eq([await colors(false), await colors(true)].join(), '1,1', 'home');
   } },
   'swipe: far enough, the card is deleted when released, and can be brought back': { only: 'touch', async run(a) {
     await a.open({ workouts: three, edit: false });
