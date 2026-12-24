@@ -142,7 +142,7 @@ svg { display: block; }
 .steps .ico { width: 21px; height: 21px; }
 @media (max-width: 350px) { .nav { gap: 4px; } .steps button { width: 34px; } .nav .icon-btn { width: 40px; height: 40px; } }
 /* ce que l'on amène à l'écran (étape annulée, carte déplacée) ne se cache pas sous les barres */
-.w-row, .ex-row, .steppers, .rounds-row, .name-input { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
+.w-row, .ex-row, .steppers, .stepper, .rounds-row, .rc-line, .add-row, .add-pause, .name-input { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
 .bar .title-sm { font-size: 17px; font-weight: 700; flex: 1; text-align: center; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%;
@@ -317,18 +317,18 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .name-input:focus { border-color: var(--text); }
 .name-input::placeholder { color: var(--faint); }
 
-.steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.steppers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 /* Tours : une ligne discrète sous Effort / Repos */
 .rounds-row {
   margin-bottom: 28px;
-  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow-card, none); padding: 0 10px 0 16px;
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow-card, none);
 }
-.rc-line { display: flex; align-items: center; gap: 10px; height: 52px; }
+.rc-line { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 10px 0 16px; }
 /* Pause entre les tours : une seconde ligne dans la même carte, à partir de 2 tours */
 .rr-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .28s cubic-bezier(.2,.8,.2,1), opacity .2s; }
 .rr-wrap.open { grid-template-rows: 1fr; opacity: 1; }
 .rr-inner { overflow: hidden; min-height: 0; }
-.rr-line { border-top: 1px solid var(--line); }
+.rr-line { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 26px) 1px no-repeat; }
 .rc-lbl { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
 .rc-step { display: flex; align-items: center; gap: 4px; flex: none; }
 /* même largeur sur les deux lignes : les − et + s'alignent en colonne */
@@ -351,7 +351,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .stepper button:disabled:active { transform: none; }
 /* très petits écrans : les deux cartes tiennent côte à côte */
 @media (max-width: 345px) {
-  .steppers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .steppers { gap: 10px; }
   .stepper { padding-left: 8px; padding-right: 8px; }
   .stepper .val { font-size: 21px; }
   .stepper button { width: 36px; height: 36px; }
@@ -385,6 +385,18 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .ex-time.open .ex-dur { font-weight: 700; }
 .ex-time.open:not(.own) .ex-dur { color: var(--text); }
 .pause-item .ex-time .ex-dur { color: var(--rest); }
+/* une durée que l'on écrit : le champ prend sa place (16 px au moins, sinon l'iPhone agrandit la page) */
+.is-writing { display: none !important; }
+.dur-input {
+  width: 46px; height: 34px; margin: 0 3px; flex: none; padding: 0; border: 0; border-radius: 8px; outline: 2px solid var(--c, var(--work)); background: var(--bg);
+  text-align: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.stepper .dur-input { flex: 1 1 0; min-width: 0; width: 0; max-width: 76px; height: 36px; margin: 0 5px; font-size: 20px; font-weight: 800; }
+.rc-step .dur-input { width: 48px; height: 32px; margin: 0 2px; }
+.stepper button { flex: none; }
+.rr-line, .pause-item { --c: var(--rest); }
+[data-write] { cursor: text; border-radius: 8px; }
+.ex-time.open .ex-dur { cursor: text; }
 .ex-time [data-estep] {
   width: 0; height: 34px; border-radius: 50%; background: var(--card2); display: grid; place-items: center; overflow: hidden;
   opacity: 0; visibility: hidden; transition: width .2s cubic-bezier(.2,.8,.2,1), opacity .15s, visibility .2s;
@@ -865,6 +877,12 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
 }
+
+/* ---------- Au clavier ----------
+   Le cadre entoure toute la carte, pas seulement son texte ; un bouton dans la carte garde le sien. */
+.swipe-face:has(> :is(.info, .ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible), .stepper:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: 1px; }
+.rc-line:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius); }
+.swipe-face > :is(.info, div.ex-name, .pick):focus-visible, .pause-item .ex-dur:focus-visible, [data-write]:focus-visible { outline: none; }
 
 /* ---------- Survol à la souris ----------
    Une nuance à peine visible sur les boutons, rien de plus : les cartes montrent déjà leurs icônes, les champs ont leur curseur.

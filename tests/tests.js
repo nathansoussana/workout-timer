@@ -63,6 +63,12 @@ const P_END = 11; // dernière phase de 3 tours de deux exercices, préparation 
 const short = [workout({ work: 5, rest: 0, exercises: [ex('Squats')] })]; // une séance de 5 s
 const two = [workout(), workout({ id: 'b', name: 'Jambes', position: 2 })];
 
+// dans un entraînement, ↓ passe d'abord par effort, repos et tours : juste avant le premier exercice
+async function toCards(a) {
+  await a.get(() => document.activeElement.blur());
+  for (let i = 0; i < 3; i++) await a.key('ArrowDown');
+}
+
 module.exports = {
   /* ---------- Durées ---------- */
   'duration: one exercise can differ, the others follow the workout': { async run(a) {
@@ -84,6 +90,122 @@ module.exports = {
     eq((await a.draft()).exercises[0].dur, 45);
     await a.tap(less(1));
     eq((await a.draft()).exercises[0].dur, undefined);
+  } },
+  'duration: tapping the value lets you write it, in seconds or in minutes': { async run(a) {
+    await a.open();
+    const IN = '.dur-input', first = async () => (await a.draft()).exercises[0].dur;
+    const write = async (sel, text, key = 'Enter') => { await a.tap(sel); eq(await a.count(IN), 1, text); await a.page.fill(IN, text); await a.key(key); eq(await a.count(IN), 0, text); };
+    // un exercice : le premier toucher montre − et +, le suivant permet d'écrire
+    await a.tap(dur(1));
+    eq(await a.count(IN), 0);
+    for (const [text, want, shown] of [['90', 90, '1:30'], ['1:15', 75, '1:15'], ['1,30', 90, '1:30'], ['2 min', 120, '2:00'], ['1m05', 65, '1:05'], ['37', 37, '37s']]) {
+      await write(dur(1), text);
+      eq(await first(), want, text);
+      eq(await a.text(dur(1)), shown);
+    }
+    // 37 reste 37 ; + et − vont à la valeur ronde voisine
+    eq((await a.saved())[0].exercises[0].dur, 37);
+    await a.tap(more(1));
+    eq(await first(), undefined, '40, like the workout');
+    await write(dur(1), '37');
+    await a.tap(less(1));
+    eq(await first(), 35);
+    // ni durée, ni changement ; Échap laisse comme avant ; trop long : la limite
+    for (const [text, key] of [['abc', 'Enter'], ['', 'Enter'], ['50', 'Escape']]) { await write(dur(1), text, key); eq(await first(), 35, text + key); }
+    eq(await a.count(OPEN), 1);
+    await write(dur(1), '9999');
+    eq(await first(), 300);
+    // toucher + pendant qu'on écrit : ce qui est écrit compte, puis + agit
+    await a.tap(dur(1));
+    await a.page.fill(IN, '52');
+    await a.tap(more(1));
+    eq(await first(), 55);
+    // toucher ailleurs le garde
+    await a.tap(dur(1));
+    await a.page.fill(IN, '48');
+    await a.tap('.section-title');
+    eq(await first(), 48);
+    // effort et repos : au premier toucher
+    await write('#val-work', '33');
+    eq((await a.draft()).work, 33);
+    eq(await a.text('#val-work'), '33s');
+    eq(await a.text(dur(3)), '33s', 'the others follow');
+    await a.tap(MINUS);
+    eq((await a.draft()).work, 30);
+    await write('#val-rest', '0');
+    eq((await a.draft()).rest, 0);
+    // pause entre les tours, et une pause plus courte que le pas
+    await a.tap('[data-rounds="1"]');
+    await a.wait(400);
+    await write('#val-rr', '1:20');
+    eq((await a.draft()).roundRest, 80);
+    await a.tap('[data-rr="1"]');
+    eq((await a.draft()).roundRest, 90);
+    await a.tap(dur(2));
+    await write(dur(2), '10');
+    eq((await a.draft()).exercises[1].dur, 10);
+    await a.tap(more(2));
+    eq((await a.draft()).exercises[1].dur, 15);
+    // cela s'annule comme le reste
+    await a.wait(1100);
+    await write(dur(2), '100');
+    eq(await a.text(dur(2)), '1:40');
+    await a.tap('[data-undo]');
+    eq((await a.draft()).exercises[1].dur, 15);
+  } },
+  'duration: writing it moves nothing around it, and the field stays between the buttons': { async run(a) {
+    await a.open({ workouts: [workout({ rounds: 2 })] });
+    await a.tap(dur(1));
+    await a.wait(400);
+    for (const width of [320, 375, 900]) {
+      await a.page.setViewportSize({ width, height: 700 });
+      for (const sel of ['#val-work', '#val-rest', '#val-rounds', '#val-rr', dur(1)]) {
+        const boxes = () => a.get((s) => {
+          const el = document.querySelector(s), box = el.closest('.stepper, .rc-line, .ex-item');
+          return [box, ...box.querySelectorAll('button:not(.del):not(.ex-dur)')].map((x) => { const r = x.getBoundingClientRect(); return [r.x, r.width, r.height].map(Math.round).join(); }).join(' ');
+        }, sel);
+        const was = await boxes();
+        await a.get((s) => writeDuration(document.querySelector(s)), sel);
+        eq(await boxes(), was, sel + ' ' + width);
+        eq(await a.get(() => {
+          const f = document.querySelector('.dur-input').getBoundingClientRect();
+          return [...document.querySelector('.dur-input').parentElement.querySelectorAll('button:not(.ex-dur)')].every((b) => { const r = b.getBoundingClientRect(); return r.right + 2 <= f.left || r.left - 2 >= f.right; });
+        }), true, 'no overlap ' + sel + ' ' + width);
+        await a.get(() => writing.finish(false));
+      }
+    }
+  } },
+  'duration: with the keyboard, a digit or Enter starts writing it': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.page.locator('#val-work').focus();
+    await a.type('90');
+    eq(await a.count('.dur-input'), 1);
+    await a.key('Enter');
+    eq((await a.draft()).work, 90);
+    eq(await a.get(() => document.activeElement.id), 'val-work', 'the frame comes back');
+    await a.key('ArrowLeft');
+    eq((await a.draft()).work, 85);
+    await a.page.locator(dur(1)).focus();
+    await a.type('5');
+    eq(await a.count('.dur-input'), 0, 'not before - and + are shown');
+    await a.key('Enter');
+    eq(await a.count(OPEN), 1);
+    await a.key('Enter');
+    eq(await a.count('.dur-input'), 1);
+    await a.type('1:07');
+    await a.key('ArrowLeft');
+    await a.key('Enter');
+    eq((await a.draft()).exercises[0].dur, 67);
+    await a.key('+');
+    eq((await a.draft()).exercises[0].dur, 70);
+    // Échap : d'abord la saisie, puis − et +, puis l'accueil
+    await a.key('2');
+    await a.key('Escape');
+    eq(await a.count(OPEN), 1);
+    eq((await a.draft()).exercises[0].dur, 70);
+    await a.key('Escape');
+    eq(await a.count(OPEN), 0);
+    eq(await a.get(() => location.hash), '#/edit/a');
   } },
   'duration: tapping elsewhere or Escape closes it, a button still works': { async run(a) {
     await a.open();
@@ -434,14 +556,15 @@ module.exports = {
     await a.tap('h1');
     await a.wait(300);
     eq(await a.isSwiped(), false);
-    // loin : la corbeille s'étire, on peut encore revenir
-    await wheel(h2(1), left(20));
-    await a.wait(250);
-    eq(await a.count('.far'), 1);
-    eq((await a.saved()).length, 3, 'not before the fingers have left');
-    await wheel(h2(1), [20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20]);
-    await a.wait(100);
-    eq(await a.count('.far'), 0);
+    // loin : la corbeille s'étire, on peut encore revenir (d'un seul trait : la carte part dès que les doigts s'arrêtent)
+    eq(await a.get(async (s) => {
+      const row = document.querySelector(s).closest('.w-row'), out = [], frame = () => new Promise((r) => { requestAnimationFrame(r); });
+      const send = (d) => row.querySelector('h2').dispatchEvent(new WheelEvent('wheel', { deltaX: d, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 20; i++) { send(20); await frame(); }
+      out.push(row.matches('.far'), workouts.length);
+      for (let i = 0; i < 12; i++) { send(-20); await frame(); }
+      return [...out, row.matches('.far')].join();
+    }, h2(1)), 'true,3,false');
     await a.wait(700);
     eq(await order(a), 'a,b,c');
     await a.tap('h1');
@@ -509,6 +632,23 @@ module.exports = {
     // toujours dans le même sens, à un demi-pixel près
     ok(seen.every((x, i) => !i || x < seen[i - 1] + .5), 'back and forth ' + seen.map(Math.round));
   } },
+  'trackpad: nothing is deleted while the fingers still move, even when the events come irregularly': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    eq(await a.get(async () => {
+      const row = document.querySelector('.w-row');
+      // toujours 20 px, mais de plus en plus espacés : à l'horloge seule, on croirait un élan qui ralentit
+      let at = performance.now(), gap = 8;
+      for (let i = 0; i < 30; i++) {
+        const e = new WheelEvent('wheel', { deltaX: 20, bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'timeStamp', { value: at += gap *= 1.04 });
+        row.querySelector('.swipe-face').dispatchEvent(e);
+        await new Promise((r) => { requestAnimationFrame(r); });
+      }
+      return [row.matches('.far'), workouts.length].join();
+    }), 'true,3');
+    await a.wait(900);
+    eq(await order(a), 'b,c', 'then they leave');
+  } },
   'trackpad: the trash only stretches when letting go would delete': { only: 'mouse', async run(a) {
     await a.open({ workouts: three, edit: false });
     // rend si la corbeille s'est étirée, ne serait-ce qu'une image, et ce qui reste
@@ -534,7 +674,11 @@ module.exports = {
       return `${far} ${n}`;
     };
     for (const v of [30, 45, 60]) eq(await go([10, 25, v, v, ...coast(v * .93)]), 'false 3', 'flick ' + v);
-    eq(await go(Array(14).fill(18)), 'false 3', 'not far enough');
+    eq(await go(Array(11).fill(18)), 'false 3', 'not far enough');
+    // poussée loin d'un trait : supprimée sans s'arrêter en chemin (l'élan n'est pas attendu jusqu'au bout)
+    eq(await go([10, 28, 45, 55, 58, 56, 50, 44, ...coast(40)]), 'true 2', 'one long push');
+    await a.tap('[data-undo]');
+    await a.wait(400);
     eq(await go(Array(24).fill(16)), 'true 2', 'far enough');
   } },
   'keyboard: N, E, arrows, Delete and Ctrl + Enter': { only: 'mouse', async run(a) {
@@ -624,11 +768,471 @@ module.exports = {
     await a.key('Shift+ArrowDown');
     eq(await a.count('.picked'), 0);
   } },
+  'keyboard: the card reached with the arrows can be copied and pasted': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const at = () => a.get(() => { const r = document.activeElement.closest('.w-row, .ex-row'); return r ? [...r.parentElement.children].indexOf(r) + 1 : 0; });
+    await a.key('Control+c');
+    await a.key('Control+v');
+    eq((await a.saved()).length, 3, 'no card yet');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('Control+c');
+    eq((await a.saved()).length, 3);
+    await a.key('Control+v');
+    await a.wait(300);
+    let l = (await order(a)).split(',');
+    eq([l[0], l[1], l[3]].join(), 'a,b,c', 'just below');
+    eq(await at(), 3, 'on the copy');
+    await a.key('Control+z');
+    await a.wait(300);
+    eq(await order(a), 'a,b,c');
+    // sous une autre carte
+    await a.get(() => document.activeElement.blur());
+    await a.key('ArrowDown');
+    await a.key('Meta+v');
+    await a.wait(300);
+    l = (await order(a)).split(',');
+    eq([l[0], l[2], l[3]].join(), 'a,b,c');
+    // un exercice, puis une pause
+    await a.get(() => goTo('#/edit/a'));
+    await a.wait(300);
+    const was = (await exNames(a)).split(',');
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('Control+c');
+    await a.key('Control+v');
+    await a.key('Control+v');
+    eq(await exNames(a), [was[0], was[0], ...was].join());
+    eq(await at(), 3);
+    await a.key('ArrowDown');
+    eq(await at(), 4);
+  } },
+  'keyboard: the card reached with the arrows can be deleted, and there is always one to go on from': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const on = () => a.get(() => document.activeElement.closest('.w-row, .ex-row')?.dataset.id || '');
+    const press = async (k, want, msg) => { await a.key(k); eq(await on(), want, `${k} ${msg}`); await a.wait(450); eq(await on(), want, `${k} ${msg}, once settled`); };
+    await a.key('Delete');
+    eq(await order(a), 'a,b,c', 'on no card');
+    // coller puis supprimer, ou annuler : on revient où l'on était
+    await press('ArrowDown', 'a', '');
+    await press('ArrowDown', 'b', '');
+    await a.key('Control+c');
+    await a.key('Control+v');
+    await a.wait(400);
+    const copy = await on();
+    ok(copy && copy !== 'b');
+    await press('Backspace', 'b', 'the pasted card');
+    eq(await order(a), 'a,b,c');
+    await press('Control+z', copy, 'it is back');
+    await press('Control+z', 'b', 'no longer pasted');
+    eq(await order(a), 'a,b,c');
+    // sinon la suivante, ou la précédente à la fin
+    await press('Delete', 'c', 'the next one');
+    eq(await order(a), 'a,c');
+    await press('Delete', 'a', 'the one before');
+    await press('Control+z', 'c', 'back');
+    await press('Control+z', 'b', 'back');
+    eq(await order(a), 'a,b,c');
+    // dans un entraînement, une pause comme un exercice
+    await a.get(() => goTo('#/edit/a'));
+    await a.wait(300);
+    const ids = await a.get(() => draft.exercises.map((x) => x.id));
+    await toCards(a);
+    await press('ArrowDown', ids[0], '');
+    await a.key('Control+c');
+    await a.key('Control+v');
+    await press('Delete', ids[0], 'the pasted exercise');
+    eq((await a.draft()).exercises.length, ids.length);
+    await press('Delete', ids[1] || '', 'the next exercise');
+    // en écrivant, la touche efface une lettre
+    const n = (await a.draft()).exercises.length;
+    await a.tap('#w-name');
+    await a.key('Backspace');
+    eq((await a.draft()).exercises.length, n);
+    // tout supprimer ne laisse rien d'entouré, et rien ne casse
+    await a.get(() => goTo('#/'));
+    await a.wait(300);
+    await a.get(() => document.activeElement.blur());
+    await a.key('ArrowDown');
+    for (let i = 0; i < 4; i++) { await a.key('Delete'); await a.wait(400); }
+    eq((await a.saved()).length, 0);
+    eq(await a.count('.empty'), 1);
+  } },
+  'keyboard: Alt + arrows move the card, which stays framed': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const on = () => a.get(() => document.activeElement.closest('.w-row, .ex-row')?.dataset.id || '');
+    await a.key('Alt+ArrowDown');
+    eq(await order(a), 'a,b,c', 'on no card');
+    await a.key('ArrowDown');
+    for (const want of ['b,a,c', 'b,c,a', 'b,c,a']) { await a.key('Alt+ArrowDown'); eq(await order(a), want); eq(await on(), 'a'); }
+    eq(await a.get(() => [...document.querySelectorAll('.w-row')].map((r) => r.dataset.id).join()), 'b,c,a');
+    await a.key('Alt+ArrowUp');
+    eq(await order(a), 'b,a,c');
+    for (const want of ['b,c,a', 'b,a,c', 'a,b,c']) { await a.key('Control+z'); eq(await order(a), want); eq(await on(), 'a'); }
+    // dans Modifier : pareil, et ce qui est coché le reste
+    await a.key('e');
+    await a.key(' ');
+    await a.key('Alt+ArrowDown');
+    eq(await order(a), 'b,a,c');
+    eq(await a.get(() => document.activeElement.matches('.pick') && document.activeElement.closest('.w-row').matches('.picked')), true);
+    eq(await on(), 'a');
+    await a.key('Escape');
+    await a.key('Escape');
+    await a.wait(300);
+    // un exercice, une pause
+    await a.tap(card(2) + ' h2');
+    await a.wait(300);
+    const ids = await a.get(() => draft.exercises.map((x) => x.id));
+    await toCards(a);
+    await a.key('ArrowDown');
+    await a.key('Alt+ArrowDown');
+    eq((await a.draft()).exercises.map((x) => x.id).join(), [ids[1], ids[0], ...ids.slice(2)].join());
+    eq(await on(), ids[0]);
+    await a.key('Alt+ArrowUp');
+    eq((await a.draft()).exercises.map((x) => x.id).join(), ids.join());
+  } },
+  'keyboard: Ctrl + Enter on the home page starts the framed card, and closing comes back to it': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [...two, workout({ id: 'z', name: 'Vide', position: 9, exercises: [] })], edit: false });
+    const on = () => a.get(() => { const el = document.activeElement; return el.matches('.info') ? el.closest('.w-row').dataset.id : el.tagName; });
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), false, 'on no card');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('Meta+Enter');
+    eq(await a.inPlayer(), true);
+    eq(await a.get(() => P.w.id), 'b');
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await on(), 'b');
+    // sans exercice, rien à démarrer
+    await a.key('ArrowDown');
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), false);
+    // séance commencée : le panneau Reprendre, puis retour à la carte
+    await a.key('ArrowUp');
+    await a.key('Control+Enter');
+    await a.key('ArrowRight');
+    await a.key('ArrowRight');
+    await a.key('Escape');
+    await a.wait(400);
+    await a.key('Control+Enter');
+    eq(await a.count(SHEET), 1);
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await on(), 'b');
+    // Entrée seule ouvre toujours l'entraînement
+    await a.key('Enter');
+    eq(await a.get(() => location.hash), '#/edit/b');
+  } },
+  'keyboard: + and - change the framed duration, like the buttons': { only: 'mouse', async run(a) {
+    await a.open();
+    const durs = async () => (await a.draft()).exercises.map((x) => x.dur ?? '').join();
+    const was = await durs();
+    await a.key('+');
+    eq(await durs(), was, 'on no duration');
+    await a.page.locator(dur(1)).focus();
+    await a.key('+');
+    eq((await a.draft()).exercises[0].dur, 45);
+    eq(await a.text(dur(1)), '45s');
+    await a.key('-');
+    await a.key('-');
+    eq((await a.draft()).exercises[0].dur, 35);
+    eq(await a.get(() => document.activeElement.matches('.ex-row:nth-child(1) .ex-dur')), true, 'still there');
+    await a.key('=');
+    eq((await a.draft()).exercises[0].dur, undefined, 'back to the duration of the workout');
+    // la pause suivante, avec la flèche ; à la limite, plus rien ne bouge
+    await a.key('ArrowDown');
+    const p = (await a.draft()).exercises[1].dur;
+    await a.key('Enter');
+    await a.key('+');
+    eq((await a.draft()).exercises[1].dur, p + 15, 'the step of a break');
+    for (let i = 0; i < 40; i++) await a.key('-');
+    const low = (await a.draft()).exercises[1].dur;
+    ok(low > 0 && low < p);
+    await a.key('-');
+    eq((await a.draft()).exercises[1].dur, low);
+    // sur un bouton d'effort ou de tours aussi ; dans un champ, on écrit
+    await a.page.locator(PLUS).focus();
+    await a.key('-');
+    eq((await a.draft()).work, 35);
+    await a.page.locator('[data-rounds="1"]').focus();
+    const n = (await a.draft()).rounds || 1;
+    await a.key('+');
+    eq((await a.draft()).rounds, n + 1);
+    await a.tap('#w-name');
+    await a.type('+-');
+    ok((await a.draft()).name.includes('+-'));
+    eq((await a.draft()).rounds, n + 1);
+  } },
+  'keyboard: L opens and closes the overview of the session, Escape closes only it': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 24 }, (_, i) => ex('E' + (i + 1))) })], edit: false });
+    await a.get(() => startWorkout(workouts[0]));
+    await a.key('ArrowUp');
+    eq(await a.count('.overview'), 0);
+    await a.key('l');
+    await a.wait(500);
+    eq(await a.count('.overview'), 1);
+    // ouvert : ↓ fait défiler, Espace et ← → gardent leur rôle
+    const top = () => a.get(() => Math.round(document.querySelector('.ov-list').scrollTop));
+    const was = await top();
+    for (let i = 0; i < 4; i++) await a.key('ArrowDown');
+    await a.wait(500);
+    ok(await top() > was, 'it scrolls');
+    await a.key('ArrowUp');
+    eq(await a.count('.overview'), 1);
+    await a.key(' ');
+    eq(await a.get(() => P.paused), true);
+    await a.key('Escape');
+    await a.wait(500);
+    eq(await a.count('.overview'), 0);
+    eq(await a.inPlayer(), true);
+    await a.key('Shift+L');
+    await a.wait(300);
+    eq(await a.count('.overview'), 1, 'again');
+    await a.key('l');
+    await a.wait(500);
+    eq(await a.count('.overview'), 0);
+    eq(await a.inPlayer(), true);
+  } },
+  'keyboard: left and right change a duration, from the value or either button': { only: 'mouse', async run(a) {
+    await a.open();
+    const first = async () => (await a.draft()).exercises[0].dur ?? 40;
+    const is = (sel) => a.get((s) => document.activeElement.matches(s), sel);
+    await a.page.locator(dur(1)).focus();
+    await a.key('ArrowRight');
+    eq(await first(), 45);
+    await a.key('ArrowLeft');
+    await a.key('ArrowLeft');
+    eq(await first(), 35);
+    // ← diminue même depuis le +, → augmente même depuis le −
+    await a.wait(300);
+    await a.page.locator(row(1) + ' [data-estep="1"]').focus();
+    await a.key('ArrowLeft');
+    eq(await first(), 30);
+    eq(await is('[data-estep="1"]'), true, 'the frame does not move');
+    await a.page.locator(row(1) + ' [data-estep="-1"]').focus();
+    await a.key('ArrowRight');
+    eq(await first(), 35);
+    // au plus bas, le − s'éteint : on reste sur la durée, et → remonte
+    for (let i = 0; i < 40; i++) await a.key('ArrowLeft');
+    const low = await first();
+    eq(await a.get(() => !!document.activeElement.closest('.ex-row:nth-child(1) .ex-time')), true);
+    await a.key('ArrowRight');
+    ok(await first() > low);
+    // effort et tours
+    await a.page.locator(PLUS).focus();
+    await a.key('ArrowLeft');
+    eq((await a.draft()).work, 35);
+    await a.page.locator('[data-rounds="1"]').focus();
+    await a.key('ArrowRight');
+    eq((await a.draft()).rounds, 2);
+    await a.key('ArrowLeft');
+    eq((await a.draft()).rounds, 1);
+    // dans un champ, les flèches déplacent le curseur
+    await a.tap('#w-name');
+    await a.key('ArrowLeft');
+    eq((await a.draft()).rounds, 1);
+  } },
+  'keyboard: opening a workout, the arrows reach its durations and rounds, which can be changed and written': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const at = () => a.get(() => document.activeElement.id || document.activeElement.closest('.ex-row')?.dataset.id || '');
+    const framed = () => a.get(() => [...document.querySelectorAll('.editor *, #app *')].filter((el) => getComputedStyle(el).outlineStyle !== 'none').map((el) => el.classList[0]).join());
+    // tout au clavier, dès l'accueil
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    await a.wait(400);
+    await a.key('ArrowDown');
+    eq(await at(), 'val-work');
+    eq(await framed(), 'stepper');
+    await a.key('ArrowRight');
+    eq((await a.draft()).work, 45);
+    await a.key('ArrowDown');
+    eq(await at(), 'val-rest');
+    await a.type('90');
+    await a.key('Enter');
+    eq((await a.draft()).rest, 90);
+    eq(await at(), 'val-rest');
+    await a.key('ArrowDown');
+    eq(await at(), 'val-rounds');
+    eq(await framed(), 'rc-line');
+    // les tours : + −, → ←, ou un nombre
+    await a.key('+');
+    eq((await a.draft()).rounds, 2);
+    await a.key('ArrowLeft');
+    eq((await a.draft()).rounds, 1);
+    await a.type('12');
+    await a.key('Enter');
+    eq((await a.draft()).rounds, 12);
+    eq(await a.text('#val-rounds'), '12');
+    eq(await at(), 'val-rounds');
+    for (const [text, want] of [['99', 20], ['1:30', 20], ['0', 1], ['3', 3]]) {
+      await a.key('Enter');
+      await a.page.fill('.dur-input', text);
+      await a.key('Enter');
+      eq((await a.draft()).rounds, want, text);
+    }
+    // plusieurs tours : la pause entre eux aussi, puis les exercices ; et retour
+    await a.wait(400);
+    await a.key('ArrowDown');
+    eq(await at(), 'val-rr');
+    await a.key('ArrowDown');
+    const first = await a.get(() => draft.exercises[0].id);
+    eq(await at(), first);
+    for (const want of ['val-rr', 'val-rounds', 'val-rest', 'val-work', 'val-work']) { await a.key('ArrowUp'); eq(await at(), want); }
+    // un seul tour : pas de pause entre les tours
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.type('1');
+    await a.key('Enter');
+    await a.key('ArrowDown');
+    eq(await at(), first);
+    // − et + d'un exercice se referment quand on le quitte
+    await a.page.locator(dur(1)).focus();
+    await a.key('Enter');
+    eq(await a.count(OPEN), 1);
+    await a.key('ArrowUp');
+    eq(await a.count(OPEN), 0);
+  } },
+  'keyboard: left and right change the duration of the framed card; its - and + close when leaving it': { only: 'mouse', async run(a) {
+    await a.open();
+    const at = () => a.get(() => { const el = document.activeElement, row = el.closest('.ex-row'); return [...row.parentElement.children].indexOf(row) + 1 + ' ' + el.classList[0]; });
+    const durs = async () => (await a.draft()).exercises.map((x) => x.dur ?? '-').join();
+    const opened = () => a.get(() => [...document.querySelectorAll('.ex-row')].map((r) => +!!r.querySelector('.ex-time.open')).join(''));
+    const framed = () => a.get(() => [...document.querySelectorAll('.ex-list *')].filter((el) => getComputedStyle(el).outlineStyle !== 'none').map((el) => el.classList[0]).join());
+    const pause = (await a.draft()).exercises[1].dur;
+    await toCards(a);
+    await a.key('ArrowDown');
+    eq([await at(), await opened()].join(), '1 ex-name,000');
+    await a.key('ArrowRight');
+    eq([await at(), await opened(), await durs()].join(), `1 ex-name,100,45,${pause},-`);
+    eq(await framed(), 'ex-item', 'the whole card');
+    await a.key('ArrowLeft');
+    await a.key('ArrowLeft');
+    eq(await durs(), `35,${pause},-`);
+    // la pause, puis l'exercice suivant : toujours une seule carte ouverte
+    await a.key('ArrowDown');
+    eq([await at(), await opened()].join(), '2 ex-dur,000');
+    await a.key('ArrowRight');
+    eq([await opened(), await durs(), await framed()].join(), `010,35,${pause + 15},-,ex-item`);
+    await a.key('ArrowDown');
+    eq([await at(), await opened()].join(), '3 ex-name,000');
+    await a.key('-');
+    eq([await opened(), await durs()].join(), `001,35,${pause + 15},35`);
+    // − et + affichés, un chiffre l'écrit
+    await a.type('50');
+    await a.key('Enter');
+    eq(await durs(), `35,${pause + 15},50`);
+    // de durée en durée : elles se referment aussi, même depuis leurs boutons, ou avec Tab
+    eq(await at(), '3 ex-dur');
+    await a.key('ArrowUp');
+    await a.key('ArrowUp');
+    eq([await at(), await opened()].join(), '1 ex-dur,000');
+    await a.key('ArrowRight');
+    await a.page.locator(more(1)).focus();
+    await a.key('ArrowDown');
+    eq([await at(), await opened()].join(), '2 ex-dur,000');
+    await a.key('ArrowUp');
+    await a.key('ArrowRight');
+    eq(await opened(), '100');
+    await a.wait(300);
+    await a.key('Tab');
+    eq(await opened(), '100', 'on its own +');
+    for (let i = 0; i < 6 && (await at())[0] === '1'; i++) await a.key('Tab');
+    eq(await opened(), '000');
+  } },
+  'keyboard: left and right work on a duration whose - and + are hidden, and after a click that gives no focus (Safari)': { only: 'mouse', async run(a) {
+    await a.open();
+    const first = async () => (await a.draft()).exercises[0].dur;
+    await a.page.locator(dur(1)).focus();
+    eq(await a.count(OPEN), 0);
+    await a.key('ArrowRight');
+    eq(await first(), 45);
+    await a.key('Escape');
+    eq(await a.count(OPEN), 0);
+    await a.key('ArrowRight');
+    eq(await first(), 50);
+    for (const [sel, get, want] of [[dur(3), async () => (await a.draft()).exercises[2].dur, 45], [PLUS, async () => (await a.draft()).work, 50], ['[data-rounds="1"]', async () => (await a.draft()).rounds, 3]]) {
+      await a.get(() => document.activeElement.blur());
+      await a.get((s) => document.querySelector(s).click(), sel); // un clic sans focus
+      await a.key('ArrowRight');
+      eq(await get(), want, sel);
+    }
+  } },
+  'keyboard: from the field to add an exercise, down goes to the break button, and Enter adds one and comes back': { only: 'mouse', async run(a) {
+    await a.open();
+    const on = () => a.get(() => { const el = document.activeElement; return el.id || el.closest('.ex-row')?.dataset.id || el.classList[0]; });
+    const list = async () => (await a.draft()).exercises.map((x) => x.name || 'P').join();
+    const was = await list();
+    // un nom, une pause, un autre nom, sans quitter le clavier
+    await a.tap('#add-input');
+    await a.type('Gainage');
+    await a.key('ArrowDown');
+    eq(await on(), 'add-pause');
+    eq(await list(), was, 'nothing added yet');
+    await a.key('Enter');
+    eq(await list(), was + ',Gainage,P');
+    eq(await on(), 'add-input');
+    eq(await a.count(OPEN), 0);
+    await a.type('Fentes');
+    await a.key('Enter');
+    eq(await list(), was + ',Gainage,P,Fentes');
+    // champ vide : la pause seule ; ↑ revient au champ, puis au dernier exercice, avec ce qui est tapé
+    await a.key('ArrowDown');
+    await a.key(' ');
+    eq(await list(), was + ',Gainage,P,Fentes,P');
+    await a.type('Ab');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    eq(await on(), 'add-pause', 'the end');
+    await a.key('ArrowUp');
+    eq(await on(), 'add-input');
+    await a.key('ArrowUp');
+    eq(await on(), (await a.draft()).exercises.at(-1).id);
+    eq(await a.get(() => document.querySelector('#add-input').value), 'Ab');
+    await a.key('ArrowDown');
+    eq(await on(), 'add-input');
+    // à la souris, comme avant : la pause s'ouvre, prête à régler
+    await a.page.fill('#add-input', '');
+    await a.tap('.add-pause');
+    eq(await a.count(OPEN), 1);
+    ok(await on() !== 'add-input');
+  } },
+  'keyboard: the rounds are written with a tap too': { async run(a) {
+    await a.open();
+    await a.tap('#val-rounds');
+    await a.page.fill('.dur-input', '4');
+    await a.tap('.section-title');
+    eq((await a.draft()).rounds, 4);
+  } },
+  'keyboard: the frame goes around the whole card': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two, edit: false });
+    // ce qui est entouré : la carte, et rien dedans
+    const framed = () => a.get(() => [...document.querySelectorAll('.list *, .ex-list *')].filter((el) => getComputedStyle(el).outlineStyle !== 'none').map((el) => el.classList[0]).join());
+    eq(await framed(), '');
+    await a.key('ArrowDown');
+    eq(await framed(), 'w-card');
+    await a.key('e');
+    await a.key('ArrowDown');
+    eq(await framed(), 'w-card');
+    await a.key('Escape');
+    await a.wait(300);
+    await a.tap(card(1) + ' h2');
+    await a.wait(300);
+    await toCards(a);
+    await a.key('ArrowDown');
+    eq(await framed(), 'ex-item');
+    await a.key('ArrowDown');
+    eq(await framed(), 'ex-item', 'a break');
+    // la durée d'un exercice garde son propre cadre
+    await a.key('ArrowUp');
+    await a.page.locator(dur(1)).focus();
+    eq(await framed(), 'ex-dur');
+  } },
   'keyboard: arrows in a workout go through exercises and breaks': { only: 'mouse', async run(a) {
     await a.open();
-    await a.get(() => document.activeElement.blur());
+    await toCards(a);
     const at = () => a.get(() => { const el = document.activeElement, row = el.closest('.ex-row'); return row ? [...row.parentElement.children].indexOf(row) + 1 + ' ' + el.classList[0] : ''; });
-    for (const want of ['1 ex-name', '2 ex-dur', '3 ex-dur']) { await a.key('ArrowDown'); eq(await at(), want); }
+    for (const want of ['1 ex-name', '2 ex-dur', '3 ex-name']) { await a.key('ArrowDown'); eq(await at(), want); }
     await a.key('Meta+Enter');
     eq(await a.inPlayer(), true);
   } },
@@ -757,6 +1361,22 @@ module.exports = {
     await a.down(180, y);
     for (let x = 170; x >= 40; x -= 10) await a.move(x, y);
     await a.wait(150);
+    await a.up();
+    await a.wait(600);
+    eq(await order(a), 'b,c');
+    await a.tap('[data-undo]');
+    await a.wait(300);
+    // la limite : juste après les boutons (le premier pas du geste, environ 27 px, n'y compte pas)
+    await pull(card(1), 160);
+    eq(await a.count('.far'), 0);
+    await a.up();
+    await a.wait(400);
+    eq(await order(a), 'a,b,c');
+    ok(await a.isSwiped());
+    await a.tap('h1');
+    await a.wait(400);
+    await pull(card(1), 195);
+    eq(await a.count('.far'), 1);
     await a.up();
     await a.wait(600);
     eq(await order(a), 'b,c');
