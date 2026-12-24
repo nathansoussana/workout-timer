@@ -623,6 +623,23 @@ module.exports = {
     ok((await a.get(() => location.hash)).includes('edit'));
   } },
 
+  'select: leaving it is smooth, and the page stays where it is': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: Array.from({ length: 16 }, (_, i) => ex('E' + i)) })] });
+    await dots(a, 'Modifier les exercices');
+    await a.wait(400);
+    await a.get(() => scrollBy(0, 60));
+    const y = await a.get(() => Math.round(scrollY));
+    ok(y > 0);
+    const left = () => a.get(() => document.querySelector('.ex-row:nth-child(6) .ex-dur').getBoundingClientRect().left);
+    const x0 = await left();
+    const x1 = await a.get(() => { endSelect(); return document.querySelector('.ex-row:nth-child(6) .ex-dur').getBoundingClientRect().left; });
+    ok(Math.abs(x1 - x0) < 2, 'the duration starts from where it was');
+    await a.wait(500);
+    ok(await left() > x0 + 20);
+    eq(await a.get(() => Math.round(scrollY)), y);
+    eq(await a.count('.pick, .grip, .select-head, .select-bar'), 0);
+  } },
+
   /* ---------- Menu d'une carte ---------- */
   'card menu: a long press opens it, it stays once the finger is up': { only: 'touch', async run(a) {
     await a.open({ workouts: two, edit: false });

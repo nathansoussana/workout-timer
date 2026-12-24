@@ -322,6 +322,8 @@ function slidePage(dir) {
   }
 }
 window.addEventListener('hashchange', route);
+// la position dans la page est gérée ici : sinon, fermer un menu ou le mode Modifier ferait sauter la page là où elle était à l'ouverture
+history.scrollRestoration = 'manual';
 
 // En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
 function dropIfEmpty(w) {
@@ -1001,6 +1003,13 @@ function renderExList(animate = true) {
   slideRows(list, before);
 }
 
+// sans redessiner la liste : une pause avant le premier exercice ou après le dernier se grise
+function markUnused() {
+  const cards = [...document.querySelectorAll('#ex-list .ex-item')], real = cards.map((c) => !c.matches('.pause-item'));
+  const first = real.indexOf(true), last = real.lastIndexOf(true);
+  cards.forEach((c, i) => c.classList.toggle('unused', !real[i] && (first < 0 || i < first || i > last)));
+}
+
 function editExerciseName(div) {
   const id = div.closest('.ex-row').dataset.id;
   const ex = draft.exercises.find((x) => x.id === id);
@@ -1051,7 +1060,6 @@ const exActions = {
     renderExList();
   },
   move: moveExercise,
-  redraw: () => renderExList(false),
 };
 // from, to : rangs à l'écran, comme dans moveWorkout
 function moveExercise(from, to) {
@@ -1104,8 +1112,8 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
   item.classList.add('dragging');
   document.documentElement.classList.add('grabbing'); // curseur « main qui attrape » partout pendant le glisser
   // la carte se soulève en douceur (scale) mais suit le doigt sans retard (translate)
-  items.forEach((li) => { li.style.transition = li === item ? 'scale .15s ease-out' : EASE; });
-  item.style.scale = '1.02';
+  items.forEach((li) => { li.style.transition = li === item ? 'scale .18s ease-out' : EASE; });
+  item.style.scale = '1.03'; // comme .pop-card
   navigator.vibrate?.(15);
 
   const update = () => {
@@ -1165,6 +1173,18 @@ function startDragSort(list, item, startY, onDrop, currentY = startY) {
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
   window.addEventListener('touchmove', noScroll, { passive: false });
+}
+
+// Après un glisser, sans redessiner la liste : chaque rangée perd ses décalages, sans mouvement
+function restRows(list, place) {
+  for (const li of list.children) {
+    li.style.transition = 'none';
+    li.style.transform = li.style.translate = li.style.scale = '';
+    li.classList.remove('dragging', 'dropped');
+  }
+  place?.();
+  list.getBoundingClientRect(); // tout est à sa place avant de rendre les transitions
+  for (const li of list.children) li.style.transition = '';
 }
 
 // Gestes communs aux listes de cartes (accueil et éditeur) :
@@ -1266,10 +1286,10 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       }
       startDragSort(list, row, y0, (from, to) => {
         gestureActive = false;
+        muteClick();
+        if (to === from && list.isConnected) { restRows(list); catchUp(); return; } // rien n'a changé : rien à redessiner
         if (to !== from) onMove(from, to);
         afterDrop();
-        markPop(); // la liste vient d'être redessinée
-        muteClick();
       }, lastY);
     };
     const cancel = () => {
@@ -1346,8 +1366,8 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
 
 /* ---------- Petit menu ----------
    Ouvert par ⋯, sous le bouton, ou en gardant l'appui sur une carte. Fermer : toucher ailleurs, Échap ou le retour du téléphone. */
-const LIFT_WAIT = 250, MENU_WAIT = 500; // appui sur une carte : elle se soulève vite, puis son menu s'ouvre si le doigt ne bouge pas
-let pop = null; // { el, id (carte concernée), held (le doigt n'a pas encore quitté l'écran), from (où rendre le focus) }
+const LIFT_WAIT = 250, MENU_WAIT = 430; // appui sur une carte : elle se soulève vite, puis son menu s'ouvre si le doigt ne bouge pas
+let pop = null; // { el, id (carte concernée), held (le doigt n'a pas encore quitté l'écran), moving (il s'ouvre encore : la page attendra juste après, pour ne pas gêner son mouvement), from (où rendre le focus) }
 const moreHTML = (hidden) => `<button class="icon-btn ${hidden ? 'is-hidden' : ''}" data-more aria-haspopup="menu" aria-label="${t('moreOptions')}">${ICON.more}</button>`;
 // items : { icon, label, run, danger, split (trait au-dessus) } ; at : un élément, ou un point { left, right, top, bottom }
 function openPop(items, at, { id = null, held = false } = {}) {
@@ -1359,7 +1379,11 @@ function openPop(items, at, { id = null, held = false } = {}) {
   el.innerHTML = `<div class="pop" role="menu" tabindex="-1">${items.map((i, k) => `<button role="menuitem" class="${i.danger ? 'danger' : ''} ${i.split && k ? 'split' : ''}">${ICON[i.icon]}<span>${esc(i.label)}</span></button>`).join('')}</div>`;
   document.body.appendChild(el);
   const box = el.firstChild, buttons = [...box.children], isPoint = !at.getBoundingClientRect, r = lift?.rect || (isPoint ? at : at.getBoundingClientRect());
-  if (lift) { el.classList.add('lifted'); el.prepend(lift.el); }
+  if (lift) {
+    el.classList.add('lifted');
+    el.prepend(lift.el);
+    el.insertAdjacentHTML('afterbegin', '<div class="pop-dim"></div>');
+  }
   const gap = isPoint ? 2 : 8, w = box.offsetWidth, h = box.offsetHeight;
   const low = r.bottom + gap + h > innerHeight - 12; // pas la place en dessous : au-dessus
   const x = isPoint && r.left + w < innerWidth - 12 ? r.left : r.right - w;
@@ -1371,7 +1395,8 @@ function openPop(items, at, { id = null, held = false } = {}) {
   el.addEventListener('click', (e) => {
     if (e.detail && !down) return;
     const item = items[buttons.indexOf(e.target.closest('button'))];
-    if (!item && e.target !== el) return;
+    if (!item && box.contains(e.target)) return;
+    if (item) el.classList.add('done');
     closePop();
     item?.run();
   });
@@ -1395,8 +1420,7 @@ function markPop() { if (pop?.id) cardOf(pop.id)?.classList.add('has-pop', ...(p
 function liftCard(row) {
   const b = row.getBoundingClientRect(), w = row.offsetWidth, h = row.offsetHeight, left = b.left + (b.width - w) / 2, top = b.top + (b.height - h) / 2;
   const el = document.createElement('div'), copy = row.cloneNode(true);
-  copy.classList.remove('dragging', 'dropped');
-  copy.removeAttribute('style');
+  copy.removeAttribute('style'); // elle garde l'aspect d'une carte soulevée
   el.className = 'pop-card';
   el.inert = true;
   Object.assign(el.style, { left: left + 'px', top: top + 'px', width: w + 'px' });
@@ -1409,7 +1433,7 @@ function closePop({ now = false } = {}) { // now : la carte repart avec le doigt
   const { el, id, from } = pop;
   pop = null;
   if (id) cardOf(id)?.classList.remove('has-pop', 'is-lifted');
-  if (now) el.remove(); else fadeAway(el, el.matches('.lifted') ? 220 : 140);
+  if (now) el.remove(); else fadeAway(el, el.matches('.lifted') ? 260 : 140);
   syncLayers();
   if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
   catchUp();
@@ -1421,7 +1445,13 @@ window.addEventListener('resize', () => { if (innerWidth !== popWidth) closePop(
 function holdMenu(row, menu, x, y, wait) {
   const timer = setTimeout(() => { if (row.isConnected) openPop(menu(row.dataset.id), row, { id: row.dataset.id, held: true }); }, wait);
   const move = (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) { stop(); closePop({ now: true }); } };
-  const up = () => { stop(); if (pop) { pop.held = false; syncLayers(); } };
+  const up = () => {
+    stop();
+    if (!pop) return;
+    Object.assign(pop, { held: false, moving: true });
+    syncLayers();
+    setTimeout(() => { if (pop) { pop.moving = false; syncLayers(); } }, 300);
+  };
   const stop = () => {
     clearTimeout(timer);
     window.removeEventListener('pointermove', move);
@@ -1442,12 +1472,13 @@ const cardMenu = (id, { copy, remove }) => [
    Accueil et exercices de l'éditeur. Un toucher coche une carte, les boutons du bas agissent sur toutes celles cochées ;
    la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Le reste de la page attend.
    Fermer : la croix, un toucher dans le vide, Échap ou le retour du téléphone. */
-let selecting = null; // { list, ids, actions, moved, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+let selecting = null; // { list, ids, actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
   closeSwiped();
   const behind = [...app.children, ...$('.screen').children].filter((el) => !el.inert && !el.matches('.screen, .list, .ex-list'));
   behind.forEach((el) => { el.inert = true; });
+  const settle = slideTexts(list);
   for (const face of list.querySelectorAll('.swipe-face')) {
     for (const el of face.children) el.inert = true;
     const name = esc($('h2, .ex-name, .pause-label', face).textContent);
@@ -1464,14 +1495,25 @@ function startSelect(list, actions) {
       <button class="select-all" data-select-all></button>
     </div></div>
     <div class="bottom-bar select-bar"><div class="inner"><button class="btn" data-select-copy>${ICON.copy} ${t('duplicate')}</button><button class="btn danger" data-select-delete>${ICON.trash} ${t('delete')}</button></div></div>`);
-  selecting = { list, ids: new Set(), actions, moved: false, behind, ui: [...app.querySelectorAll('.select-head, .select-bar')] };
+  selecting = { list, ids: new Set(), actions, behind, ui: [...app.querySelectorAll('.select-head:not([inert]), .select-bar:not([inert])')] };
   app.classList.add('selecting');
+  settle();
   for (const el of selecting.ui) play(el, [{ opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
   updateSelect();
   $('.pick', list).focus({ preventScroll: true });
   // des exercices cachés plus bas : la liste monte sous la barre
   if (list.getBoundingClientRect().bottom > innerHeight - 100) $('.section-title')?.scrollIntoView({ block: 'start', behavior: calmMotion() ? 'auto' : 'smooth' });
   syncLayers();
+}
+// Les textes et les durées glissent de leur ancienne place à la nouvelle quand les ronds et les poignées arrivent ou partent
+const SETTLE = 'cubic-bezier(.2,.8,.2,1)';
+const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }; // le reste n'a pas besoin de bouger
+function slideTexts(list) {
+  const old = [...list.querySelectorAll('.info, .ex-name, .pause-label, .ex-time')].filter(onScreen).map((el) => [el, el.getBoundingClientRect().left]);
+  return () => {
+    const moved = old.map(([el, x]) => [el, x - el.getBoundingClientRect().left]);
+    for (const [el, dx] of moved) if (dx) play(el, [{ transform: `translateX(${dx}px)` }, { transform: 'none' }], 260, SETTLE);
+  };
 }
 function updateSelect() {
   const { list, ids, ui: [head, foot] } = selecting;
@@ -1486,20 +1528,28 @@ function updateSelect() {
 }
 function endSelect() {
   if (!selecting) return;
-  const { list, behind, ui, moved, actions } = selecting, focused = app.contains(document.activeElement);
+  const { list, behind, ui } = selecting, focused = app.contains(document.activeElement);
   selecting = null;
+  const settle = slideTexts(list), all = [...list.querySelectorAll('.pick, .grip')], tools = all.filter(onScreen), plays = [...list.querySelectorAll('.play-btn')];
+  // les ronds et les poignées s'effacent sur place, sans plus compter dans la carte
+  const at = tools.map((el) => [el.offsetLeft, el.offsetTop]);
+  tools.forEach((el, i) => {
+    Object.assign(el.style, { position: 'absolute', margin: 0, left: at[i][0] + 'px', top: at[i][1] + 'px', pointerEvents: 'none', animation: 'none' });
+    play(el, [{}, { opacity: 0, transform: 'scale(.6)' }], 180, 'ease-out').onfinish = () => el.remove();
+  });
+  all.filter((el) => !tools.includes(el)).forEach((el) => el.remove());
   app.classList.remove('selecting');
   behind.forEach((el) => { el.inert = false; });
   for (const row of list.children) {
     row.classList.remove('picked');
-    row.querySelectorAll('.pick, .grip').forEach((el) => el.remove());
-    for (const el of $('.swipe-face', row).children) el.inert = false;
+    for (const el of $('.swipe-face', row).children) el.inert = tools.includes(el);
   }
+  settle();
+  for (const el of plays.filter(onScreen)) play(el, [{ opacity: 0, transform: 'scale(.6)' }, {}], 260, SETTLE);
   for (const el of ui) {
     el.inert = true;
-    play(el, [{}, { opacity: 0 }], 160, 'ease-in').onfinish = () => el.remove();
+    play(el, [{}, { opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }], el.matches('.select-bar') ? 200 : 120, 'ease-out').onfinish = () => el.remove();
   }
-  if (moved && list.isConnected) actions.redraw?.(); // une pause devenue inutile se grise
   if (focused) $('[data-more]')?.focus({ preventScroll: true });
   syncLayers();
   catchUp();
@@ -1533,7 +1583,7 @@ function bindGrip(grip, list, onMove) {
     onMove(from, to);
     list.insertBefore(row, list.children[to > from ? to + 1 : to] || null);
     [...list.querySelectorAll('.num')].filter((n) => n.textContent).forEach((n, i) => { n.textContent = i + 1; });
-    if (selecting) selecting.moved = true;
+    markUnused();
   };
   grip.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || !e.isPrimary || gestureActive) return;
@@ -1541,14 +1591,7 @@ function bindGrip(grip, list, onMove) {
     startDragSort(list, row, e.clientY, (from, to) => {
       gestureActive = false;
       if (!list.isConnected) { catchUp(); return; } // on est parti ailleurs entre-temps
-      for (const li of list.children) {
-        li.style.transition = 'none';
-        li.style.transform = li.style.translate = li.style.scale = '';
-        li.classList.remove('dragging', 'dropped');
-      }
-      if (to !== from) place(from, to);
-      list.getBoundingClientRect(); // tout est à sa place avant de rendre les transitions
-      for (const li of list.children) li.style.transition = '';
+      restRows(list, () => { if (to !== from) place(from, to); });
       if (!selecting) catchUp();
     });
   });
@@ -3781,7 +3824,7 @@ function layers() {
 }
 let layerTimer = 0, unwinding = 0; // unwinding : l'app retire elle-même des entrées, ce n'est pas un retour de l'utilisateur
 function syncLayers() {
-  app.inert = layers() > 0 && !selecting; // la page derrière ne répond plus, au clavier non plus
+  app.inert = layers() > 0 && !selecting && !pop?.moving; // la page derrière ne répond plus, au clavier non plus
   clearTimeout(layerTimer);
   // un instant plus tard : fermer puis rouvrir, ou fermer puis changer de page, ne compte que pour le résultat
   layerTimer = setTimeout(() => {
