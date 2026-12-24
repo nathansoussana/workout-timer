@@ -18,7 +18,7 @@ Pour chaque chose ajoutée, modifiée ou retirée, penser tout de suite aux racc
 | Partout | Échap : fermer, sinon accueil ; Entrée ou Espace : ouvrir une carte ; Entrée : premier bouton du panneau (sauf pour supprimer le compte) | retour du téléphone : fermer ce qui est ouvert ; tirer un panneau vers le bas : le fermer | |
 | Menu ⋯ ou d'une carte | ↑ ↓ : choisir ; Entrée : valider ; Échap : fermer | toucher ailleurs : fermer | |
 | Accueil, éditeur | touche Menu (ou clic droit) sur une carte : son menu | balayer une carte vers la gauche : copier, supprimer ; appui long : son menu, ou la déplacer si le doigt bouge | |
-| Modifier les entraînements, les exercices | ↑ ↓ sur la poignée : déplacer ; Entrée ou Espace : cocher ; Échap : fermer | tirer la poignée ≡ : déplacer ; toucher une carte : cocher | |
+| Modifier les entraînements, les exercices | ↑ ↓ sur la poignée : déplacer ; Entrée ou Espace : cocher ; Échap : fermer | tirer la poignée ≡ : déplacer ; toucher une carte : cocher ; toucher le vide : fermer | |
 | Historique | ← → : période d'avant, d'après | balayer la période : période d'avant, d'après ; balayer une séance vers la gauche : supprimer ; appui long (ou clic droit) : son menu | deux doigts à gauche ou à droite sur la période : période d'avant, d'après |
 | Chrono | Espace : pause ; ← → : étape d'avant, d'après ; Échap : fermer | glisser vers le haut : aperçu de la séance | |
 

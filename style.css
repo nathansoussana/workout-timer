@@ -14,6 +14,7 @@
   --field: #6b7384;                    /* contour des champs de saisie */
   --seg-on: #434a5a;
   --pop: #222631;
+  --dim: rgba(0,0,0,.55);
   --toast-link: #1d4ed8;               /* le message a les couleurs inverses du thème */
   --work: #22c55e;
   --day: #22c55e;                      /* jour d'entraînement : le chiffre posé dessus reste lisible */
@@ -46,6 +47,7 @@
     --field: #828997;
     --seg-on: #ffffff;
     --pop: #ffffff;
+    --dim: rgba(20,25,40,.28);
     --toast-link: #60a5fa;
     --work: #16a34a;
     --day: #15803d;
@@ -75,6 +77,7 @@
   --field: #828997;
   --seg-on: #ffffff;
   --pop: #ffffff;
+  --dim: rgba(20,25,40,.28);
   --toast-link: #60a5fa;
   --work: #16a34a;
   --day: #15803d;
@@ -400,7 +403,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* ---------- Petit menu ---------- */
 .pop-backdrop { position: fixed; inset: 0; z-index: 60; touch-action: none; }
 .pop {
-  position: absolute; min-width: 210px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 18px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  position: absolute; outline: 0; min-width: 210px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 18px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   background: var(--pop); box-shadow: 0 0 0 1px var(--line), var(--shadow); animation: pop-in .18s cubic-bezier(.2,.8,.2,1);
 }
 .pop button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 16px 0 12px; border-radius: 12px; font-size: 16px; font-weight: 600; text-align: left; outline-offset: -2px; }
@@ -412,6 +415,17 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @media (hover: hover) { .pop button:hover { background: color-mix(in srgb, var(--muted) 16%, transparent); } }
 @keyframes pop-in { from { opacity: 0; transform: scale(.9); } }
 .pop-backdrop.closing { pointer-events: none; opacity: 0; transition: opacity .14s ease-in; }
+/* appui long : la page s'assombrit, la carte reste soulevée et le menu se déploie depuis elle ; tout se repose ensemble */
+.pop-backdrop.lifted { background: var(--dim); animation: backdrop-in .25s ease-out; }
+.pop-card { position: absolute; list-style: none; transform: scale(1.03); animation: card-lift .34s cubic-bezier(.3,1.5,.5,1); }
+.pop-card .swipe-face { box-shadow: var(--shadow); }
+.lifted .pop { animation: pop-out .34s cubic-bezier(.3,1.3,.5,1); }
+@keyframes card-lift { from { transform: scale(var(--from)); } }
+@keyframes pop-out { from { opacity: 0; transform: scale(.4); } 45% { opacity: 1; } }
+.lifted.closing { transition: opacity .22s ease-out; }
+.lifted.closing .pop-card { transform: none; transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.lifted.closing .pop { transform: scale(.7); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.is-lifted .swipe-face { visibility: hidden; }
 .has-pop .swipe-face { box-shadow: 0 0 0 2px var(--muted); }
 
 /* ---------- Modifier une liste ---------- */

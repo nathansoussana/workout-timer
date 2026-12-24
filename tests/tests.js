@@ -594,13 +594,44 @@ module.exports = {
     eq((await a.draft()).id, 'b');
   } },
 
+  'select: a tap in the empty space closes it, a tap between two cards does not': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await dots(a, 'Modifier les entraînements');
+    await a.tap(card(1) + ' h2');
+    const r1 = await a.page.locator(card(1)).boundingBox(), r2 = await a.page.locator(card(2)).boundingBox();
+    await a.tapAt(r1.x + 60, (r1.y + r1.height + r2.y) / 2); // au doigt, le navigateur choisit parfois la carte voisine
+    eq(await a.count('.select-head'), 1);
+    ok(await a.count('.picked') > 0);
+    await a.tapAt(r2.x + 60, r2.y + r2.height + 90);
+    await a.wait(300);
+    eq(await a.count('.pick, .select-head'), 0);
+    eq(await a.get(() => onHome()), true);
+    await a.tap(card(1) + ' h2');
+    await dots(a, 'Modifier les exercices');
+    await dragGrip(a, row(1), row(2)); // relâché n'importe où : ne ferme rien
+    const [x, y] = await a.center(row(3) + ' .grip');
+    await a.down(x, y);
+    await a.move(x, y - 40);
+    await a.move(x + (a.mode === 'mouse' ? 200 : 20), y + 90);
+    await a.up();
+    await a.wait(500);
+    eq(await a.count('.select-head'), 1);
+    const [tx, ty] = await a.center('.section-title');
+    await a.tapAt(tx, ty); // la partie grisée compte comme du vide
+    await a.wait(300);
+    eq(await a.count('.pick, .select-head'), 0);
+    ok((await a.get(() => location.hash)).includes('edit'));
+  } },
+
   /* ---------- Menu d'une carte ---------- */
   'card menu: a long press opens it, it stays once the finger is up': { only: 'touch', async run(a) {
     await a.open({ workouts: two, edit: false });
     await a.hold(card(2) + ' h2', 800);
     await a.wait(500);
     eq(await menuOf(a), 'Dupliquer | Supprimer');
-    eq(await a.count('.w-row.has-pop'), 1);
+    eq(await a.count('#app .is-lifted'), 1);
+    eq(await a.count('.pop button:focus'), 0, 'no frame around the first choice');
+    eq(await a.text('.pop-card h2'), 'Jambes', 'the card stays lifted above the page');
     eq(await order(a), 'a,b');
     await a.tapAt(...await a.center(card(1) + ' h2'));
     await a.wait(300);
@@ -625,7 +656,7 @@ module.exports = {
     await a.wait(700);
     eq(await a.count(POP), 1);
     for (let i = 1; i <= 8; i++) await a.move(x, y + (y2 - y) * i / 8);
-    eq(await a.count(POP), 0);
+    eq(await a.count('.pop-backdrop, .is-lifted'), 0, 'gone at once, the card follows the finger');
     await a.up();
     await a.wait(500);
     eq(await order(a), 'b,a');

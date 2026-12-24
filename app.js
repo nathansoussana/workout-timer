@@ -1355,9 +1355,11 @@ function openPop(items, at, { id = null, held = false } = {}) {
   hideToast($('.toast'));
   const el = document.createElement('div');
   el.className = 'pop-backdrop';
-  el.innerHTML = `<div class="pop" role="menu">${items.map((i, k) => `<button role="menuitem" class="${i.danger ? 'danger' : ''} ${i.split && k ? 'split' : ''}">${ICON[i.icon]}<span>${esc(i.label)}</span></button>`).join('')}</div>`;
+  const lift = held ? liftCard(at) : null;
+  el.innerHTML = `<div class="pop" role="menu" tabindex="-1">${items.map((i, k) => `<button role="menuitem" class="${i.danger ? 'danger' : ''} ${i.split && k ? 'split' : ''}">${ICON[i.icon]}<span>${esc(i.label)}</span></button>`).join('')}</div>`;
   document.body.appendChild(el);
-  const box = el.firstChild, buttons = [...box.children], isPoint = !at.getBoundingClientRect, r = isPoint ? at : at.getBoundingClientRect();
+  const box = el.firstChild, buttons = [...box.children], isPoint = !at.getBoundingClientRect, r = lift?.rect || (isPoint ? at : at.getBoundingClientRect());
+  if (lift) { el.classList.add('lifted'); el.prepend(lift.el); }
   const gap = isPoint ? 2 : 8, w = box.offsetWidth, h = box.offsetHeight;
   const low = r.bottom + gap + h > innerHeight - 12; // pas la place en dessous : au-dessus
   const x = isPoint && r.left + w < innerWidth - 12 ? r.left : r.right - w;
@@ -1374,7 +1376,7 @@ function openPop(items, at, { id = null, held = false } = {}) {
     item?.run();
   });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
-  el.addEventListener('wheel', closePop, { passive: true }); // la page défile dessous
+  el.addEventListener('wheel', () => closePop(), { passive: true }); // la page défile dessous
   el.addEventListener('keydown', (e) => {
     const k = buttons.indexOf(document.activeElement), n = buttons.length;
     const to = { ArrowDown: (k + 1) % n, ArrowUp: (Math.max(k, 0) - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
@@ -1384,17 +1386,30 @@ function openPop(items, at, { id = null, held = false } = {}) {
   });
   pop = { el, id, held, from: document.activeElement };
   markPop();
-  buttons[0].focus({ preventScroll: true });
+  (held ? box : buttons[0]).focus({ preventScroll: true }); // au doigt : pas de cadre autour du premier choix
   syncLayers();
 }
 const cardOf = (id) => $(`.w-row[data-id="${id}"], .ex-row[data-id="${id}"], .s-item[data-id="${id}"]`);
-function markPop() { if (pop?.id) cardOf(pop.id)?.classList.add('has-pop'); }
-function closePop() {
+function markPop() { if (pop?.id) cardOf(pop.id)?.classList.add('has-pop', ...(pop.el.matches('.lifted') ? ['is-lifted'] : [])); }
+// Appui long : une copie de la carte reste soulevée au-dessus de la page assombrie, d'où qu'elle en soit de son mouvement ; la vraie est cachée dessous
+function liftCard(row) {
+  const b = row.getBoundingClientRect(), w = row.offsetWidth, h = row.offsetHeight, left = b.left + (b.width - w) / 2, top = b.top + (b.height - h) / 2;
+  const el = document.createElement('div'), copy = row.cloneNode(true);
+  copy.classList.remove('dragging', 'dropped');
+  copy.removeAttribute('style');
+  el.className = 'pop-card';
+  el.inert = true;
+  Object.assign(el.style, { left: left + 'px', top: top + 'px', width: w + 'px' });
+  el.style.setProperty('--from', b.width / w);
+  el.append(copy);
+  return { el, rect: { left, top, right: left + w, bottom: top + h } };
+}
+function closePop({ now = false } = {}) { // now : la carte repart avec le doigt, rien ne doit la retenir
   if (!pop) return;
   const { el, id, from } = pop;
   pop = null;
-  if (id) cardOf(id)?.classList.remove('has-pop');
-  fadeAway(el, 140);
+  if (id) cardOf(id)?.classList.remove('has-pop', 'is-lifted');
+  if (now) el.remove(); else fadeAway(el, el.matches('.lifted') ? 220 : 140);
   syncLayers();
   if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
   catchUp();
@@ -1405,7 +1420,7 @@ window.addEventListener('resize', () => { if (innerWidth !== popWidth) closePop(
 // La carte est déjà soulevée : le doigt immobile ouvre son menu, qui reste une fois le doigt levé. S'il bouge, le menu se ferme et la carte le suit.
 function holdMenu(row, menu, x, y, wait) {
   const timer = setTimeout(() => { if (row.isConnected) openPop(menu(row.dataset.id), row, { id: row.dataset.id, held: true }); }, wait);
-  const move = (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) { stop(); closePop(); } };
+  const move = (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) { stop(); closePop({ now: true }); } };
   const up = () => { stop(); if (pop) { pop.held = false; syncLayers(); } };
   const stop = () => {
     clearTimeout(timer);
@@ -1426,7 +1441,7 @@ const cardMenu = (id, { copy, remove }) => [
 /* ---------- Modifier une liste ----------
    Accueil et exercices de l'éditeur. Un toucher coche une carte, les boutons du bas agissent sur toutes celles cochées ;
    la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Le reste de la page attend.
-   Fermer : la croix, Échap ou le retour du téléphone. */
+   Fermer : la croix, un toucher dans le vide, Échap ou le retour du téléphone. */
 let selecting = null; // { list, ids, actions, moved, behind (ce qui attend), ui (barre du haut et boutons du bas) }
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
@@ -1505,9 +1520,12 @@ function selectClick(tgt) {
   } else {
     const id = tgt.closest('.w-row, .ex-row')?.dataset.id;
     if (id) { if (!ids.delete(id)) ids.add(id); updateSelect(); }
+    else if (![tgt, downTarget].some((el) => el?.closest('.list, .ex-list, .select-head, .select-bar'))) endSelect(); // dans le vide ; entre deux cartes, on visait une carte
   }
   return true;
 }
+// à côté ou en dessous de la page, où elle ne reçoit pas les clics
+document.addEventListener('click', (e) => { if (selecting && (e.target === document.body || e.target === document.documentElement)) selectClick(e.target); });
 function bindGrip(grip, list, onMove) {
   const row = grip.closest('.swipe-face').parentElement;
   // la rangée change de place sans redessiner la liste
