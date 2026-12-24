@@ -30,6 +30,11 @@ function slideRows(list, before) {
 // petite sortie d'une rangée, avant de redessiner la liste sans elle
 function leaveRow(li, done) {
   li.inert = true;
+  if (li.matches('.far')) { // balayée loin : elle continue sur sa lancée, et la corbeille s'efface avec elle
+    setSwipe(li, -li.offsetWidth - 24, '.24s cubic-bezier(.3,.6,.3,1)', true);
+    play(li, [{ opacity: 1 }, { opacity: 1, offset: .35 }, { opacity: 0 }], 240, 'ease-out').onfinish = () => { li.style.opacity = '0'; done(); };
+    return;
+  }
   play(li, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], 160, 'ease-in')
     .onfinish = () => { li.style.opacity = '0'; done(); };
 }
@@ -306,26 +311,33 @@ function goTo(hash) {
 const keepScroll = () => { history.scrollRestoration = 'manual'; };
 function route() {
   keepScroll();
-  const before = here, y = window.scrollY, animate = byApp;
+  const before = here, y = window.scrollY, animate = byApp, how = slide;
   here = onHome() ? 'home' : location.hash;
   byApp = false;
+  slide = null;
   closePop();
   endSelect();
   addTyped();
   dropIfEmpty(draft);
   if (before !== here) { steps = carried || { past: [], next: [] }; carried = null; } // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
-  if (m) renderEdit(decodeURIComponent(m[1]));
+  if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
   else if (location.hash === '#/sessions') renderSessions();
   else renderHome();
   window.scrollTo(0, before === here ? y : here === 'home' ? homeY : 0);
-  if (animate && before && before !== here) slidePage(here === 'home' ? -1 : 1);
+  if (animate && before && before !== here) slidePage(how?.dir ?? (here === 'home' ? -1 : 1), how?.ms);
+}
+// D'un entraînement à sa copie, et retour : les deux se ressemblent, la page glisse donc un peu plus longuement
+let slide = null; // { dir, ms }
+function goCopy(w, dir = 1) {
+  goTo('#/edit/' + w.id);
+  slide = { dir, ms: 360 };
 }
 // la page arrive de la droite quand on avance, l'accueil de la gauche quand on y revient ; ce qui est fixé en bas apparaît sur place
-function slidePage(dir) {
+function slidePage(dir, ms = 220) {
   const fixed = [...app.children].filter((el) => !el.matches('.screen')), page = [...$('.screen').children].filter((el) => !el.matches('.nav'));
-  for (const el of [...fixed, $('.nav-l')]) play(el, [{ opacity: 0 }, {}], 220, 'cubic-bezier(.2,.8,.2,1)'); // la barre du haut ne bouge pas
-  for (const el of page) play(el, [{ opacity: 0, transform: `translateX(${dir * 28}px)` }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
+  for (const el of [...fixed, $('.nav-l')]) play(el, [{ opacity: 0 }, {}], ms, 'cubic-bezier(.2,.8,.2,1)'); // la barre du haut ne bouge pas
+  for (const el of page) play(el, [{ opacity: 0, transform: `translateX(${dir * 28}px)` }, {}], ms, 'cubic-bezier(.2,.8,.2,1)');
 }
 window.addEventListener('hashchange', route);
 
@@ -453,7 +465,7 @@ function drawHome({ animate = false } = {}) {
   slideRows($('.list'), before);
   // la dernière carte est partie, ou la première revient : pas de rangée à faire glisser, un simple fondu
   if (animate && (!workouts.length || !before.size)) play($('.empty, .list'), [{ opacity: 0 }, {}], 220, 'ease-out');
-  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome(), menu: (id) => cardMenu(id, homeActions) });
+  if (workouts.length) enableRowGestures($('.list'), { onMove: moveWorkout, afterDrop: () => renderHome(), menu: (id) => cardMenu(id, homeActions), remove: (id) => homeActions.remove(new Set([id])) });
 
   app.onclick = (e) => {
     if (selectClick(e.target, e.shiftKey)) return;
@@ -467,7 +479,7 @@ function drawHome({ animate = false } = {}) {
     const play = e.target.closest('[data-play]');
     if (play) { launch(workouts.find((w) => w.id === play.dataset.play)); return; }
     const more = e.target.closest('[data-more]');
-    if (more) { openPop([{ icon: 'select', label: t('editWorkouts'), run: () => startSelect($('.list'), homeActions) }], more); return; }
+    if (more) { openPop([{ icon: 'select', label: t('editWorkouts'), run: editPage }], more); return; }
     if (e.target.closest('[data-example]')) { addExample(); return; }
     if (e.target.closest('[data-new]')) { goTo('#/edit/new'); return; }
     const card = e.target.closest('.w-card');
@@ -668,7 +680,7 @@ function renderEdit(id) {
     if (more) {
       if (addTyped()) renderExList();
       openPop([
-        ...(draft.exercises.length ? [{ icon: 'select', label: t('editExercises'), run: () => startSelect($('#ex-list'), exActions) }] : []),
+        ...(draft.exercises.length ? [{ icon: 'select', label: t('editExercises'), run: editPage }] : []),
         { icon: 'copy', label: t('duplicateWorkout'), run: () => duplicateWorkout(draft), split: true },
         { icon: 'trash', label: t('deleteWorkout'), run: () => deleteWorkout(draft), danger: true },
       ], more);
@@ -735,6 +747,7 @@ function renderEdit(id) {
     onMove: moveExercise,
     afterDrop: () => renderExList(false),
     menu: (id) => cardMenu(id, exActions),
+    remove: (id) => exActions.remove(new Set([id])),
   });
 }
 
@@ -845,6 +858,14 @@ const homeActions = {
     renderHome({ animate: true });
     addStep(copyStep(copies));
   },
+  take: (ids) => structuredClone(workouts.filter((w) => ids.has(w.id))),
+  paste(items, id) {
+    const copies = [], after = workouts.find((w) => w.id === id) || workouts.at(-1);
+    for (const w of items) copies.push(copyWorkout(w, copies.at(-1) || after));
+    renderHome({ animate: true });
+    addStep(copyStep(copies));
+    return copies.at(-1).id;
+  },
   move: moveWorkout,
 };
 // Nom d'une copie : « Jambes » → « Jambes (1) », puis « Jambes (2) »… (copier « Jambes (1) » donne aussi « Jambes (2) »)
@@ -861,7 +882,7 @@ function copyWorkout(w, after = w) { // after : l'entraînement sous lequel la c
   const copy = {
     id: uid(), name: copyName(w.name), work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w),
     exercises: w.exercises.map((x) => ({ ...x, id: uid() })),
-    position: next ? (after.position + next.position) / 2 : after.position + 1000,
+    position: !after ? topPosition() : next ? (after.position + next.position) / 2 : after.position + 1000,
     createdAt: now, updatedAt: now, dirty: true,
   };
   workouts.splice(idx + 1, 0, copy);
@@ -877,11 +898,11 @@ function deleteWorkout(w) {
 // Depuis l'éditeur, la copie s'ouvre ; l'annuler ramène à l'original
 function duplicateWorkout(w) {
   if (!workouts.includes(w)) return;
-  const copy = copyWorkout(w), at = '#/edit/', step = copyStep([copy]), { undo, redo } = step;
-  step.undo = () => { undo(); carried = { past: [], next: [step] }; goTo(workouts.includes(w) ? at + w.id : '#/'); };
-  step.redo = () => { redo(); carried = { past: [step], next: [] }; goTo(at + copy.id); };
+  const copy = copyWorkout(w), step = copyStep([copy]), { undo, redo } = step;
+  step.undo = () => { undo(); carried = { past: [], next: [step] }; if (workouts.includes(w)) goCopy(w, -1); else goTo('#/'); };
+  step.redo = () => { redo(); carried = { past: [step], next: [] }; goCopy(copy); };
   carried = { past: [step], next: [] };
-  goTo(at + copy.id);
+  goCopy(copy);
 }
 
 function restoreWorkouts(gone) {
@@ -1034,6 +1055,57 @@ document.addEventListener('keydown', (e) => {
     if (was === document.body) document.activeElement.blur();
   }
 });
+// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ;
+// Suppr ou retour arrière : supprimer ce qui est coché ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier)
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || (layers() && !selecting) || e.target.matches?.('input, textarea')) return;
+  const k = e.key.toLowerCase(), extend = e.shiftKey && !!selecting && k.startsWith('arrow');
+  if (e.shiftKey && !extend) return;
+  if (k === 'arrowup' || k === 'arrowdown') {
+    const list = $('.list, #ex-list'), was = document.activeElement;
+    // la carte choisie au clavier, sinon la dernière cochée à la souris
+    const row = was?.closest?.('.w-row, .ex-row') || (was === document.body && selecting?.end && [...list.children].find((li) => li.dataset.id === selecting.end));
+    if (!list?.children.length || (was !== document.body && !row)) return;
+    // la première carte visible, si aucune n'est choisie : la page ne saute pas
+    const next = row ? row[k === 'arrowup' ? 'previousElementSibling' : 'nextElementSibling'] : k === 'arrowdown' && [...list.children].find((li) => li.getBoundingClientRect().top > 60);
+    if (!next && !row) return;
+    e.preventDefault();
+    if (extend) {
+      // d'abord la carte où l'on est, seule ; ensuite les suivantes, une par une ; revenir en arrière raccourcit la suite
+      const { ids } = selecting, id = (row || next).dataset.id;
+      if (!selecting.from || selecting.end !== id) { if (ids.has(id)) Object.assign(selecting, { from: { id, on: true, base: new Set(ids) }, end: id }); else { pickRow(id); $('.pick', row || next).focus({ preventScroll: true }); return; } }
+      if (row && next) pickUpTo(next.dataset.id);
+    }
+    if (!next) return;
+    const main = selecting ? '.pick' : '.info, .ex-name';
+    (!selecting && was.matches('.ex-dur') ? $('.ex-dur', next) : $(main, next) || $('.ex-dur', next)).focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (e.repeat) return;
+  if ((k === 'delete' || k === 'backspace') && selecting?.ids.size) {
+    const { actions, ids } = selecting;
+    e.preventDefault();
+    endSelect();
+    actions.remove(ids);
+  } else if (k === 'e' && (onHome() || $('#ex-list'))) {
+    e.preventDefault();
+    closeSwiped();
+    if (selecting) endSelect(); else editPage();
+  } else if (k === 'n' && onHome() && !selecting) {
+    e.preventDefault(); // le « n » ne s'écrit pas dans le nom
+    goTo('#/edit/new');
+  }
+});
+// Ctrl (ou Cmd) + Entrée dans un entraînement : démarrer, même pendant une saisie (elle est gardée)
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.isComposing || P || layers() || gestureActive || !$('#launch')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat || $('#launch').disabled) return;
+  document.activeElement?.blur?.();
+  $('#launch').click();
+}, true);
 // à côté de la page (grand écran), où l'éditeur ne reçoit pas les clics
 document.addEventListener('click', (e) => { if (openDur && !app.contains(e.target) && e.target.isConnected) closeDuration(); });
 function updateDurations() {
@@ -1177,9 +1249,15 @@ const exActions = {
   copy(ids) {
     const list = draft.exercises, chosen = list.filter((x) => ids.has(x.id));
     if (!chosen.length) return;
-    list.splice(list.indexOf(chosen.at(-1)) + 1, 0, ...chosen.map((x) => ({ ...x, id: uid() })));
+    exActions.paste(chosen, chosen.at(-1).id);
+  },
+  take: (ids) => structuredClone(draft.exercises.filter((x) => ids.has(x.id))),
+  paste(items, id) {
+    const list = draft.exercises, at = list.findIndex((x) => x.id === id), copies = items.map((x) => ({ ...x, id: uid() }));
+    list.splice(at < 0 ? list.length : at + 1, 0, ...copies);
     persist();
     renderExList();
+    return copies.at(-1).id;
   },
   move: moveExercise,
 };
@@ -1316,7 +1394,8 @@ function restRows(list, place) {
 // - réordonner : au doigt, appui long (sans bouger) puis glisser ; à la souris, on attrape et on tire directement ;
 // - menu (Dupliquer, Supprimer) : au doigt, garder l'appui sans bouger ; à la souris, clic droit ; au clavier, la touche Menu ;
 // - supprimer : au doigt, balayer vers la gauche fait apparaître la corbeille, qu'on touche pour confirmer ;
-//   à la souris, une corbeille apparaît au survol de la carte
+//   balayer plus loin supprime au relâchement (la flèche « annuler » la ramène) ;
+//   sur ordinateur, deux doigts sur le trackpad font de même, et une corbeille apparaît au survol de la carte
 // Chaque rangée (enfant direct de la liste) contient un bouton .swipe-del (et .swipe-dup sur l'accueil) et une face .swipe-face qui se décale.
 let gestureActive = false; // un glisser ou un balayage est en cours : pas de redessin pendant ce temps
 let pressing = false; // un doigt (ou la souris) tient une carte, avant de savoir quel geste ce sera
@@ -1325,10 +1404,17 @@ const DEL_W = 76; // décalage de la carte : la corbeille ronde + un espace qui 
 const SWIPE_FLICK = 16; // un coup sec ouvre la carte s'il a parcouru au moins cette distance, en px
 const SWIPE_SPEED = .25; // … à cette vitesse au relâchement, en px par ms
 const SWIPE_ENOUGH = 28; // plus lentement : la carte s'ouvre (ou se referme) si elle s'est décalée d'au moins cette distance
+const deleteAt = (row) => Math.min(300, row.offsetWidth * .55); // tirée au-delà puis relâchée : supprimée, sans passer par la corbeille
 const DUP_W = 66; // en plus, s'il y a un bouton Dupliquer
 const swipeWidth = (row) => DEL_W + (row.querySelector('.swipe-dup') ? DUP_W : 0);
 // move : durée et courbe du mouvement ; sans rien, la carte est placée aussitôt (elle suit le doigt)
-function setSwipe(row, x, move = '') {
+// far : tirée assez loin pour être supprimée au relâchement ; la corbeille s'étire alors dans toute la place libérée
+function setSwipe(row, x, move = '', far = false) {
+  if (rowRun?.row === row) rowRun.stop(); // elle avançait encore au trackpad
+  paintSwipe(row, x, move, far);
+}
+let rowRun = null; // la carte qui avance au trackpad, image par image
+function paintSwipe(row, x, move, far) {
   const face = row.querySelector('.swipe-face');
   face.style.transition = move ? `transform ${move}` : 'none';
   face.style.transform = x ? `translateX(${x}px)` : '';
@@ -1339,8 +1425,15 @@ function setSwipe(row, x, move = '') {
     b.style.transition = move ? `transform ${move}, opacity ${move}` : 'none';
     b.style.transform = `translateY(-50%) scale(${0.5 + 0.5 * k})`;
     b.style.opacity = k;
+    if (b.matches('.swipe-del')) {
+      if (!move) b.style.transition = 'width .18s cubic-bezier(.2,.8,.2,1)';
+      if (far) row.trashRight ??= parseFloat(getComputedStyle(b).right); // lu une fois, pas à chaque image
+      b.style.width = far ? -x - row.trashRight - 10 + 'px' : '';
+    } else if (far) b.style.opacity = 0;
+    if (!move && !b.matches('.swipe-del')) b.style.transition = 'opacity .15s';
   });
   row.classList.toggle('open', x < 0);
+  row.classList.toggle('far', far);
 }
 // où en est la carte, même en plein mouvement
 const swipeX = (row) => new DOMMatrix(getComputedStyle(row.querySelector('.swipe-face')).transform).m41;
@@ -1370,7 +1463,92 @@ function closeSwiped() {
   catchUp();
   return true;
 }
-function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', drag = true, menu }) {
+// La carte est lâchée, au doigt ou au trackpad : elle s'ouvre, revient, ou est supprimée (remove : elle a été tirée assez loin)
+function releaseSwipe(row, { x, v, moved, wasOpen, remove, place }) { // place : va à sa place d'arrivée (sinon, d'un mouvement simple)
+  if (remove && v < SWIPE_SPEED) { // pas si le doigt repart vers la droite
+    if (swiped === row) swiped = null;
+    remove(row.dataset.id);
+    catchUp();
+    return;
+  }
+  const openW = swipeWidth(row);
+  const open = v < -SWIPE_SPEED && moved < -SWIPE_FLICK ? true
+    : v > SWIPE_SPEED ? false
+    : x < (wasOpen ? -openW + SWIPE_ENOUGH : -SWIPE_ENOUGH);
+  if (place) place(open ? -openW : 0);
+  else setSwipe(row, open ? -openW : 0, open ? OPEN_MOVE : v > SWIPE_SPEED ? FLICK_BACK_MOVE : BACK_MOVE);
+  if (open) swiped = row; else if (swiped === row) swiped = null;
+}
+const removers = new WeakMap(); // liste → ce qui supprime une de ses cartes
+// Au trackpad, la carte suit deux doigts comme elle suit un doigt sur le téléphone (voir l'écouteur wheel).
+// Les distances arrivent par paquets irréguliers : elle avance à chaque image, en lissant, et du geste à sa place d'arrivée
+// c'est un seul mouvement, sans que sa vitesse change d'un coup
+const FAR_WAIT = 110; // le temps de reconnaître l'élan, en ms
+const ROW_FOLLOW = 9; // lissage pendant le geste : juste assez pour les à-coups, la carte reste sous les doigts
+const ROW_GLIDE = 38; // un geste vif : elle ralentit d'elle-même jusqu'à sa place 
+function dragRow(row) {
+  const remove = removers.get(row.parentElement), wasOpen = row === swiped, from = swipeX(row), limit = deleteAt(row);
+  const { style } = row.querySelector('.swipe-face'), run = { row, raf: 0, stop() { cancelAnimationFrame(run.raf); style.willChange = ''; rowRun = null; } };
+  const openW = swipeWidth(row);
+  // boutons découverts : la carte résiste un peu, on sent qu'elle a trouvé sa place ; plus loin, prête à être supprimée, elle rejoint les doigts
+  const eased = (to) => (to < -openW ? -openW + (to + openW) * .55 : to);
+  let raw = from, brisk = false, x = from, goal = from, rate = 0, then = 0, far = false, hold = false, past = 0;
+  if (!wasOpen) closeSwiped();
+  setSwipe(row, from);
+  rowRun?.stop();
+  rowRun = run;
+  style.willChange = 'transform';
+  gestureActive = true;
+  // l'élan amène la carte à sa place, pas au-delà ; brisk : si vite que c'est sans doute déjà lui
+  const flung = () => !wasOpen && !far && ((brisk && raw < -SWIPE_ENOUGH) || (hold && raw < -openW));
+  const target = () => (far ? raw : flung() ? -openW : eased(raw));
+  const step = (now) => {
+    if (!row.isConnected) { run.stop(); return; }
+    const ms = then ? Math.min(50, now - then) : 16, slow = flung() ? ROW_GLIDE : goal < -openW && Math.abs(goal - x) > 30 ? 24 : ROW_FOLLOW; // plus doux s'il faut rattraper les doigts
+    if (ms < 1) { run.raf = requestAnimationFrame(step); return; } // deux fois la même image
+    const gap = x - goal, pull = (rate + gap / slow) * ms, fade = Math.exp(-ms / slow);
+    then = now;
+    x = goal + (gap + pull) * fade;
+    rate = (rate - pull / slow) * fade;
+    if (x > 0) { x = 0; rate = 0; }
+    const there = !(past && !far && !hold) && Math.abs(goal - x) < .3 && Math.abs(rate) < .02;
+    if (there) { x = goal; rate = 0; then = 0; }
+    // la corbeille ne s'étire que si lâcher supprimerait vraiment : les doigts sont restés au-delà un instant, ce n'est pas l'élan
+    const over = !!remove && raw < -limit + (far ? 12 : 0);
+    past = over ? past || now : 0;
+    far = over && (far || !hold) && now - past > FAR_WAIT;
+    goal = target();
+    paintSwipe(row, x, '', far);
+    run.raf = there ? 0 : requestAnimationFrame(step);
+  };
+  const go = (to) => { goal = to; run.raf ||= requestAnimationFrame(step); };
+  return {
+    width: Infinity, // rien à atteindre : on attend que les doigts se lèvent
+    shown: () => x,
+    far: () => !!remove && raw < -limit,
+    // lift : où étaient les doigts, s'ils viennent sans doute de se lever
+    follow(dx, lift, v) {
+      brisk = v < -1.2;
+      raw = Math.min(0, from + dx);
+      hold = !!lift;
+      go(target());
+    },
+    // lift : où étaient les doigts en se levant ; l'élan qui suit ne supprime jamais rien
+    settle(speed, lift) {
+      gestureActive = false;
+      const at = lift ? Math.min(0, from + lift.x) : raw, gone = remove && at < -limit;
+      if (gone) setSwipe(row, x, '', true);
+      releaseSwipe(row, { x: at, v: lift ? lift.v : speed, moved: at - from, wasOpen, remove: gone ? remove : null, place: gone ? undefined : (to) => {
+        // elle garde sa vitesse, ralentit et se pose franchement, sans dépasser ni ramper jusqu'au dernier pixel
+        const left = to - x, ms = Math.round(Math.min(260, 130 + Math.abs(left))), start = Math.max(2, Math.min(3, left ? rate * ms / left : 0)) / 3;
+        setSwipe(row, to, calmMotion() ? '' : `${ms}ms cubic-bezier(.333,${start.toFixed(3)},.667,1) -16ms`); // -16 : pas d'image sur place
+      } });
+      catchUp();
+    },
+  };
+}
+function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', drag = true, menu, remove }) {
+  removers.set(list, remove);
   let suppressClick = false;
   const muteClick = (ms = 50) => { suppressClick = true; setTimeout(() => { suppressClick = false; }, ms); };
   list.addEventListener('pointerdown', (e) => {
@@ -1380,10 +1558,10 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
     const x0 = e.clientX, y0 = e.clientY;
     const mouse = e.pointerType === 'mouse';
     const wasOpen = row === swiped; // au doigt seulement : la souris l'a déjà refermée
-    if (e.target.closest(ignore) && !wasOpen) return;
-    const openW = swipeWidth(row);
+    const onPlay = !mouse && !!e.target.closest('.play-btn'); // au bord de la carte : on peut la balayer de là, mais garder l'appui sur ▶ reste un simple toucher
+    if (e.target.closest(ignore) && !wasOpen && !onPlay) return;
     const canDrag = drag && list.children.length > 1;
-    let lastX = x0, lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0;
+    let lastX = x0, lastY = y0, swiping = false, x = 0, fromX = 0, grabX = x0, timer = 0, far = false;
     const speed = speedometer();
     speed.add(x0);
     // une autre carte est balayée : ce toucher sert seulement à la refermer
@@ -1436,23 +1614,19 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       gestureActive = false;
       muteClick();
       // un coup sec décide du côté ; sinon, la distance : assez tirée, la carte s'ouvre (ou se referme), sinon elle revient
-      const v = ev.type === 'pointerup' ? speed.get() : 0, moved = ev.clientX - x0;
-      const open = v < -SWIPE_SPEED && moved < -SWIPE_FLICK ? true
-        : v > SWIPE_SPEED ? false
-        : x < (wasOpen ? -openW + SWIPE_ENOUGH : -SWIPE_ENOUGH);
-      setSwipe(row, open ? -openW : 0, open ? OPEN_MOVE : v > SWIPE_SPEED ? FLICK_BACK_MOVE : BACK_MOVE);
-      if (open) swiped = row; else if (swiped === row) swiped = null;
+      const up = ev.type === 'pointerup';
+      releaseSwipe(row, { x, v: up ? speed.get() : 0, moved: ev.clientX - x0, wasOpen, remove: far && up ? remove : null });
     };
     const watch = (ev) => {
       lastX = ev.clientX; lastY = ev.clientY;
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (swiping) {
-        // la carte suit le doigt, avec un peu de résistance au-delà des boutons
         speed.add(ev.clientX);
-        x = fromX + ev.clientX - grabX;
-        if (x < -openW) x = -openW + (x + openW) / 3;
-        x = Math.min(0, x);
-        setSwipe(row, x);
+        x = Math.min(0, fromX + ev.clientX - grabX);
+        const was = far;
+        far = !!remove && x < -deleteAt(row) + (was ? 12 : 0); // un peu de marge : elle n'hésite pas à la limite
+        if (far !== was) navigator.vibrate?.(far ? 15 : 8);
+        setSwipe(row, x, '', far);
         return;
       }
       if (Math.hypot(dx, dy) <= (mouse ? 5 : 8)) return;
@@ -1468,7 +1642,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
       } else { cancel(); if (wasOpen) closeSwiped(); }
     };
     pressing = true;
-    if (!wasOpen && (canDrag || menu)) timer = setTimeout(begin, canDrag ? LIFT_WAIT : MENU_WAIT);
+    if (!wasOpen && !onPlay && (canDrag || menu)) timer = setTimeout(begin, canDrag ? LIFT_WAIT : MENU_WAIT);
     window.addEventListener('pointermove', watch);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -1609,7 +1783,11 @@ const cardMenu = (id, { copy, remove }) => [
    la poignée ≡ déplace la carte tout de suite (au clavier : ↑ et ↓). Pour en cocher plusieurs à la suite : glisser sur les ronds,
    ou Maj + clic (au clavier : Maj + Espace). Le reste de la page attend.
    Fermer : la croix, un toucher dans le vide, le retour du téléphone, ou Échap (qui décoche d'abord, s'il y a de quoi). */
-let selecting = null; // { list, ids, from (la dernière carte cochée ou décochée, d'où part une suite), actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+let selecting = null; // { list, ids, from (la dernière carte cochée ou décochée, d'où part une suite), end (où la suite s'arrête), actions, behind (ce qui attend), ui (barre du haut et boutons du bas) }
+function editPage() {
+  if (onHome()) startSelect($('.list'), homeActions);
+  else if (draft?.exercises.length) startSelect($('#ex-list'), exActions);
+}
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
   closeSwiped();
@@ -1698,6 +1876,7 @@ function pickRow(id) {
   const { ids } = selecting;
   if (!ids.delete(id)) ids.add(id);
   selecting.from = { id, on: ids.has(id), base: new Set(ids) };
+  selecting.end = id;
   updateSelect();
 }
 function pickAll(on) {
@@ -1713,11 +1892,42 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (!gestureActive) pickAll(true);
 });
+// Ctrl (ou Cmd) + C : retenir les cartes cochées ; + V : les coller sous la dernière cochée, sinon sous ce que l'on vient de
+// copier ou de coller, sinon à la fin. Des exercices se collent aussi dans un autre entraînement, sans passer par Modifier
+let clip = null; // { actions, items, last (la carte sous laquelle coller) }
+document.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if ((k !== 'c' && k !== 'v') || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.target.matches?.('input, textarea')) return;
+  if (P || layers() > (selecting ? 1 : 0) || pop || gestureActive) return;
+  if (k === 'c') {
+    if (!selecting?.ids.size) return;
+    e.preventDefault();
+    const { actions, ids, list, ui: [head] } = selecting, items = actions.take(ids);
+    clip = { actions, items, last: items.at(-1).id };
+    // rien d'autre ne change à l'écran : le titre le dit un instant, et les ronds cochés réagissent
+    const title = $('.title-sm', head);
+    title.textContent = t('copied', { n: items.length });
+    play(title, [{ opacity: 0 }, {}], 200, 'ease-out');
+    for (const el of list.querySelectorAll('.picked .pick')) play(el, [{}, { transform: 'scale(1.2)' }, {}], 260, 'ease-out');
+    const now = selecting;
+    setTimeout(() => { if (selecting === now) updateSelect(); }, 1400);
+    return;
+  }
+  const actions = onHome() ? homeActions : draft && $('#ex-list') ? exActions : null;
+  if (!clip || clip.actions !== actions || e.repeat) return;
+  e.preventDefault();
+  const under = selecting?.ids.size ? [...selecting.list.children].filter((row) => selecting.ids.has(row.dataset.id)).at(-1).dataset.id : clip.last;
+  endSelect();
+  closeSwiped();
+  clip.last = actions.paste(clip.items, under);
+  cardOf(clip.last)?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
+});
 // De la dernière carte touchée jusqu'à celle-ci : toutes pareilles, les autres comme avant
 function pickUpTo(id) {
   const { list, ids, from } = selecting, all = [...list.children].map((row) => row.dataset.id);
   const a = all.indexOf(from?.id), b = all.indexOf(id);
   if (a < 0 || b < 0) { pickRow(id); return; }
+  selecting.end = id;
   ids.clear();
   for (const x of from.base) ids.add(x);
   for (const x of all.slice(Math.min(a, b), Math.max(a, b) + 1)) if (from.on) ids.add(x); else ids.delete(x);
@@ -2138,7 +2348,7 @@ function drawSessions({ keep = false } = {}) {
   } else app.innerHTML = html;
 
   if (changed) slideViz(old, bottom, gone);
-  if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false, menu: (id) => cardMenu(id, { remove: () => deleteSession(cardOf(id)) }) });
+  if (rows && unit !== 'year') enableRowGestures($('.s-list'), { drag: false, menu: (id) => cardMenu(id, { remove: () => deleteSession(cardOf(id)) }), remove: (id) => deleteSession(cardOf(id)) });
   app.onclick = (e) => {
     if (navClick(e.target)) return;
     const del = e.target.closest('[data-del-session]');
@@ -2379,14 +2589,17 @@ app.addEventListener('pointerdown', (e) => {
   window.addEventListener('pointercancel', end);
 });
 
-/* Le trackpad, au plus près du doigt : la période le suit, attend s'il s'arrête, peut revenir, et les mêmes règles
+/* Le trackpad, au plus près du doigt : la période de l'historique, ou une carte (voir dragRow), le suit, attend s'il s'arrête, peut revenir, et les mêmes règles
    décident quand on lâche. Mais le navigateur n'envoie que du défilement (wheel), sans dire quand les doigts se lèvent.
    On le reconnaît à l'élan, qui ralentit régulièrement (des doigts qui freinent le font plus vite, ou par à-coups), sinon
    à un silence. La décision se prend sur l'instant où l'élan a commencé, et ce qu'il en reste est ignoré. */
 const PAN_HOLD = 220;  // sans élan : silence après lequel les doigts sont considérés comme levés, en ms
+const PAN_ROW = 70;   // une carte : elle se place plus vite, et peut toujours être reprise
+const PAN_FAR = 300;   // … et avant de supprimer une carte : le temps d'hésiter sans lever les doigts
 const PAN_QUIET = 140; // silence qui termine l'élan
 const COAST = [.6, .98]; // d'une mesure à l'autre, l'élan garde cette part de sa vitesse
 let coastEnd = -1e4; // fin du dernier élan
+let rowEnd = -1e4; // dernière carte lâchée sur un silence : les restes d'élan ne la reprennent pas en chemin
 let pan = null; // geste en cours : { axis, dx, dy, drag, x, lift, … }, puis { doneAt, low, rising } une fois lâché
 // vitesse des deux derniers événements ensemble (un seul est trop irrégulier) ; rien entre deux mesures
 function panSpeed(dx, now) {
@@ -2403,12 +2616,13 @@ function dropPan(speed, coasting, now) {
 function endPan() {
   clearTimeout(pan.timer);
   if (pan.doneAt) coastEnd = performance.now();
+  else if (pan.row && pan.drag) rowEnd = performance.now();
   if (pan.drag) dropPan(0, pan.coast >= 3, 0); // un élan trop court pour être reconnu avant
   pan = null;
 }
 app.addEventListener('wheel', (e) => {
   // pincer, ou se déplacer dans la page agrandie : au navigateur ; Maj + molette aussi
-  if (location.hash !== '#/sessions' || e.ctrlKey || e.shiftKey || window.visualViewport?.scale > 1.01) return;
+  if (e.ctrlKey || e.shiftKey || window.visualViewport?.scale > 1.01) return;
   if (gestureActive && !pan) return; // un doigt ou la souris tient déjà quelque chose
   const unit = e.deltaMode ? 16 : 1, dx = -e.deltaX * unit, dy = e.deltaY * unit; // dx > 0 : les doigts vont vers la droite
   const now = e.timeStamp;
@@ -2423,14 +2637,17 @@ app.addEventListener('wheel', (e) => {
     }
   }
   if (!pan) {
-    if (!e.target.closest('.s-viz, .s-nav, .s-sum')) return;
+    const row = e.target.closest('.swipe-face')?.parentElement;
+    if (row ? selecting || row.inert || !removers.get(row.parentElement) || row.querySelector('input:focus') : !e.target.closest('.s-viz, .s-nav, .s-sum')) return;
     // les derniers soubresauts d'un élan ne sont pas un geste
-    if (now - coastEnd < 600 && Math.abs(dx) < 4 && Math.abs(dx) > Math.abs(dy)) { e.preventDefault(); return; }
-    pan = { axis: '', dx: 0, dy: 0, drag: null, x: 0, start: 0, v: 0, coast: 0, lift: { x: 0, v: 0 }, sum: 0, count: 0, t: now - 16, timer: 0, doneAt: 0, low: 0 };
+    if ((now - coastEnd < 600 || (row && now - rowEnd < 300)) && Math.abs(dx) < 4 && Math.abs(dx) > Math.abs(dy)) { e.preventDefault(); return; }
+    pan = { row, axis: '', dx: 0, dy: 0, drag: null, x: 0, start: 0, v: 0, coast: 0, lift: { x: 0, v: 0 }, sum: 0, count: 0, t: now - 16, timer: 0, doneAt: 0, low: 0 };
   }
   clearTimeout(pan.timer);
-  pan.timer = setTimeout(endPan, pan.doneAt ? PAN_QUIET : PAN_HOLD);
+  pan.timer = setTimeout(endPan, pan.doneAt ? PAN_QUIET : pan.row ? PAN_ROW : PAN_HOLD);
   if (pan.axis === 'y') return;
+  // une carte fermée n'a rien à droite : au navigateur, qui revient peut-être à la page d'avant
+  if (pan.row && !pan.axis && pan.row !== swiped && pan.dx + dx > 0 && Math.abs(dx) > Math.abs(dy)) { pan.axis = 'y'; return; }
   if (pan.axis === 'x' || Math.abs(dx) > Math.abs(dy)) e.preventDefault(); // pas de retour à la page d'avant
   if (pan.doneAt) return;
   pan.dx += dx; pan.dy += dy;
@@ -2438,12 +2655,13 @@ app.addEventListener('wheel', (e) => {
   if (!pan.axis) {
     if (Math.max(Math.abs(pan.dx), Math.abs(pan.dy)) < 6) return;
     pan.axis = Math.abs(pan.dx) > Math.abs(pan.dy) ? 'x' : 'y';
-    if (pan.axis === 'y') return;
-    pan.drag = dragPeriod();
+    if (pan.axis === 'y') { if (pan.row) closeSwiped(); return; }
+    pan.drag = pan.row ? dragRow(pan.row) : dragPeriod();
     pan.start = Math.sign(pan.dx) * 6; // comme au doigt : elle part de sa place, sans sauter
   }
   pan.x = pan.dx - pan.start;
-  pan.drag.follow(pan.x);
+  pan.drag.follow(pan.x, pan.coast >= 2 ? pan.lift : null, pan.v);
+  if (pan.drag.far?.()) { clearTimeout(pan.timer); pan.timer = setTimeout(endPan, PAN_FAR); }
   if (v === null) return;
   const kept = pan.v ? v / pan.v : 0;
   pan.v = v;
@@ -3582,8 +3800,7 @@ function setSyncState(s) {
   const el = document.querySelector('.sync-line');
   if (el) el.innerHTML = syncLabel();
   document.querySelector('.menu-dot')?.classList.toggle('err', s === 'error');
-  const dot = document.querySelector('.signed-in .dot');
-  if (dot) { dot.classList.toggle('err', s === 'error'); dot.classList.toggle('ok', s !== 'error'); }
+  document.querySelector('.signed-in .dot')?.classList.toggle('err', s === 'error');
 }
 // Rien n'est affiché quand tout va bien : seul un échec de synchronisation est signalé.
 function syncLabel() {
@@ -3653,7 +3870,7 @@ function renderAccount() {
   } else if (user && !acct.finishing) {
     body = `
       ${head('yourAccount')}
-      <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : 'ok'}"></i><span>${t('signedInAs', { email: esc(user.email) })}</span></p>
+      <p class="muted signed-in"><i class="dot ${syncState === 'error' ? 'err' : ''}"></i><span>${t('signedInAs', { email: esc(user.email) })}</span></p>
       <p class="sync-line">${syncLabel()}</p>
       <button class="btn" data-signout ${busy ? 'disabled' : ''}>${t('signOut')}</button>
       ${err}

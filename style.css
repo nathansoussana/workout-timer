@@ -180,7 +180,7 @@ svg { display: block; }
 html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .swipe-btn {
   /* boutons ronds, séparés de la carte par un espace */
-  position: absolute; top: 50%; right: 4px; width: 56px; height: 56px; border-radius: 50%;
+  position: absolute; top: 50%; right: 4px; width: 56px; height: 56px; border-radius: 28px;
   transform: translateY(-50%) scale(.5); opacity: 0;
   background: var(--danger); color: #fff;
   display: grid; place-items: center;
@@ -200,6 +200,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @media (hover: hover) and (pointer: fine) {
   .hover-trash { display: grid !important; opacity: 0; transition: opacity .15s; }
   .swipe-face:hover .hover-trash, .hover-trash:focus-visible { opacity: 1; }
+  .open .hover-trash { opacity: 0 !important; pointer-events: none; } /* les boutons du balayage sont là */
   .hover-trash:hover { color: var(--danger) !important; }
   .hover-dup:hover { color: var(--text) !important; }
   .w-card .hover-dup { margin-right: -10px; }
@@ -682,13 +683,12 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 }
 
 /* ---------- Compte ---------- */
-.acct-btn { position: relative; color: var(--muted); }
-.acct-btn.on { color: var(--text); }
-.acct-btn.on::after {
+.acct-btn { position: relative; }
+/* aucun point quand tout va bien ; rouge : la synchronisation échoue */
+.acct-btn.on.err::after {
   content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
-  background: var(--work); box-shadow: 0 0 0 2px var(--card);
+  background: var(--danger); box-shadow: 0 0 0 2px var(--card);
 }
-.acct-btn.on.err::after { background: var(--danger); }
 /* déconnecté sans l'avoir demandé ici : point orange, pour ne pas ressembler à « pas de compte » */
 .acct-btn.lost::after {
   content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
@@ -697,8 +697,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .dot.lost { background: var(--warn); }
 .session-lost { color: var(--text); font-weight: 600; margin-bottom: 20px; }
 .dot.err { background: var(--danger); }
-/* même point que sur l'icône du compte : vert connecté, rouge si la synchronisation échoue */
-.dot.ok { background: var(--work); }
+.signed-in .dot:not(.err) { display: none; }
 /* ligne précédée d'un voyant : sur deux lignes, le texte reste aligné à droite du voyant */
 .signed-in, .session-lost { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
 .signed-in span { min-width: 0; overflow-wrap: anywhere; } /* adresse très longue */
@@ -865,4 +864,31 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* « Réduire les animations » : tout est immédiat, dans toute l'app (les animations finissent quand même, l'app attend leur fin) */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
+}
+
+/* ---------- Survol à la souris ----------
+   Une nuance à peine visible sur les boutons, rien de plus : les cartes montrent déjà leurs icônes, les champs ont leur curseur.
+   Jamais au doigt, où le survol resterait collé après un toucher. */
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn, .btn, .fab, .play-btn, .swipe-btn, .add-pause, .add-row button, .link-btn, .forgot-link, .seg-ctl button, .grip,
+  .ex-item .del, .ex-time .ex-dur, .stepper button, .rc-step button { transition: background-color .15s, color .15s, transform .12s; }
+  .steps button { transition: opacity .2s, background-color .15s; }
+  .hover-trash, .w-card .hover-trash, .ex-item .hover-trash, .s-item .hover-trash { transition: opacity .15s, background-color .15s, color .15s; }
+
+  .icon-btn:where(:not(:disabled, .hover-trash)):hover { background: color-mix(in srgb, var(--text) 5%, var(--card)); }
+  :is(.p-top, .p-ctrl) .icon-btn:where(:not(.pp)):hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+  .sheet-head .icon-btn:hover, .steps button:not(:disabled):hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .btn:where(:not(:disabled)):hover, :is(.stepper, .rc-step, .add-row, .ex-time.open) button:not(:disabled, .ex-dur):hover { background: color-mix(in srgb, var(--text) 5%, var(--card2)); }
+  .btn.primary:not(:disabled):hover, .play-btn:not(:disabled):hover { background: color-mix(in srgb, var(--text) 7%, var(--work)); }
+  .btn.danger:not(:disabled):hover, .swipe-del:hover { background: color-mix(in srgb, var(--text) 7%, var(--danger)); }
+  .swipe-dup:hover { background: color-mix(in srgb, var(--muted) 46%, var(--bg)); }
+  .fab:hover, .p-ctrl .pp:hover, .ov-back:hover { background: color-mix(in srgb, var(--bg) 8%, var(--text)); }
+  .add-pause:hover { background: color-mix(in srgb, var(--rest) 14%, transparent); }
+  .s-days .on:hover b, button:hover > .s-bar i { background: color-mix(in srgb, var(--text) 10%, var(--day)); }
+
+  .grip:hover, .seg-ctl button:hover, .link-btn:not(:disabled, .danger-link):hover, .forgot-link:hover, .ex-time:not(.own) .ex-dur:hover { color: var(--text); }
+  .pause-item .ex-time .ex-dur:hover { color: var(--rest); }
+  .menu-row { position: relative; }
+  .menu-row::before { content: ''; position: absolute; inset: 4px -10px; border-radius: 12px; pointer-events: none; transition: background-color .15s; }
+  .menu-row:hover::before { background: color-mix(in srgb, var(--text) 4%, transparent); }
 }

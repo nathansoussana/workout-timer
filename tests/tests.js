@@ -377,6 +377,405 @@ module.exports = {
     await a.tap(card(2) + ' [data-play]');
     ok(await a.inPlayer());
   } },
+  'account: no dot when all is well, a red one when the sync fails': { async run(a) {
+    const cloud = new Cloud();
+    await a.open({ edit: false, cloud });
+    await a.sync();
+    const dot = () => a.get(() => { const s = getComputedStyle(document.querySelector('.acct-btn'), '::after'); return s.content === 'none' ? '' : s.backgroundColor; });
+    eq(await dot(), '');
+    await a.tap('[data-account]');
+    await a.tap('[data-page=account]');
+    eq(await a.page.locator('.signed-in .dot').isVisible(), false);
+    await a.get(() => setSyncState('error'));
+    eq(await a.page.locator('.signed-in .dot').isVisible(), true);
+    ok(/^rgb\(2\d\d, \d\d, \d\d\)$/.test(await dot()));
+  } },
+  'trackpad: two fingers swipe a card, its buttons work, and far enough deletes it': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    // rend si le navigateur garde la main sur le premier événement (retour à la page d'avant, défilement)
+    const wheel = (sel, l) => a.get(({ s, d }) => {
+      let at = performance.now(), free = null;
+      for (const [x, y] of d) {
+        const e = new WheelEvent('wheel', { deltaX: -x, deltaY: y, bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'timeStamp', { value: at += 16 });
+        document.querySelector(s).dispatchEvent(e);
+        free ??= !e.defaultPrevented;
+      }
+      return free;
+    }, { s: sel, d: l.map((d) => [].concat(d, 0).slice(0, 2)) });
+    const left = (n, by = 20) => Array(n).fill(-by), h2 = (n) => card(n) + ' h2';
+    // un peu : les boutons apparaissent, et restent
+    eq(await wheel(h2(1), left(5)), false);
+    await a.wait(700);
+    ok(await a.isSwiped());
+    eq(await order(a), 'a,b,c');
+    await a.tap(card(1) + ' .swipe-dup');
+    await a.wait(400);
+    eq((await a.saved()).length, 4);
+    await a.tap('[data-undo]');
+    await a.wait(300);
+    // vers la droite, elle se referme ; fermée, le geste revient au navigateur
+    await wheel(h2(1), left(5));
+    await a.wait(700);
+    eq(await wheel(h2(1), [20, 20, 20, 20, 20]), false);
+    await a.wait(700);
+    eq(await a.isSwiped(), false);
+    eq(await wheel(h2(1), [20, 20, 20]), true);
+    await a.wait(300);
+    // défiler ne balaie rien
+    eq(await wheel(h2(1), [[-3, 40], [-8, 60], [-30, 60]]), true);
+    await a.wait(300);
+    eq(await a.count(OPEN), 0);
+    // un coup sec : l'élan a beau aller loin, il ne supprime rien
+    await wheel(h2(1), [-10, -30, -40, ...coast(37).map((d) => -d)]);
+    await a.wait(800);
+    ok(await a.isSwiped());
+    eq(await order(a), 'a,b,c');
+    await a.tap('h1');
+    await a.wait(300);
+    eq(await a.isSwiped(), false);
+    // loin : la corbeille s'étire, on peut encore revenir
+    await wheel(h2(1), left(20));
+    await a.wait(250);
+    eq(await a.count('.far'), 1);
+    eq((await a.saved()).length, 3, 'not before the fingers have left');
+    await wheel(h2(1), [20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20]);
+    await a.wait(100);
+    eq(await a.count('.far'), 0);
+    await a.wait(700);
+    eq(await order(a), 'a,b,c');
+    await a.tap('h1');
+    await a.wait(300);
+    // loin, puis lâchée : supprimée, et annulable
+    await wheel(h2(1), left(20));
+    await a.wait(1100);
+    eq(await order(a), 'b,c');
+    await a.tap('[data-undo]');
+    await a.wait(300);
+    eq(await order(a), 'a,b,c');
+    // un exercice ; rien en mode Modifier
+    await a.tap(h2(1));
+    await a.wait(300);
+    await wheel(dur(1), left(20));
+    await a.wait(1100);
+    eq(await exNames(a), 'P,Burpees');
+    await dots(a, 'Modifier les exercices');
+    await a.wait(300);
+    await wheel(row(1) + ' .swipe-face', left(20));
+    await a.wait(700);
+    eq(await exNames(a), 'P,Burpees');
+  } },
+  'trackpad: the card moves at every frame, without jumping, and a flick does not overshoot': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    // des distances par paquets irréguliers, puis l'élan ; on relève la place de la carte à chaque image
+    const seen = await a.get(async (l) => {
+      const face = document.querySelector('.w-row .swipe-face'), out = [];
+      let at = performance.now(), on = true;
+      const look = () => { out.push(swipeX(face.parentElement)); if (on) requestAnimationFrame(look); };
+      requestAnimationFrame(look);
+      for (const d of l) {
+        const e = new WheelEvent('wheel', { deltaX: d, bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'timeStamp', { value: at += 16 });
+        face.dispatchEvent(e);
+        await new Promise((r) => { setTimeout(r, 16); });
+      }
+      await new Promise((r) => { setTimeout(r, 900); });
+      on = false;
+      return out;
+    }, [6, 0, 24, 4, 30, 8, 28, ...coast(26)]);
+    const end = seen.at(-1);
+    eq(Math.round(end), -142);
+    ok(Math.min(...seen) > end - 25, 'overshoot ' + Math.min(...seen));
+    eq(await a.count('.far'), 0);
+    ok(await a.isSwiped());
+    eq(await a.get(() => [rowRun, gestureActive, document.querySelector('.w-row .swipe-face').style.willChange].join('|')), '|false|');
+  } },
+  'trackpad: the card settles once and for all, what is left of the momentum does not take it back': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const seen = await a.get(async () => {
+      const face = document.querySelector('.w-row .swipe-face'), out = [], wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+      let on = true;
+      const look = () => { out.push(swipeX(face.parentElement)); if (on) requestAnimationFrame(look); };
+      requestAnimationFrame(look);
+      for (const [x, ms] of [[4], [10], [16], [18], [14], [9], [5, 90], [3, 40], [3, 40], [3, 40], [2, 40], [1]]) {
+        face.dispatchEvent(new WheelEvent('wheel', { deltaX: x, bubbles: true, cancelable: true }));
+        await wait(ms || 16);
+      }
+      await wait(600);
+      on = false;
+      return out;
+    });
+    eq(seen.at(-1), -142);
+    // toujours dans le même sens, à un demi-pixel près
+    ok(seen.every((x, i) => !i || x < seen[i - 1] + .5), 'back and forth ' + seen.map(Math.round));
+  } },
+  'trackpad: the trash only stretches when letting go would delete': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    // rend si la corbeille s'est étirée, ne serait-ce qu'une image, et ce qui reste
+    const go = async (l) => {
+      const far = await a.get(async (d) => {
+        const row = document.querySelector('.w-row');
+        let at = performance.now(), on = true, seen = false;
+        const look = () => { seen ||= row.matches('.far') && !row.inert; if (on) requestAnimationFrame(look); };
+        requestAnimationFrame(look);
+        for (const x of d) {
+          const e = new WheelEvent('wheel', { deltaX: x, bubbles: true, cancelable: true });
+          Object.defineProperty(e, 'timeStamp', { value: at += 16 });
+          row.querySelector('.swipe-face').dispatchEvent(e);
+          await new Promise((r) => { setTimeout(r, 16); });
+        }
+        await new Promise((r) => { setTimeout(r, 1100); });
+        on = false;
+        return seen;
+      }, l);
+      const n = (await a.saved()).length;
+      await a.get(() => closeSwiped());
+      await a.wait(400);
+      return `${far} ${n}`;
+    };
+    for (const v of [30, 45, 60]) eq(await go([10, 25, v, v, ...coast(v * .93)]), 'false 3', 'flick ' + v);
+    eq(await go(Array(14).fill(18)), 'false 3', 'not far enough');
+    eq(await go(Array(24).fill(16)), 'true 2', 'far enough');
+  } },
+  'keyboard: N, E, arrows, Delete and Ctrl + Enter': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const at = () => a.get(() => { const el = document.activeElement, row = el.closest('.w-row, .ex-row'); return row ? [...row.parentElement.children].indexOf(row) + 1 + ' ' + el.classList[0] : ''; });
+    await a.key('ArrowDown');
+    eq(await at(), '1 info');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    eq(await at(), '3 info');
+    await a.key('ArrowUp');
+    eq(await at(), '2 info');
+    // E : Modifier, puis en sortir
+    await a.key('e');
+    eq(await a.count('.selecting'), 1);
+    eq(await at(), '1 pick');
+    await a.key('n');
+    await a.key('Delete');
+    eq(await order(a), 'a,b,c', 'nothing is checked');
+    await a.key('ArrowDown');
+    await a.key(' ');
+    await a.key('e');
+    eq(await a.count('.selecting'), 0);
+    await a.wait(300);
+    await a.key('e');
+    await a.key('ArrowDown');
+    await a.key(' ');
+    await a.key('Backspace');
+    await a.wait(500);
+    eq(await order(a), 'a,c');
+    eq(await a.count('.selecting'), 0);
+    await a.key('Control+z');
+    await a.wait(300);
+    eq(await order(a), 'a,b,c');
+    // rien quand un panneau est ouvert
+    await a.tap('[data-account]');
+    await a.key('n');
+    await a.key('e');
+    eq(await a.get(() => onHome() && !selecting), true);
+    await a.key('Escape');
+    await a.wait(400);
+    // N : un nouvel entraînement ; ensuite, les lettres s'écrivent
+    await a.key('n');
+    await a.wait(300);
+    eq(await a.get(() => location.hash), '#/edit/new');
+    eq(await a.page.inputValue('#w-name'), '');
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), false, 'nothing to start');
+    await a.tap('#w-name');
+    await a.type('ne');
+    eq(await a.page.inputValue('#w-name'), 'ne');
+    await a.tap('#add-input');
+    await a.type('Fentes');
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), true);
+    eq((await a.saved())[0].exercises.map((x) => x.name).join(), 'Fentes');
+  } },
+  'select: Shift + arrows check the cards on the way, going back unchecks them': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout({ exercises: ['A', 'B', 'C', 'D', 'E'].map((n) => ex(n)) })] });
+    await dots(a, 'Modifier les exercices');
+    const on = () => a.get(() => [...document.querySelectorAll('.ex-row')].map((r) => (r.matches('.picked') ? 1 : 0)).join(''));
+    const press = async (k, want) => { await a.key(k); eq(await on(), want, k); };
+    await press('Shift+ArrowDown', '10000');
+    await press('Shift+ArrowDown', '11000');
+    await press('Shift+ArrowDown', '11100');
+    await press('Shift+ArrowUp', '11000');
+    await press('Shift+ArrowUp', '10000');
+    // sans Maj, on se déplace sans rien changer ; la suite repart de là et garde le reste
+    await press('ArrowDown', '10000');
+    await press('ArrowDown', '10000');
+    await press('Shift+ArrowDown', '10100');
+    await press('Shift+ArrowDown', '10110');
+    await press('Shift+ArrowDown', '10111');
+    await press('Shift+ArrowDown', '10111');
+    await press('Shift+ArrowUp', '10110');
+    // depuis une carte cochée à la souris
+    await a.key('Escape');
+    await a.tap(row(3) + ' .pick');
+    await a.get(() => document.activeElement.blur());
+    await press('Shift+ArrowUp', '01100');
+    eq(await a.count('.selecting'), 1);
+    // l'ordre n'a pas changé ; hors du mode, Maj + flèche ne fait rien
+    eq(await exNames(a), 'A,B,C,D,E');
+    await a.key('e');
+    await a.wait(300);
+    await a.key('Shift+ArrowDown');
+    eq(await a.count('.picked'), 0);
+  } },
+  'keyboard: arrows in a workout go through exercises and breaks': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.get(() => document.activeElement.blur());
+    const at = () => a.get(() => { const el = document.activeElement, row = el.closest('.ex-row'); return row ? [...row.parentElement.children].indexOf(row) + 1 + ' ' + el.classList[0] : ''; });
+    for (const want of ['1 ex-name', '2 ex-dur', '3 ex-dur']) { await a.key('ArrowDown'); eq(await at(), want); }
+    await a.key('Meta+Enter');
+    eq(await a.inPlayer(), true);
+  } },
+  'hover: what can be clicked reacts to the mouse, what cannot does not': { only: 'mouse', async run(a) {
+    const bg = (sel) => a.page.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const reacts = async (sel) => {
+      await a.page.mouse.move(1, 1);
+      await a.wait(250);
+      const rest = await bg(sel);
+      await a.page.locator(sel).first().hover({ force: true });
+      await a.wait(250);
+      return await bg(sel) !== rest;
+    };
+    await a.open({ workouts: two, edit: false });
+    for (const sel of ['.play-btn', '.fab', '[data-account]', '[data-more]']) eq(await reacts(sel), true, sel);
+    eq(await reacts('[data-undo]'), false, 'nothing to undo');
+    eq(await reacts('.w-card'), false, 'its icons are enough');
+    await a.tap(card(1) + ' h2');
+    await a.wait(300);
+    for (const sel of ['[data-back]', PLUS, '[data-rounds="1"]', '.add-pause', '.add-row [type=submit]', '.bottom-bar .btn']) eq(await reacts(sel), true, sel);
+    eq(await reacts('[data-rounds="-1"]:disabled, .stepper'), false, 'not a button');
+  } },
+  'select: Ctrl + C then Ctrl + V copies the checked cards, even into another workout': { only: 'mouse', async run(a) {
+    await a.open({ workouts: two });
+    const pick = (n) => a.tap(row(n) + ' .pick');
+    // rien de coché, rien de copié : rien à coller
+    await a.key('Control+v');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    await dots(a, 'Modifier les exercices');
+    await a.key('Control+c');
+    await a.key('Control+v');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    await pick(1);
+    await pick(2);
+    await a.key('Control+c');
+    eq(await a.text('.select-head .title-sm'), '2 copiés');
+    await a.wait(1600);
+    eq(await a.text('.select-head .title-sm'), '2 sélectionnés');
+    await a.key('Meta+v');
+    eq(await exNames(a), 'Squats,P,Squats,P,Burpees');
+    eq(await a.count('.selecting'), 0);
+    eq(await a.get(() => new Set(draft.exercises.map((x) => x.id)).size), 5);
+    // encore : sous ce que l'on vient de coller ; tout s'annule
+    await a.key('Control+v');
+    eq(await exNames(a), 'Squats,P,Squats,P,Squats,P,Burpees');
+    await a.key('Control+z');
+    await a.key('Control+z');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    // dans un champ, coller reste coller du texte
+    await a.tap('#add-input');
+    await a.key('Control+v');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    // sur l'accueil, des exercices ne se collent pas ; dans un autre entraînement, oui, à la fin
+    await a.key('Escape');
+    if (!(await a.get(() => onHome()))) await a.tap('[data-back]');
+    await a.wait(300);
+    await a.key('Control+v');
+    eq((await a.saved()).length, 2);
+    await a.tap(card(2) + ' h2');
+    await a.wait(300);
+    const was = await exNames(a);
+    await a.key('Control+v');
+    eq(await exNames(a), was + ',Squats,P');
+    // des entraînements, sous celui qui est coché
+    await a.tap('[data-back]');
+    await a.wait(300);
+    await dots(a, 'Modifier les entraînements');
+    await a.tap(card(1) + ' .pick');
+    await a.key('Control+c');
+    await a.tap(card(1) + ' .pick');
+    await a.tap(card(2) + ' .pick');
+    await a.key('Control+v');
+    await a.wait(300);
+    const l = await a.saved();
+    eq(l.length, 3);
+    eq((await order(a)).split(',').slice(0, 2).join(), 'a,b');
+    eq(l.find((w) => !['a', 'b'].includes(w.id)).name, 'Full body (1)');
+    await a.key('Control+z');
+    await a.wait(300);
+    eq((await a.saved()).length, 2);
+  } },
+  'nav: every icon has the same color, signed in or not': { async run(a) {
+    const colors = () => a.get(() => new Set([...document.querySelectorAll('.nav button')].map((b) => getComputedStyle(b).color)).size);
+    await a.open();
+    eq(await colors(), 1);
+    await a.tap('[data-back]');
+    eq(await colors(), 1);
+  } },
+  'swipe: far enough, the card is deleted when released, and can be brought back': { only: 'touch', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const pull = async (sel, ...xs) => {
+      const [, y] = await a.center(sel), w = await a.get(() => innerWidth);
+      await a.down(w - 40, y);
+      let x = w - 40;
+      for (const to of xs) { for (let i = 1; i <= 6; i++) await a.move(x + (w - 40 - to - x) * i / 6, y); x = w - 40 - to; await a.wait(150); }
+    };
+    // les boutons ne suivent plus l'écart : la corbeille prend toute la place
+    await pull(card(1), 240);
+    eq(await a.count('.far'), 1);
+    const [trash, face] = await a.get(() => ['.far .swipe-del', '.far .swipe-face'].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()));
+    ok(trash.width > 150 && trash.left > face.right, 'the trash fills the room');
+    await a.up();
+    await a.wait(600);
+    eq(await order(a), 'b,c');
+    eq(await a.count('.w-row'), 2);
+    eq(await a.count(OPEN + ', .far'), 0);
+    eq(await a.get(() => onHome() && !gestureActive && !swiped), true);
+    await a.tap('[data-undo]');
+    await a.wait(300);
+    eq(await order(a), 'a,b,c');
+    // garder un peu l'appui sur ▶ lance toujours la séance
+    await a.hold(card(1) + ' [data-play]', 350);
+    await a.wait(200);
+    eq(await a.inPlayer(), true);
+    await a.key('Escape');
+    await a.wait(300);
+    // revenir en arrière avant de relâcher : rien n'est supprimé, la carte reste ouverte
+    await pull(card(1), 240, 130);
+    eq(await a.count('.far'), 0);
+    await a.up();
+    await a.wait(400);
+    eq(await order(a), 'a,b,c');
+    ok(await a.isSwiped());
+    // depuis la carte ouverte aussi
+    const [, y] = await a.center(card(1));
+    await a.down(180, y);
+    for (let x = 170; x >= 40; x -= 10) await a.move(x, y);
+    await a.wait(150);
+    await a.up();
+    await a.wait(600);
+    eq(await order(a), 'b,c');
+    // un exercice
+    await a.tap(card(1) + ' h2');
+    await pull(row(1), 240);
+    await a.up();
+    await a.wait(600);
+    eq(await exNames(a), 'P,Burpees');
+    eq(await a.count('.ex-row'), 2);
+    await a.tap('[data-undo]');
+    eq(await exNames(a), 'Squats,P,Burpees');
+    // interrompu par le téléphone : rien n'est supprimé
+    await pull(row(1), 240);
+    await a.get(() => window.dispatchEvent(new PointerEvent('pointercancel', { isPrimary: true })));
+    await a.up();
+    await a.wait(400);
+    eq(await exNames(a), 'Squats,P,Burpees');
+  } },
   'swipe: an exercise can be swiped from its duration, copied and deleted': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout({ exercises: [ex('Squats', 50), ex('Burpees')] })] });
     await a.swipe(dur(1));
@@ -404,6 +803,21 @@ module.exports = {
     await a.tap('[data-undo]');
     eq(await a.get(() => onHome()), true);
     eq(await a.count('.w-row'), 2);
+  } },
+  'duplicate: from the editor, the copy slides in from the right, a little longer, and undoing goes back': { async run(a) {
+    await a.open();
+    const go = (sel) => a.get(async (s) => {
+      const changed = new Promise((r) => { addEventListener('hashchange', r, { once: true }); });
+      if (s) document.querySelector(s).click(); else duplicateWorkout(draft);
+      await changed;
+      const [x] = document.querySelector('.ex-list').getAnimations();
+      return [document.querySelector('#w-name').value, x.effect.getKeyframes()[0].transform, x.effect.getTiming().duration].join('|');
+    }, sel);
+    eq(await go(), 'Full body (1)|translateX(28px)|360');
+    await a.wait(500);
+    eq(await go('[data-undo]'), 'Full body|translateX(-28px)|360');
+    await a.wait(500);
+    eq(await go('[data-redo]'), 'Full body (1)|translateX(28px)|360');
   } },
   'undo: a copy made in the editor goes back to the original, one made on the home page stays there': { async run(a) {
     await a.open({ workouts: two });
