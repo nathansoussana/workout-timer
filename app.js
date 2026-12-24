@@ -375,6 +375,8 @@ window.addEventListener('hashchange', route);
 /* =========================================================
    Barre du haut, commune à toutes les pages sauf le chrono : à gauche où l'on est, à droite annuler, rétablir, profil et ⋯
    ========================================================= */
+// écran étroit : le titre ne tient pas dans la barre à sa taille ; il passe dessous et défile avec la page (un seul des deux est affiché)
+const titleHTML = (key) => `<h1 class="page-title">${t(key)}</h1>`;
 const navHTML = (left, more = '') => `<header class="bar nav"><div class="nav-l">${left}</div>
         <div class="steps"><button data-undo aria-label="${t('undo')}" ${steps.past.length ? '' : 'disabled'}>${ICON.undo}</button><button data-redo aria-label="${t('redo')}" ${steps.next.length ? '' : 'disabled'}>${ICON.redo}</button></div>
         <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>${more}</header>`;
@@ -514,7 +516,7 @@ function drawHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      ${navHTML(`<h1>${t('workouts')}</h1>`, workouts.length ? moreHTML() : '')}
+      ${navHTML(`<h1>${t('workouts')}</h1>`, workouts.length ? moreHTML() : '')}${titleHTML('workouts')}
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -862,8 +864,8 @@ function suggestedNames(typed) {
   if (!q.trim()) return [];
   const here = new Set(exercisesOf(draft).map((x) => plain(x.name))), found = new Map();
   for (const w of workouts) for (const { name } of exercisesOf(w)) {
-    const key = plain(name), at = (' ' + key).indexOf(' ' + q); // au début d'un mot
-    if (at < 0 || key === q) continue;
+    const key = plain(name), at = key.search(/\S/); // au début du nom, pas de chaque mot
+    if (key === q || !key.startsWith(q, at)) continue;
     if (found.has(key)) found.get(key).n++; else found.set(key, { name, at, len: q.length, n: 1 });
   }
   const last = (x) => here.has(plain(x.name));
@@ -2330,8 +2332,10 @@ function ownHistory() {
   if (list.some((s) => !s.user)) saveHistory(list.map((s) => (s.user ? s : { ...s, user: user.id })));
 }
 function addSession(w, secs, at) {
-  saveHistory([...loadHistory(), { id: uid(), at: Math.round(at), w: w.id, name: w.name || t('untitled'), secs: Math.round(secs), user: owner() }]);
+  const id = uid();
+  saveHistory([...loadHistory(), { id, at: Math.round(at), w: w.id, name: w.name || t('untitled'), secs: Math.round(secs), user: owner() }]);
   scheduleSync();
+  return id;
 }
 
 // Périodes : début (compris) et fin (non comprise) de la semaine, du mois ou de l'année qui contient ce jour
@@ -2560,7 +2564,7 @@ function sessionsPage({ unit, at }) {
   }
   const html = `
     <div class="screen sessions">
-      ${navHTML(`${backHTML()}<h1>${t('history')}</h1>`)}
+      ${navHTML(`${backHTML()}<h1>${t('history')}</h1>`)}${titleHTML('history')}
       ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">
@@ -3180,6 +3184,7 @@ function startWorkout(w, { enter = true } = {}) {
     <div class="p-paused">
       <span class="p-state" role="status">${t('paused')}</span>
     </div>
+    <button class="p-back" data-back-to inert></button>
     <div class="p-end">
       <div class="trophy">🎉</div>
       <h2>${t('wellDone')}</h2>
@@ -3187,6 +3192,7 @@ function startWorkout(w, { enter = true } = {}) {
       <button class="p-count" data-sessions hidden></button>
       <div class="actions">
         <button class="btn primary" data-close>${t('done')}</button>
+        <button class="btn" data-unfinish hidden>${t('resume')}</button>
         <button class="btn" data-restart>${t('restart')}</button>
       </div>
     </div>`;
@@ -3202,6 +3208,7 @@ function startWorkout(w, { enter = true } = {}) {
     paused: false, pausedAt: 0,
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
+    mark: null, ended: null, // de quoi rattraper un appui involontaire (skip, unfinish)
     ui: {
       name: $('#p-name', el),
       ring: $('#p-ring', el), time: $('#p-time', el), next: $('#p-next', el),
@@ -3215,6 +3222,8 @@ function startWorkout(w, { enter = true } = {}) {
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
+  // en plein écran, le navigateur garde Échap pour en sortir ; là où il le permet (Chrome, Edge), l'app la reçoit : elle ferme d'abord l'aperçu
+  navigator.keyboard?.lock?.(['Escape']).catch(() => {});
   document.documentElement.requestFullscreen?.().catch(() => {});
 
   if (resume) {
@@ -3279,6 +3288,7 @@ function restartWorkout() {
 function onPlayerClick(e) {
   const tgt = e.target;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
+  if (tgt.closest('[data-unfinish]')) { unfinish(); return; }
   if (tgt.closest('[data-sessions]')) { closePlayer(); goTo('#/sessions'); return; }
   if (tgt.closest('[data-close]')) {
     closePlayer();
@@ -3286,6 +3296,7 @@ function onPlayerClick(e) {
   }
   if (P.done) return;
   if (tgt.closest('[data-overview]')) { openOverview(); return; }
+  if (tgt.closest('[data-back-to]')) { if (P.mark) returnToMark(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
   // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
@@ -3293,9 +3304,17 @@ function onPlayerClick(e) {
 }
 
 function onPlayerKey(e) {
-  if (!P || e.altKey || e.ctrlKey || e.metaKey) return; // raccourcis du navigateur
+  if (!P) return;
+  // Ctrl (ou Cmd) + Z annule ici un ⏮ ou un ⏭ involontaire
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (P.done) { if (P.ended) unfinish(); } else if (P.mark) returnToMark();
+    return;
+  }
+  if (e.altKey || e.ctrlKey || e.metaKey) return; // raccourcis du navigateur
   if (P.done) {
-    if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
+    if (e.key === 'Escape') leaveStep(e);
     // Entrée : « Terminer », sauf sur un autre bouton
     else if (e.key === 'Enter' && !e.repeat && !document.activeElement?.closest?.('button')) { e.preventDefault(); closePlayer(); }
     return;
@@ -3308,7 +3327,12 @@ function onPlayerKey(e) {
     $('.ov-list', P.el).scrollBy({ top: e.key === 'ArrowUp' ? -96 : 96, behavior: e.repeat || calmMotion() ? 'auto' : 'smooth' });
   } else if (e.key.toLowerCase() === 'l' && !e.repeat) { if (P.overview) closeOverview(); else $('[data-overview]', P.el).click(); } // L : la liste
   else if (e.key === 'Escape' && P.overview) closeOverview();
-  else if (e.key === 'Escape' && !document.fullscreenElement) closePlayer();
+  else if (e.key === 'Escape') leaveStep(e);
+}
+// Échap : d'abord le plein écran, puis le chrono ; restée enfoncée, elle ne fait que le premier
+function leaveStep(e) {
+  if (e.repeat) return;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else closePlayer();
 }
 
 function goSeg(i, ts) {
@@ -3725,6 +3749,7 @@ function tick(now) {
       }
     }
   }
+  if (P.mark && playClock(now) > P.mark.until) { P.mark = null; showMark(); }
   draw(now);
 }
 
@@ -3786,37 +3811,97 @@ function showPauseState(moved) {
     : seg.type === 'work' ? seg.item.name : t(seg.type === 'prep' ? 'getReady' : seg.pause ? 'pauseItem' : 'rest');
 }
 
+// Après ⏮ ou ⏭, un bouton ramène à la seconde où l'on était, si l'appui était involontaire. Il reste quelques secondes,
+// et toute la pause si l'on est en pause. Plusieurs appuis de suite : il ramène à l'endroit d'avant le premier.
+const BACK_TIME = 8; // en s
+const playNow = (now) => (P.paused ? P.pausedAt : now);
+const playClock = (now) => (playNow(now) - P.pausedTotal) / 1000; // n'avance pas en pause
 function skip(dir) {
-  const now = performance.now();
-  const elapsed = ((P.paused ? P.pausedAt : now) - P.segStart) / 1000;
+  const now = performance.now(), cur = P.segs[P.idx];
+  const elapsed = (playNow(now) - P.segStart) / 1000;
+  // en préparant une reprise, l'endroit à retrouver est celui où elle mène ; avant le premier exercice, il n'y en a pas
+  if (!P.mark) {
+    if (cur.resume) P.mark = P.resumeAt && { seg: P.segs[P.resumeAt.idx], el: P.resumeAt.el };
+    else if (cur.type !== 'prep') P.mark = { seg: cur, el: elapsed };
+  }
+  if (P.mark) P.mark.until = playClock(now) + BACK_TIME;
   if (dir > 0) {
-    if (P.idx >= P.segs.length - 1) { finish(now); return; }
+    if (P.idx >= P.segs.length - 1) { finish(now, elapsed); return; }
     goSeg(P.idx + 1, now);
   } else {
     // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
+  // déjà au même endroit : rien à proposer
+  if (P.mark?.seg === P.segs[P.idx] && Math.abs(P.mark.el - (playNow(now) - P.segStart) / 1000) < 1) P.mark = null;
   if (P.paused) showPauseState(true);
+  showMark();
+  draw(now);
+  saveProgress();
+}
+function returnToMark() {
+  const { seg, el } = P.mark, now = performance.now();
+  P.mark = null;
+  goSeg(P.segs.indexOf(seg), now);
+  P.segStart = playNow(now) - el * 1000;
+  if (P.paused) showPauseState(false);
+  showMark();
+  draw(now);
+  saveProgress();
+}
+// en partant, le bouton garde son texte le temps de s'effacer
+function showMark() {
+  const m = P.mark, back = $('.p-back', P.el);
+  P.el.classList.toggle('can-back', !!m);
+  back.inert = !m;
+  if (!m) return;
+  const label = m.seg.type === 'work' ? t('backTo', { name: esc(m.seg.item.name) }) : t(m.seg.pause ? 'backToBreak' : 'backToRest');
+  back.innerHTML = `<b>${label}</b><i>${fmtClock(Math.max(1, Math.ceil(m.seg.dur - m.el - 1e-6)))}</i>`;
+}
+// « Reprendre » sur l'écran de fin, quand c'est ⏭ sur la dernière étape qui a terminé la séance
+function unfinish() {
+  const now = performance.now(), { at, el, session } = P.ended;
+  if (session) dropSession(session);
+  P.ended = null;
+  P.done = false;
+  P.el.classList.remove('done');
+  P.el.classList.toggle('paused', P.paused);
+  $('.p-count', P.el).hidden = $('[data-unfinish]', P.el).hidden = true;
+  P.mark = null;
+  showMark();
+  for (const x of P.el.querySelectorAll('.p-top, .p-ctrl')) x.inert = false;
+  // le temps passé sur l'écran de fin ne compte pas
+  if (!P.paused) { P.segStart = now - el * 1000; P.pausedTotal += now - at; }
+  document.activeElement?.blur?.();
+  P.lastSec = null;
+  requestWakeLock();
   draw(now);
   saveProgress();
 }
 
-function finish(now) {
+function finish(now, skipped = null) { // skipped : les secondes déjà faites de la dernière étape, passée avec ⏭
   if (!P.handedOff) clearProgress(P.w); // relayé : la séance appartient à l'autre appareil
   closeOverview();
   P.done = true;
+  P.mark = null;
+  showMark();
   P.el.classList.remove('warn', 'paused');
   drawProgress(P.total);
   // terminée en pause (en passant la dernière étape) : cette pause ne compte pas
   const active = ((P.paused ? P.pausedAt : now) - P.startTs - P.pausedTotal) / 1000;
+  let session = null;
   if (!P.handedOff && active >= P.total / 2) {
-    addSession(P.w, active, Date.now() - (performance.now() - now));
+    session = addSession(P.w, active, Date.now() - (performance.now() - now));
     const line = $('.p-count', P.el);
     line.textContent = t('sessionCount', { n: monthCount() });
     line.hidden = false;
   }
   $('#p-stats', P.el).innerHTML =
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
+  if (skipped !== null && !P.handedOff) {
+    P.ended = { at: now, el: skipped, session };
+    $('[data-unfinish]', P.el).hidden = false;
+  }
   P.el.classList.add('done');
   // les boutons du chrono sont derrière : le clavier ne s'y arrête plus
   if (document.activeElement?.closest?.('.p-top, .p-ctrl')) document.activeElement.blur();
@@ -3834,6 +3919,7 @@ function closePlayer({ keepProgress = true, restarting = false } = {}) {
   document.removeEventListener('keydown', onPlayerKey);
   document.body.style.overflow = '';
   releaseWakeLock();
+  if (!restarting) navigator.keyboard?.unlock?.();
   if (!restarting && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   const { id } = P.w;
   P = null;

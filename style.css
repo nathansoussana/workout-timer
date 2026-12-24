@@ -134,7 +134,9 @@ svg { display: block; }
   background: linear-gradient(to bottom, var(--bg) 85%, transparent);
 }
 .nav-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
-.nav h1 { font-size: clamp(14px, 13.6vw - 31px, 30px); font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.nav h1, .page-title { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.page-title { display: none; margin-bottom: 16px; }
+@media (max-width: 449px) { .nav h1 { display: none; } .page-title { display: block; } }
 .steps { display: flex; flex: none; border-radius: 22px; background: var(--card); }
 .steps button { width: 40px; height: 44px; display: grid; place-items: center; border-radius: 22px; transition: opacity .2s; }
 .steps button:disabled { opacity: .3; }
@@ -655,6 +657,18 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* après ⏮ ou ⏭ : l'étape où l'on est arrivé */
 .p-state.at { font-size: 20px; font-weight: 700; letter-spacing: 0; max-width: calc(100% - 40px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player.paused .p-paused { opacity: 1; visibility: visible; }
+/* après ⏮ ou ⏭ : de quoi revenir où l'on était ; le nom se coupe, jamais le temps */
+.p-back {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 160px + 4.5vh); z-index: 2;
+  display: flex; gap: 8px; max-width: min(100% - 40px, 440px); padding: 12px 18px; border-radius: 24px; white-space: nowrap;
+  background: var(--text); color: var(--bg); font-size: 16px; box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transform: translate(-50%, 10px); transition: opacity .2s, transform .2s, visibility .2s;
+}
+.can-back .p-back { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.p-back b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.p-back i { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .7; }
+.p-state { transition: transform .2s; }
+.can-back .p-state { transform: translateY(-56px); } /* le bouton prend sa place, juste en dessous */
 /* le flou est posé sur le contenu, pas sur le voile (backdrop-filter) : l'iPhone y garde une image figée,
    et ne montrait pas l'étape changée pendant la pause */
 .p-head, .ring-wrap { transition: filter .18s; }
@@ -676,7 +690,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .p-end h2 { font-size: 40px; font-weight: 900; }
 .p-end .stats { color: var(--muted); font-size: 18px; margin-bottom: 18px; }
 .p-count { margin: -18px 0 18px; padding: 8px 12px; color: var(--work); font-size: 17px; font-weight: 700; }
-.p-count[hidden] { display: none; }
+.p-end [hidden] { display: none; }
 .p-end .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 320px); }
 
 /* Téléphone à l'horizontale : le texte à côté du cercle, au lieu d'au-dessus */
@@ -693,6 +707,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .p-ctrl .icon-btn { width: 52px; height: 52px; }
   .p-ctrl .pp { width: 68px; height: 68px; }
   .p-paused { padding-bottom: calc(env(safe-area-inset-bottom) + 130px); }
+  .p-back { bottom: calc(env(safe-area-inset-bottom) + 130px); }
   .p-end { gap: 8px; padding: 16px 30px; }
   .p-end .trophy { display: none; }
   .p-end .actions { flex-direction: row-reverse; width: min(100%, 440px); }
@@ -907,7 +922,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   .btn.primary:not(:disabled):hover, .play-btn:not(:disabled):hover { background: color-mix(in srgb, var(--text) 7%, var(--work)); }
   .btn.danger:not(:disabled):hover, .swipe-del:hover { background: color-mix(in srgb, var(--text) 7%, var(--danger)); }
   .swipe-dup:hover { background: color-mix(in srgb, var(--muted) 46%, var(--bg)); }
-  .fab:hover, .p-ctrl .pp:hover, .ov-back:hover { background: color-mix(in srgb, var(--bg) 8%, var(--text)); }
+  .fab:hover, .p-ctrl .pp:hover, .ov-back:hover, .p-back:hover { background: color-mix(in srgb, var(--bg) 8%, var(--text)); }
   .add-pause:hover { background: color-mix(in srgb, var(--rest) 14%, transparent); }
   .s-days .on:hover b, button:hover > .s-bar i { background: color-mix(in srgb, var(--text) 10%, var(--day)); }
 

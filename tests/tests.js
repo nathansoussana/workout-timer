@@ -360,13 +360,13 @@ module.exports = {
   } },
 
   /* ---------- Cartes balayées ---------- */
-  'suggestions: names already used, the most used first, by the start of any word, without accents': { async run(a) {
+  'suggestions: names already used, the most used first, by the start of the name, without accents': { async run(a) {
     await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Planche latérale'), ex('Élévations'), ex('Squats sautés')] }),
       workout({ id: 'c', exercises: [ex('Planche latérale'), ex('Pont'), ex('Pistols'), pause(30)] })] });
     const names = () => a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join());
     await a.tap('#add-input');
     eq(await names(), '', 'nothing before the first letter');
-    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont,Pistols'], ['LAT', 'Planche latérale'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
+    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont,Pistols'], ['LAT', ''], ['PLANCHE L', 'Planche latérale'], ['s', 'Squats sautés,Squats'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
       ['pont', ''], ['ompes', ''], ['burp', 'Burpees'], ['-', ''], ['<b>', '']]) {
       await a.page.fill('#add-input', typed);
       eq(await names(), want, typed);
@@ -478,8 +478,8 @@ module.exports = {
     await a.tap('#add-input');
     await a.type('p');
     eq(await a.count('.suggest button'), 20);
-    await a.page.fill('#add-input', '1999');
-    eq(await a.text('.suggest'), 'Pompes 1999');
+    await a.page.fill('#add-input', 'pompes 199');
+    eq(await a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent.slice(-1)).sort().join('')), '0123456789', 'Pompes 1990 to 1999');
   } },
   'suggestions: a single line, even with long names': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes ' + 'x'.repeat(50)), ex('Pompes diamant'), ex('Pompes inclinées')] })] });
@@ -604,7 +604,7 @@ module.exports = {
     await a.wait(800);
     ok(await a.isSwiped());
     eq(await order(a), 'a,b,c');
-    await a.tap('h1');
+    await a.tap('h1:visible');
     await a.wait(300);
     eq(await a.isSwiped(), false);
     // loin : la corbeille s'étire, on peut encore revenir (d'un seul trait : la carte part dès que les doigts s'arrêtent)
@@ -618,7 +618,7 @@ module.exports = {
     }, h2(1)), 'true,3,false');
     await a.wait(700);
     eq(await order(a), 'a,b,c');
-    await a.tap('h1');
+    await a.tap('h1:visible');
     await a.wait(300);
     // loin, puis lâchée : supprimée, et annulable
     await wheel(h2(1), left(20));
@@ -1314,9 +1314,11 @@ module.exports = {
     await a.page.waitForFunction(() => P.done);
     // Tab ne passe que par les boutons de la fin
     await a.get(() => { P.el.querySelector('.p-count').hidden = true; });
-    const label = () => a.get(() => ['close', 'restart'].find((k) => document.activeElement.matches(`.p-end [data-${k}]`)) || document.activeElement.className);
+    const label = () => a.get(() => ['close', 'unfinish', 'restart'].find((k) => document.activeElement.matches(`.p-end [data-${k}]`)) || document.activeElement.className);
     await a.key('Tab');
     eq(await label(), 'close');
+    await a.key('Tab');
+    eq(await label(), 'unfinish');
     await a.key('Tab');
     eq(await label(), 'restart');
     await a.key('Enter');
@@ -1714,7 +1716,7 @@ module.exports = {
     await a.wait(400);
     eq(await order(a), 'a,b,c');
     ok(await a.isSwiped());
-    await a.tap('h1');
+    await a.tap('h1:visible');
     await a.wait(400);
     await pull(card(1), 195);
     eq(await a.count('.far'), 1);
@@ -2022,6 +2024,22 @@ module.exports = {
     await a.tap('[data-more]');
     await a.key('Control+z');
     eq((await a.draft()).work, 45);
+  } },
+  'nav: the title keeps its size; on a narrow screen it goes under the bar': { only: 'touch', async run(a) {
+    await a.open({ edit: false });
+    for (const lang of await a.get(() => Object.keys(STRINGS))) {
+      await a.get((l) => { document.documentElement.lang = l; for (const h of document.querySelectorAll('h1')) h.textContent = STRINGS[l].workouts; }, lang);
+      for (const width of [320, 390, 449, 450, 700]) {
+        await a.page.setViewportSize({ width, height: 700 });
+        const r = await a.get(() => {
+          const all = [...document.querySelectorAll('h1')].filter((x) => x.offsetWidth), h = all[0], text = document.createRange();
+          text.selectNodeContents(h);
+          const box = text.getBoundingClientRect(), inBar = !!h.closest('.nav');
+          return { n: all.length, inBar, size: getComputedStyle(h).fontSize, fits: box.right <= (inBar ? document.querySelector('.steps').getBoundingClientRect().left : innerWidth - 16) };
+        });
+        eq(JSON.stringify(r), JSON.stringify({ n: 1, inBar: width >= 450, size: '30px', fits: true }), lang + ' ' + width);
+      }
+    }
   } },
   'nav: the same bar on every page, it stays in sight when scrolling': { async run(a) {
     await a.open({ workouts: [workout({ exercises: Array.from({ length: 24 }, (_, i) => ex('E' + (i + 1))) })] });
@@ -2412,10 +2430,10 @@ module.exports = {
     eq(await a.text('.sheet h2'), 'Sprache');
     await a.tap('.sheet [data-back]');
     eq(await a.text('[data-page=lang] em'), 'Deutsch');
-    eq(await a.text('.bar h1'), 'Trainings');
+    eq(await a.text('h1:visible'), 'Trainings');
     await a.page.reload();
     await a.wait(200);
-    eq(await a.text('.bar h1'), 'Trainings');
+    eq(await a.text('h1:visible'), 'Trainings');
   } },
   'menu: a sync error or a lost session shows on the account line': { async run(a) {
     await a.open({ edit: false });
@@ -3300,6 +3318,122 @@ module.exports = {
     const [s] = await a.get(() => loadHistory());
     eq(s.secs, 10);
     ok((await a.text('#p-stats')).endsWith('10s'));
+  } },
+  'session: after next or previous, a button goes back to the very second': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Burpees'), ex('Gainage')] })] }); // 40 s, repos 20 s
+    await a.tap('#launch');
+    // en pause, rien ne bouge : les secondes se comparent exactement
+    const at = () => a.get(() => { const s = P.segs[P.idx]; return `${P.idx} ${s.type} ${Math.round((P.pausedAt - P.segStart) / 1000)}`; });
+    const go = (idx, el) => a.get(([i, e]) => { P.mark = null; showMark(); goSeg(i, performance.now()); P.segStart = P.pausedAt - e * 1000; draw(performance.now()); }, [idx, el]);
+    const next = () => a.tap('[data-next]'), prev = () => a.tap('[data-prev]');
+    const shown = () => a.page.locator('.p-back').isVisible();
+    await a.tap('[data-pp]');
+    await next();
+    eq(await shown(), false, 'nothing to find again before the first exercise');
+    await go(1, 25);
+    await next();
+    eq(await at(), '2 rest 0');
+    ok(await shown());
+    eq(await a.text('.p-back'), 'Revenir à Squats0:15');
+    await a.tap('.p-back');
+    eq(await at(), '1 work 25', 'after next');
+    eq(await a.text('#p-time'), '15');
+    eq(await a.text('.p-state'), await a.get(() => t('paused')));
+    await a.wait(300);
+    eq(await shown(), false);
+    await prev();
+    eq(await at(), '1 work 0');
+    await a.tap('.p-back');
+    eq(await at(), '1 work 25', 'after previous');
+    // plusieurs appuis de suite : l'endroit d'avant le premier
+    for (let i = 0; i < 3; i++) await next();
+    eq(await at(), '4 rest 0');
+    await a.tap('.p-back');
+    eq(await at(), '1 work 25', 'three presses');
+    await go(2, 5);
+    await next();
+    eq(await a.text('.p-back'), 'Revenir au repos0:15');
+    // au clavier, comme partout : Ctrl (ou Cmd) + Z
+    await a.key('Control+z');
+    eq(await at(), '2 rest 5');
+    await a.key('ArrowLeft');
+    await a.key('Meta+z');
+    eq(await at(), '2 rest 5');
+    await a.key('Control+z');
+    eq(await at(), '2 rest 5', 'nothing more to undo');
+  } },
+  'session: the button to go back leaves after a few seconds, not during a pause': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.tap('[data-next]');
+    await a.get(() => { P.segStart -= 20e3; });
+    await a.tap('[data-next]');
+    const on = () => a.count('.can-back');
+    eq(await on(), 1);
+    await a.tap('[data-pp]');
+    await a.get(() => { P.pausedAt -= 60e3; P.segStart -= 60e3; P.pausedTotal -= 60e3; }); // une minute de pause
+    await a.wait(100);
+    eq(await on(), 1, 'still there while paused');
+    await a.tap('[data-pp]');
+    await a.wait(100);
+    eq(await on(), 1);
+    await a.get(() => { P.pausedTotal -= 8e3; }); // huit secondes de séance
+    await a.wait(300);
+    eq(await on(), 0);
+    ok(await a.page.locator('.p-back').isHidden());
+    const idx = await a.get(() => P.idx);
+    await a.key('Control+z');
+    eq(await a.get(() => P.idx), idx, 'too late');
+  } },
+  'session: next pressed by mistake on the last step can be undone from the end screen': { async run(a) {
+    await a.open();
+    await a.tap('#launch');
+    await a.get(() => { goSeg(P.segs.length - 1, performance.now()); P.segStart -= 25e3; P.startTs -= 90e3; });
+    const active = () => a.get(() => (performance.now() - P.startTs - P.pausedTotal) / 1000);
+    const was = await active();
+    await a.tap('[data-next]');
+    eq(await a.count('.player.done'), 1);
+    eq((await a.get(() => loadHistory())).length, 1);
+    await a.wait(1500);
+    await a.tap('[data-unfinish]');
+    eq(await a.count('.player.done'), 0);
+    eq((await a.get(() => loadHistory())).length, 0, 'the session is not finished yet');
+    const t1 = +await a.text('#p-time');
+    ok(t1 <= 15 && t1 >= 13, 'got ' + t1);
+    ok(await active() - was < 1.4, 'the time on the end screen does not count');
+    eq(await a.get(() => { const p = getProgress(draft); return !!p && p.idx > 0; }), true, 'kept again if the app is closed');
+    // Ctrl + Z aussi ; terminée pour de bon, rien à reprendre
+    await a.tap('[data-next]');
+    await a.key('Control+z');
+    eq(await a.count('.player.done'), 0);
+    await a.get(() => { const d = (P.segs[P.idx].dur - 1) * 1000 - (performance.now() - P.segStart); P.segStart -= d; P.startTs -= d; });
+    await a.page.waitForSelector('.player.done');
+    ok(await a.page.locator('[data-unfinish]').isHidden());
+    await a.key('Control+z');
+    eq(await a.count('.player.done'), 1);
+    eq((await a.get(() => loadHistory())).length, 1);
+  } },
+  'full screen: Escape closes the overview first, then leaves the full screen, then the timer': { only: 'mouse', async run(a) {
+    await a.open();
+    await a.get(() => {
+      window.calls = [];
+      Object.defineProperty(navigator, 'keyboard', { configurable: true, value: { lock: async (k) => { calls.push('lock ' + k); }, unlock: () => { calls.push('unlock'); } } });
+      const full = (on) => Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: on ? document.documentElement : null });
+      Element.prototype.requestFullscreen = async () => { full(true); };
+      document.exitFullscreen = async () => { full(false); };
+    });
+    const now = () => a.get(() => [!!P, !!P?.overview, !!document.fullscreenElement].map(Number).join(''));
+    await a.tap('#launch');
+    eq(await now(), '101');
+    await a.key('l');
+    eq(await now(), '111');
+    await a.key('Escape');
+    eq(await now(), '101', 'only the overview');
+    await a.key('Escape');
+    eq(await now(), '100', 'then the full screen');
+    await a.key('Escape');
+    eq(await now(), '000', 'then the timer');
+    eq(await a.get(() => calls.join()), 'lock Escape,unlock');
   } },
   'sessions: one skipped through does not count': { async run(a) {
     await a.open();
