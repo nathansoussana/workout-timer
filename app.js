@@ -519,6 +519,7 @@ function renderEdit(id) {
       <ul class="ex-list" id="ex-list"></ul>
       <form class="add-row" id="add-form">
         <input id="add-input" placeholder="${t('addExercise')}" maxlength="60" autocomplete="off" enterkeyhint="done">
+        <div class="suggest" id="suggest" role="group" aria-label="${t('suggestions')}" hidden></div>
         <button type="submit" aria-label="${t('add')}">${ICON.plus}</button>
       </form>
       <button class="add-pause" data-add-pause>${ICON.plus} ${t('addPause')}</button>
@@ -549,11 +550,18 @@ function renderEdit(id) {
     $('#add-input').focus();
     keepAddVisible();
   });
-  $('#add-input').addEventListener('input', updateSummary); // un premier exercice tapé suffit pour démarrer
+  $('#add-input').addEventListener('input', () => { updateSummary(); updateSuggestions(); }); // un premier exercice tapé suffit pour démarrer
+  $('#add-input').addEventListener('focus', updateSuggestions);
+  $('#add-form').addEventListener('focusout', leaveSuggestions);
+  $('#suggest').addEventListener('keydown', (e) => { // Échap : comme dans le champ, termine la saisie
+    if (e.key !== 'Escape' || e.repeat) return;
+    e.stopPropagation();
+    e.target.blur();
+  });
   // pendant la saisie : le champ reste visible au-dessus du clavier et de la barre du bas
   $('#add-input').addEventListener('focus', () => setTimeout(() => keepAddVisible(true), 50));
-  // toucher « + » ne doit pas fermer le clavier entre deux exercices
-  $('#add-form button').addEventListener('pointerdown', (e) => e.preventDefault());
+  // toucher « + » ou un nom suggéré ne doit pas fermer le clavier entre deux exercices
+  for (const type of ['pointerdown', 'mousedown']) $('#add-form').addEventListener(type, (e) => { if (e.target.closest('button')) e.preventDefault(); });
 
   app.onclick = (e) => {
     const tgt = e.target;
@@ -570,6 +578,15 @@ function renderEdit(id) {
     if (leaving && naming) { e.preventDefault(); return; }
     if ((leaving || closing) && !tgt.closest('button, input')) return;
     if (tgt.closest('[data-back]')) { goTo('#/'); return; }
+    const pick = tgt.closest('[data-suggest]');
+    if (pick) {
+      $('#add-input').value = pick.dataset.suggest;
+      addTyped();
+      renderExList();
+      $('#add-input').focus();
+      keepAddVisible();
+      return;
+    }
     if (tgt.closest('#launch')) { if (addTyped()) renderExList(); if (!draft.name.trim()) { draft.name = defaultName(); persist(); } launch(draft); return; }
     if (tgt.closest('[data-duplicate]')) { addTyped(); duplicateWorkout(draft); return; }
     if (tgt.closest('[data-delete]')) { $('#add-input').value = ''; deleteWorkout(draft); return; }
@@ -646,11 +663,53 @@ function addTyped() {
   const inp = $('#add-input'), name = inp?.value.trim();
   if (!name || !draft) return false;
   inp.value = '';
+  updateSuggestions();
   const here = location.hash;
   draft.exercises.push({ id: uid(), name });
   persist();
   if (location.hash !== here && !here.startsWith('#/edit/')) history.replaceState(history.state, '', here); // un nouvel entraînement prend son adresse : on est déjà parti ailleurs
   return true;
+}
+
+// Noms suggérés au-dessus du champ d'ajout, dès la première lettre : ceux des exercices déjà enregistrés, les plus utilisés d'abord,
+// sans ceux de cet entraînement. Une lettre reste une lettre (sans accent ni majuscule), le reste une espace : même longueur que le nom.
+const plain = (s) => [...s.normalize('NFC')].map((c) => { const b = c.normalize('NFD')[0].toLowerCase(); return /[\p{L}\p{N}]/u.test(b) ? b[0] : ' '; }).join('');
+function suggestedNames(typed) {
+  const q = plain(typed.trim());
+  if (!q.trim()) return [];
+  const here = new Set(exercisesOf(draft).map((x) => plain(x.name))), found = new Map();
+  for (const w of workouts) for (const { name } of exercisesOf(w)) {
+    const key = plain(name), at = (' ' + key).indexOf(' ' + q); // au début d'un mot
+    if (at < 0 || key === q || here.has(key)) continue;
+    if (found.has(key)) found.get(key).n++; else found.set(key, { name, at, len: q.length, n: 1 });
+  }
+  return [...found.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+}
+function updateSuggestions() {
+  const box = $('#suggest'), inp = $('#add-input');
+  if (!box || !draft) return;
+  const list = $('#add-form').contains(document.activeElement) ? suggestedNames(inp.value) : [], was = !box.hidden;
+  const top = inp.getBoundingClientRect().top;
+  box.innerHTML = list.map(({ name, at, len }) => {
+    const c = [...name.normalize('NFC')];
+    return `<button type="button" data-suggest="${esc(name)}"><span>${esc(c.slice(0, at).join(''))}<b>${esc(c.slice(at, at + len).join(''))}</b>${esc(c.slice(at + len).join(''))}</span></button>`;
+  }).join('');
+  box.hidden = !list.length;
+  // une seule ligne : ce qui n'y tient pas n'est pas montré
+  for (const b of [...box.children]) if (b.offsetTop > box.firstChild.offsetTop) b.remove();
+  if (was === !box.hidden) return;
+  // le champ ne bouge pas sous les yeux : c'est la liste au-dessus qui fait de la place
+  window.scrollBy({ top: inp.getBoundingClientRect().top - top, behavior: 'instant' });
+  if (!was) play(box, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 180, 'ease-out');
+}
+// champ quitté : les noms partent une fois le toucher fini, pour que rien ne bouge sous le doigt ou la souris
+let pointerHeld = false;
+for (const [type, held] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) window.addEventListener(type, () => { pointerHeld = held; }, { capture: true, passive: true });
+function leaveSuggestions() {
+  setTimeout(() => {
+    if (pointerHeld) window.addEventListener('pointerup', leaveSuggestions, { once: true });
+    else if (!$('#add-form')?.contains(document.activeElement)) updateSuggestions(); // Tab passe du champ aux noms sans les fermer
+  }, 60);
 }
 
 function deleteWorkout(w, { fromHome = false } = {}) {
@@ -2922,7 +2981,7 @@ async function syncHistory() {
 // L'éditeur est ouvert sur un entraînement modifié depuis un autre appareil : on le redessine,
 // sauf pendant une saisie (le nom, un exercice), pour ne pas perdre ce qui est en train d'être tapé.
 let editorStale = false; // une mise à jour attend la fin d'une saisie
-const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !!a.value; };
+const typing = () => { const a = document.activeElement; return !!a && ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !!a.value || a.matches('[data-suggest]')); };
 function refreshEditor(before) {
   if (!location.hash.startsWith('#/edit/')) return;
   if (!workouts.includes(draft)) { goTo('#/'); return; } // supprimé ailleurs

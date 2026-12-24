@@ -223,6 +223,84 @@ module.exports = {
   } },
 
   /* ---------- Cartes balayées ---------- */
+  'suggestions: names already used, the most used first, by the start of any word, without accents': { async run(a) {
+    await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Planche latérale'), ex('Élévations'), ex('Squats sautés')] }),
+      workout({ id: 'c', exercises: [ex('Planche latérale'), ex('Pont'), ex('Pistols'), pause(30)] })] });
+    const names = () => a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join());
+    await a.tap('#add-input');
+    eq(await names(), '', 'nothing before the first letter');
+    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont'], ['LAT', 'Planche latérale'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
+      ['pont', ''], ['ompes', ''], ['burp', ''], ['-', ''], ['<b>', '']]) {
+      await a.page.fill('#add-input', typed);
+      eq(await names(), want, typed);
+    }
+    eq(await a.get(() => document.querySelector('.suggest').hidden), true);
+  } },
+  'suggestions: a tap adds the name and keeps typing, the field stays in place': { async run(a) {
+    const list = [workout({ exercises: [...'ABCDEFGH'].map((n) => ex(n)) }), workout({ id: 'b', exercises: [ex('Pompes <b>'), ex('Pont fessier')] })];
+    await a.open({ workouts: list });
+    await a.tap('#add-input');
+    await a.wait(500);
+    const top = () => a.get(() => document.querySelector('#add-input').getBoundingClientRect().top);
+    const before = await top();
+    await a.type('po');
+    await a.wait(300);
+    eq(await a.count('.suggest button'), 2);
+    ok(Math.abs(await top() - before) < 2, `the field stays: ${before} then ${await top()}`);
+    await a.tap('.suggest button');
+    eq(await a.focus(), 'add-input');
+    eq(await a.page.inputValue('#add-input'), '');
+    eq(await a.get(() => workouts[0].exercises.at(-1).name), 'Pompes <b>');
+    eq(await a.count('.suggest button'), 0);
+    await a.type('po');
+    eq(await a.text('.suggest'), 'Pont fessier', 'not the one just added');
+    await a.key('Enter'); // Entrée ajoute exactement ce qui est tapé
+    eq(await a.get(() => workouts[0].exercises.at(-1).name), 'po');
+  } },
+  'suggestions: tapping elsewhere closes them, and a button works at the first tap': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: [...'ABCDEFGH'].map((n) => ex(n)) }), workout({ id: 'b', exercises: [ex('Pompes')] })] });
+    await a.tap('#add-input');
+    await a.type('po');
+    await a.wait(400);
+    await a.tap('[data-add-pause]');
+    eq(await a.count('.pause-item'), 1);
+    eq(await a.count('.suggest button'), 0);
+    await a.tap('#add-input');
+    await a.type('pom');
+    await a.wait(400);
+    await a.tap('.section-title');
+    eq(await a.count('.suggest button'), 0);
+    eq(await a.page.inputValue('#add-input'), 'pom', 'what was typed is kept');
+    await a.tap('#add-input');
+    eq(await a.count('.suggest button'), 1, 'back in the field, they are back');
+  } },
+  'suggestions: with the keyboard, Tab goes to them, Enter picks, Escape ends the typing': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Pont')] })] });
+    await a.tap('#add-input');
+    await a.type('po');
+    await a.key('Tab');
+    await a.wait(150);
+    eq(await a.get(() => document.activeElement.textContent), 'Pompes');
+    await a.key('Tab');
+    await a.key('Enter');
+    eq(await a.get(() => workouts[0].exercises.at(-1).name), 'Pont');
+    eq(await a.focus(), 'add-input');
+    await a.type('po');
+    await a.key('Tab');
+    await a.key('Escape');
+    await a.wait(150);
+    eq(await a.count('.suggest button'), 0);
+    ok(await a.get(() => location.hash.startsWith('#/edit/')), 'still in the editor');
+    eq(await a.page.inputValue('#add-input'), 'po');
+  } },
+  'suggestions: a single line, even with long names': { only: 'touch', async run(a) {
+    await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes ' + 'x'.repeat(50)), ex('Pompes diamant'), ex('Pompes inclinées')] })] });
+    await a.tap('#add-input');
+    await a.type('po');
+    eq(await a.get(() => document.querySelector('.suggest').offsetHeight), 44);
+    eq(await a.count('.suggest button'), 1);
+    ok(await a.get(() => document.documentElement.scrollWidth <= innerWidth));
+  } },
   'add field: an exercise typed but not added is never lost': { async run(a) {
     const names = () => a.get(() => workouts[0].exercises.map((x) => x.name || 'pause').join());
     await a.open();
