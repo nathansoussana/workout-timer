@@ -638,6 +638,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .link-btn:disabled { opacity: .5; }
 .sheet .btn { width: 100%; margin-top: 4px; }
 .resume-sheet .btn + .btn { margin-top: 10px; }
+.resume-sheet h2 { overflow-wrap: anywhere; }
+.resume-sheet .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-sheet .btn .ico { width: 18px; height: 18px; }
 .sheet-close { position: absolute; top: 18px; right: 16px; }
 .link-btn { display: block; margin: 16px auto 0; padding: 8px; color: var(--muted); font-size: 15px; }
@@ -742,7 +744,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 @keyframes backdrop-out { to { background-color: transparent; } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 599px) {
-  /* bien plus haut que les autres : plus de temps, pour ne pas paraître plus rapide (fermeture : sheetOutMs dans app.js) */
+  /* bien plus haut que les autres : plus de temps, pour ne pas paraître plus rapide ; en se fermant, il va aussi vite qu'eux : on veut vite revenir à la séance */
   .overview.enter { animation-duration: .42s; }
   .sheet-backdrop:has(.overview.enter) { animation-duration: .4s; }
   .ov-head { touch-action: none; padding-top: 24px; }

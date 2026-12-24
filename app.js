@@ -48,8 +48,6 @@ function fadeAway(el, ms) {
   setTimeout(() => el.remove(), ms);
 }
 const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
-// l'aperçu, bien plus haut que les autres panneaux, prend plus de temps pour ne pas paraître plus rapide ; à peine en se fermant, on veut vite revenir à la séance (au centre, il se déplace à peine)
-const sheetOutMs = (el) => ($('.overview', el) && !wideScreen() ? 280 : SHEET_OUT_MS);
 
 // Barre de progression en traits SVG, et non en couleurs de fond : les extensions qui assombrissent les pages
 // (Noir, Dark Reader…) foncent les fonds clairs, et la barre devenait invisible ; elles gardent les traits visibles.
@@ -1887,13 +1885,18 @@ function buildSegments(w) {
 
 /* ---------- Séance en cours : reprendre ou recommencer ----------
    Play sur un entraînement interrompu ouvre un panneau qui monte du bas de l'écran :
-   où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer. */
+   où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer.
+   Play sur un entraînement alors qu'un autre est interrompu ouvre le même panneau, pour cet autre :
+   « Reprendre » celui-là, ou « Démarrer » celui que l'on a touché. */
 let resumeSheet = null;
 function launch(w) {
   if (P || !w || !exercisesOf(w).length) return;
-  const pr = getProgress(w);
-  const segs = buildSegments(w);
-  if (!pr || pr.idx <= 0 || pr.idx >= segs.length) { startWorkout(w); return; }
+  const started = (x) => { const pr = getProgress(x); return !!pr && pr.idx > 0 && pr.idx < buildSegments(x).length; };
+  const current = started(w) ? w : workouts.find((x) => x.id !== w.id && started(x));
+  if (!current) { startWorkout(w); return; }
+  const other = current !== w;
+  const pr = getProgress(current), segs = buildSegments(current);
+  const name = (x) => esc(x.name || t('untitled'));
   // l'exercice où l'on reprend (pendant un repos, celui qui suit)
   const at = segs.slice(pr.idx).find((x) => x.type === 'work');
   const left = segs.slice(pr.idx).reduce((s, x) => s + x.dur, 0) - pr.el;
@@ -1903,14 +1906,16 @@ function launch(w) {
   el.innerHTML = `
     <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
-      <h2>${esc(w.name || t('untitled'))}</h2>
+      <h2>${other ? t('inProgress', { name: name(current) }) : name(w)}</h2>
       <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
       <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
-      <button class="btn" data-sheet-restart>${t('restart')}</button>
+      ${other ? `<button class="btn" data-sheet-start><span>${t('startNamed', { name: name(w) })}</span></button>` : `<button class="btn" data-sheet-restart>${t('restart')}</button>`}
     </div>`;
   el.addEventListener('click', (e) => {
     if (e.target === el || e.target.closest('[data-close-sheet]')) { closeResumeSheet(); return; }
-    if (e.target.closest('[data-sheet-resume]')) { closeResumeSheet(); startWorkout(w); return; }
+    if (e.target.closest('[data-sheet-resume]')) { closeResumeSheet(); startWorkout(current); return; }
+    // la séance de l'autre n'est oubliée qu'une fois la préparation passée (voir saveProgress)
+    if (e.target.closest('[data-sheet-start]')) { closeResumeSheet(); startWorkout(w); return; }
     if (e.target.closest('[data-sheet-restart]')) { closeResumeSheet(); clearProgress(w); startWorkout(w); }
   });
   document.body.appendChild(el);
@@ -2306,14 +2311,12 @@ function closeOverview() {
   syncLayers();
   if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
   // le panneau redescend, sans bloquer le chrono
-  const ms = sheetOutMs(el);
-  el.style.setProperty('--out', ms + 'ms');
-  fadeAway(el, ms);
+  fadeAway(el, SHEET_OUT_MS);
 }
 
 // lâché par le doigt, un panneau repart à la vitesse du doigt, puis finit de descendre en douceur
 // (left : ce qu'il lui reste à descendre, en px ; v : sa vitesse vers le bas, en px par ms ; max : durée la plus longue)
-function keepMomentum(el, left, v, max = sheetOutMs(el)) {
+function keepMomentum(el, left, v, max = SHEET_OUT_MS) {
   const speed = Math.max(v, 0), ms = Math.max(120, Math.min(max, 1.5 * left / Math.max(speed, .01)));
   const slope = Math.min(1.5, speed * ms / Math.max(left, 1)); // pente de départ de la courbe : 1 = vitesse moyenne
   el.style.setProperty('--out', ms + 'ms');
