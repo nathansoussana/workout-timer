@@ -1886,36 +1886,47 @@ function buildSegments(w) {
 /* ---------- Séance en cours : reprendre ou recommencer ----------
    Play sur un entraînement interrompu ouvre un panneau qui monte du bas de l'écran :
    où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer.
-   Play sur un entraînement alors qu'un autre est interrompu ouvre le même panneau, pour cet autre :
-   « Reprendre » celui-là, ou « Démarrer » celui que l'on a touché. */
+   Play sur un entraînement alors qu'un autre est interrompu : un avertissement, car sa progression serait perdue. */
 let resumeSheet = null;
 function launch(w) {
   if (P || !w || !exercisesOf(w).length) return;
   const started = (x) => { const pr = getProgress(x); return !!pr && pr.idx > 0 && pr.idx < buildSegments(x).length; };
-  const current = started(w) ? w : workouts.find((x) => x.id !== w.id && started(x));
-  if (!current) { startWorkout(w); return; }
-  const other = current !== w;
-  const pr = getProgress(current), segs = buildSegments(current);
-  const name = (x) => esc(x.name || t('untitled'));
+  if (started(w)) { askResume(w); return; }
+  const other = workouts.find((x) => x.id !== w.id && started(x));
+  if (other) askReplace(w, other); else startWorkout(w);
+}
+function askResume(w) {
+  const pr = getProgress(w), segs = buildSegments(w);
   // l'exercice où l'on reprend (pendant un repos, celui qui suit)
   const at = segs.slice(pr.idx).find((x) => x.type === 'work');
   const left = segs.slice(pr.idx).reduce((s, x) => s + x.dur, 0) - pr.el;
+  // Entrée reprend la séance
+  openResumeSheet(w, '[data-sheet-resume]', `
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
+      <h2>${esc(w.name || t('untitled'))}</h2>
+      <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
+      <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
+      <button class="btn" data-sheet-restart>${t('restart')}</button>`);
+}
+// comme la suppression du compte : le choix sans retour en rouge, puis « Annuler », qui a le focus (Entrée ne fait rien perdre)
+function askReplace(w, other) {
+  openResumeSheet(w, '.sheet-cancel', `
+      <h2>${t('replaceTitle')}</h2>
+      <p class="muted">${t('replaceWarn', { name: `<b>${esc(other.name || t('untitled'))}</b>` })}</p>
+      <button class="btn danger" data-sheet-replace>${t('replaceConfirm')}</button>
+      <button class="btn sheet-cancel" data-close-sheet>${t('cancel')}</button>`);
+}
+function openResumeSheet(w, focus, body) {
   closeResumeSheet();
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
   el.innerHTML = `
-    <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">
-      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
-      <h2>${other ? t('inProgress', { name: name(current) }) : name(w)}</h2>
-      <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
-      <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
-      ${other ? `<button class="btn" data-sheet-start><span>${t('startNamed', { name: name(w) })}</span></button>` : `<button class="btn" data-sheet-restart>${t('restart')}</button>`}
+    <div class="sheet enter resume-sheet" role="dialog" aria-modal="true">${body}
     </div>`;
   el.addEventListener('click', (e) => {
     if (e.target === el || e.target.closest('[data-close-sheet]')) { closeResumeSheet(); return; }
-    if (e.target.closest('[data-sheet-resume]')) { closeResumeSheet(); startWorkout(current); return; }
-    // la séance de l'autre n'est oubliée qu'une fois la préparation passée (voir saveProgress)
-    if (e.target.closest('[data-sheet-start]')) { closeResumeSheet(); startWorkout(w); return; }
+    // l'autre séance n'est oubliée qu'une fois la préparation passée (voir saveProgress)
+    if (e.target.closest('[data-sheet-resume], [data-sheet-replace]')) { closeResumeSheet(); startWorkout(w); return; }
     if (e.target.closest('[data-sheet-restart]')) { closeResumeSheet(); clearProgress(w); startWorkout(w); }
   });
   document.body.appendChild(el);
@@ -1923,7 +1934,7 @@ function launch(w) {
   resumeSheet.opener = w.id;
   bindSheetDrag(el, () => $('.sheet', el), closeResumeSheet);
   syncLayers();
-  $('[data-sheet-resume]', el).focus({ preventScroll: true }); // Entrée reprend la séance
+  $(focus, el).focus({ preventScroll: true });
 }
 function closeResumeSheet() {
   if (!resumeSheet) return;

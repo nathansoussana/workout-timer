@@ -638,8 +638,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .link-btn:disabled { opacity: .5; }
 .sheet .btn { width: 100%; margin-top: 4px; }
 .resume-sheet .btn + .btn { margin-top: 10px; }
-.resume-sheet h2 { overflow-wrap: anywhere; }
-.resume-sheet .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-sheet .btn .ico { width: 18px; height: 18px; }
 .sheet-close { position: absolute; top: 18px; right: 16px; }
 .link-btn { display: block; margin: 16px auto 0; padding: 8px; color: var(--muted); font-size: 15px; }

@@ -421,7 +421,7 @@ module.exports = {
     await a.tap('[data-sheet-resume]');
     ok(await a.inPlayer());
   } },
-  'resume: starting another workout asks first, resume the current one or start the new one': { async run(a) {
+  'resume: starting another workout warns that the current one will be lost': { async run(a) {
     await a.open({ workouts: two, edit: false });
     const current = () => a.get(() => workouts.filter((w) => getProgress(w)).map((w) => w.id).join());
     await a.tap('[data-play=a]');
@@ -429,25 +429,31 @@ module.exports = {
     await a.tap('.p-top [data-close]');
     await a.tap('[data-play=b]');
     eq(await a.inPlayer(), false);
-    eq(await a.text('.resume-sheet h2'), 'Full body est en cours');
-    eq(await a.text('[data-sheet-start]'), 'Démarrer Jambes');
-    eq(await a.count('[data-sheet-restart]'), 0);
+    ok((await a.text('.resume-sheet p')).startsWith('Full body est déjà en cours.'));
+    eq(await a.count('[data-sheet-resume], [data-sheet-restart]'), 0);
     await a.key('Escape');
     eq(await a.count(SHEET), 0);
     ok(await a.get(() => document.activeElement.dataset.play === 'b'), 'focus is back on the button');
     await a.key('Enter');
-    await a.key('Enter'); // « Reprendre » a le focus
-    eq(await a.get(() => P.w.id), 'a');
+    eq(await a.count(SHEET), 1);
+    await a.key('Enter'); // « Annuler » a le focus
     await a.wait(300);
-    await a.tap('.p-top [data-close]');
-    // démarrer l'autre : la première n'est oubliée qu'une fois la préparation passée
+    eq(await a.count(SHEET), 0);
+    eq(await a.inPlayer(), false);
+    eq(await current(), 'a');
+    // l'entraînement en cours garde son propre panneau
+    await a.tap('[data-play=a]');
+    eq(await a.count('[data-sheet-resume]'), 1);
+    eq(await a.count('[data-sheet-replace]'), 0);
+    await a.tap('.resume-sheet [data-close-sheet]');
+    // commencer quand même : la première n'est oubliée qu'une fois la préparation passée
     await a.tap('[data-play=b]');
-    await a.tap('[data-sheet-start]');
+    await a.tap('[data-sheet-replace]');
     eq(await a.get(() => P.w.id), 'b');
     await a.tap('.p-top [data-close]');
     eq(await current(), 'a');
     await a.tap('[data-play=b]');
-    await a.tap('[data-sheet-start]');
+    await a.tap('[data-sheet-replace]');
     await a.tap('[data-next]');
     await a.tap('.p-top [data-close]');
     eq(await current(), 'b');
