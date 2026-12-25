@@ -53,7 +53,7 @@
     --work: #16a34a;
     --day: #15803d;
     --rest: #2563eb;
-    --prep: #c26a05;
+    --prep: #e87800;
     --warn: #ea580c;
     --danger: #c92a2a;
     --on-danger: #ffffff;
@@ -82,7 +82,7 @@
   --work: #16a34a;
   --day: #15803d;
   --rest: #2563eb;
-  --prep: #c26a05;
+  --prep: #e87800;
   --warn: #ea580c;
   --danger: #c92a2a;
   --on-danger: #ffffff;
@@ -510,6 +510,10 @@ button.s-row { position: relative; }
 .selecting .swipe-face { cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .15s, transform .12s; }
 /* sélectionnée au clavier, sans ouvrir Modifier : son fond le dit ; dans Modifier, le rond suffit */
 #app:not(.selecting) .picked .swipe-face { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--text) 8%, transparent); border-radius: 0; }
+/* des cartes qui se suivent forment un seul bloc, arrondi comme une carte, sans trait autour */
+#app:not(.selecting) :is(.picked:first-child, :not(.picked) + .picked) .swipe-face { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+#app:not(.selecting) .picked:not(:has(+ .picked)) .swipe-face { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+#app:not(.selecting) :is(.picked:not(:has(+ .picked)), :not(.picked):has(+ .picked))::after { opacity: 0; }
 .selecting .hover-trash { display: none !important; }
 .selecting .play-btn { display: none; }
 /* un exercice : le rond prend la place du numéro */
@@ -650,7 +654,7 @@ button.s-row { position: relative; }
 .p-ctrl .pp .ico { width: 30px; height: 30px; }
 
 .p-state {
-  position: absolute; left: 0; right: 0; bottom: 15%; text-align: center; font-size: clamp(15px, 4.4vw, 19px); font-weight: 600;
+  position: absolute; left: 0; right: 0; top: calc(100% + 1.2vh); text-align: center; font-size: clamp(15px, 4.4vw, 19px); line-height: 1.3; font-weight: 600; /* sous le cercle */
   opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
 }
 .player.paused .p-state { opacity: 1; visibility: visible; }
@@ -681,35 +685,46 @@ button.s-row { position: relative; }
 .p-end .actions .btn:not(.primary) { height: 46px; background: none; font-size: 16px; }
 .p-end .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 320px); }
 
-/* très petits téléphones : l'anneau tient en entier */
-@media (orientation: portrait) and (max-height: 640px) {
-  .ring-wrap { width: min(80vw, 37vh); }
-  .p-time { font-size: 19vh; }
-  .p-time[data-len="4"] { font-size: 12.5vh; }
-  .p-time[data-len="5"] { font-size: 10vh; }
+/* écrans peu hauts : l'anneau tient en entier, avec « En pause » dessous */
+@media (max-height: 700px) {
+  .p-main { padding-bottom: 18px; }
+  .p-state { top: calc(100% + 4px); font-size: 15px; }
+  .ring-wrap { --ring: min(80vw, 40vh); width: var(--ring); }
+  .p-time { font-size: calc(var(--ring) * .51); }
+  .p-time[data-len="4"] { font-size: calc(var(--ring) * .335); }
+  .p-time[data-len="5"] { font-size: calc(var(--ring) * .265); }
 }
+@media (orientation: portrait) and (max-height: 640px) { .ring-wrap { --ring: min(80vw, 35vh); } }
+@media (orientation: landscape) and (max-height: 700px) { .ring-wrap { --ring: min(42vh, 100vh - 408px); } }
 
 /* Téléphone à l'horizontale : le texte à côté du cercle, au lieu d'au-dessus */
 @media (orientation: landscape) and (max-height: 500px) {
   .player { padding: 12px max(20px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(20px, env(safe-area-inset-left)); }
   .p-top { left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); }
-  .player::before { background: radial-gradient(circle at 67% 40%, var(--halo), transparent 58%); } /* autour du cercle, à droite */
-  .p-main { flex-direction: row; gap: 4vw; max-width: 760px; padding: 0 64px; --name-size: clamp(24px, 4.2vw, 38px); --next-size: clamp(15px, 2.2vw, 20px); }
-  .p-head { flex: 1; width: auto; min-width: 0; height: auto; justify-content: center; }
-  .ring-wrap { width: min(36vw, 54vh); }
-  .p-time { font-size: 27vh; }
-  .p-time[data-len="4"] { font-size: 18vh; }
-  .p-time[data-len="5"] { font-size: 14vh; }
+  .player::before { background: radial-gradient(circle at 65% 40%, var(--halo), transparent 58%); } /* autour du cercle, à droite */
+  .p-main { flex-direction: row; overflow: visible; gap: 3vw; max-width: 760px; padding: 0 64px; --name-size: clamp(24px, 4.2vw, 38px); --next-size: clamp(15px, 2.2vw, 20px); }
+  /* le texte tout près du cercle, l'ensemble centré. Largeur minimale : d'une étape à l'autre, le cercle ne bouge que pour un nom plus long */
+  .p-head { flex: 0 1 auto; width: auto; min-width: 27vw; height: auto; justify-content: center; }
+  .ring-wrap { --ring: min(36vw, 54vh); }
   .p-progress { margin: 8px 0; }
   .p-ctrl .icon-btn { width: 52px; height: 52px; }
   .p-ctrl .pp { width: 68px; height: 68px; }
-  .p-state { bottom: 13%; font-size: 14px; }
-  .p-back { position: absolute; z-index: 2; left: calc(max(20px, env(safe-area-inset-left)) - 14px); bottom: calc(env(safe-area-inset-bottom) + 22px); max-width: calc(50% - 150px); } /* à côté des boutons */
+  /* sous le nom de l'étape, sans le déplacer : ne prend aucune hauteur (la marge annule l'espace de .p-head) */
+  .p-state { position: relative; top: 8px; width: 100%; height: 0; margin-top: -8px; font-size: 15px; }
+  /* dans la colonne du texte (l'app l'y déplace), mais tout en bas, bien séparé de lui ; ne pousse rien */
+  .p-head { position: relative; align-self: stretch; }
+  .p-back { position: absolute; z-index: 2; bottom: 0; left: 50%; translate: -50%; max-width: calc(100% + 24px); height: 44px; font-size: 15px; }
   .p-end { gap: 8px; padding: 16px 30px; }
   .p-end .trophy { display: none; }
   .p-end .actions { flex-direction: row-reverse; width: min(100%, 440px); }
   .p-end .actions .btn, .p-end .actions .btn:not(.primary) { flex: 1; height: 50px; }
   .sheet:not(.overview) { max-height: 100dvh; overflow-y: auto; }
+}
+/* les plus petits : « En pause » et « Revenir à… » tiennent sous le texte */
+@media (orientation: landscape) and (max-height: 340px) {
+  .p-main { padding-bottom: 22px; }
+  .p-back { bottom: -22px; }
+  .ring-wrap { --ring: min(36vw, 48vh); }
 }
 
 /* ---------- Compte ---------- */
@@ -840,7 +855,7 @@ button.s-row { position: relative; }
   position: sticky; top: 0; z-index: 1; background: var(--card);
   padding: 18px 0 6px; font-size: 16px; font-weight: 600; color: var(--muted);
 }
-.ov-row { display: flex; align-items: center; gap: 12px; height: 48px; font-size: 18px; line-height: 1.25; transition: color .3s; }
+.ov-row { display: flex; align-items: center; gap: 12px; height: 48px; margin: 0 -12px; padding: 0 12px; border-radius: var(--radius); font-size: 18px; line-height: 1.25; transition: color .3s, background-color .3s; }
 .ov-num { flex: none; width: 24px; display: grid; align-items: center; justify-items: start; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color .3s; }
 /* le numéro et la coche sont superposés : l'un s'efface pendant que l'autre apparaît */
 .ov-num > * { grid-area: 1 / 1; transition: opacity .15s; }
@@ -852,7 +867,8 @@ button.s-row { position: relative; }
 .ov-row.past { color: var(--muted); }
 .ov-row.past .ov-num i { opacity: 0; }
 .ov-row.past .ov-num .ico { opacity: 1; }
-.ov-row.now { font-weight: 700; }
+/* l'étape en cours : un fond de sa couleur, qui déborde un peu pour que le texte reste aligné */
+.ov-row.now { font-weight: 700; background: color-mix(in srgb, var(--c) 14%, transparent); }
 .ov-row.now .ov-num { color: var(--c); }
 .ov-pause.now { color: var(--c); }
 /* ligne « Repos » : sa hauteur est animée par l'app */
@@ -921,6 +937,8 @@ button.s-row { position: relative; }
 .swipe-face:has(> :is(.info, .ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; }
 .stepper:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: 10px; }
 .s-row:focus-visible, .add-pause:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+/* un nom suggéré est un exercice : son cadre est vert, comme l'effort */
+.suggest button:focus-visible { outline: 2px solid var(--day); outline-offset: -2px; }
 #launch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .rc-line:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius); }
 /* autour d'un cadre, ni la ligne du dessous ni celle du dessus : il reste net */

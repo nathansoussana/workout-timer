@@ -573,7 +573,7 @@ module.exports = {
     for (const [there, back, further] of [['ArrowDown', 'ArrowUp', 'pause'], ['ArrowUp', 'ArrowDown', 'card']]) {
       await a.key(there);
       eq(await on(), 'Pompes', there);
-      ok(await a.get(() => document.activeElement.matches(':focus-visible')), 'framed');
+      eq(await a.get(() => { const el = document.activeElement, s = getComputedStyle(el); return [s.outlineStyle, s.outlineWidth, s.outlineColor === getComputedStyle(el.querySelector('b')).color].join(); }), 'solid,2px,true', 'framed in green, like its first letters');
       await a.key('ArrowRight');
       eq(await on(), 'Pont');
       await a.key(back);
@@ -2078,6 +2078,79 @@ module.exports = {
     await a.wait(300);
     for (const sel of ['[data-back]', PLUS, '[data-rounds="1"]', '.add-pause', '.add-row [type=submit]', '.bottom-bar .btn']) eq(await reacts(sel), true, sel);
     eq(await reacts('[data-rounds="-1"]:disabled, .stepper'), false, 'not a button');
+  } },
+  'select: with the keyboard, neighbours make a single block with the corners of a card': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [...'abcd'].map((id, i) => workout({ id, name: id, position: i })), edit: false });
+    const corners = () => a.get(() => [...document.querySelectorAll('.w-row')].map((r) => {
+      const s = getComputedStyle(r.querySelector('.swipe-face'));
+      return r.classList.contains('picked') ? [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius].map(parseFloat).join(' ') : '-';
+    }).join());
+    const lines = () => a.get(() => [...document.querySelectorAll('.w-row')].map((r) => getComputedStyle(r, '::after').opacity).join(''));
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('Shift+ArrowDown');
+    eq(await corners(), '-,14 14 0 0,0 0 14 14,-');
+    eq((await lines())[0] + (await lines())[2], '00', 'no line around the block');
+    await a.key('Shift+ArrowDown');
+    eq(await corners(), '-,14 14 0 0,0 0 0 0,0 0 14 14');
+    await a.key('Control+a');
+    eq(await corners(), '14 14 0 0,0 0 0 0,0 0 0 0,0 0 14 14');
+  } },
+  'player: on a phone held sideways, the text is close to the ring, both centered, and the ring stays in place': { only: 'touch', async run(a) {
+    await a.page.setViewportSize({ width: 844, height: 390 });
+    await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Pompes'), ex('Fentes sautées alternées avec haltères')] })] });
+    await a.get(() => startWorkout(workouts[0]));
+    await a.wait(400);
+    const at = (i) => a.get(async (n) => {
+      goSeg(n, performance.now()); draw(performance.now());
+      await new Promise((f) => { setTimeout(f, 100); });
+      const [h, g] = ['.p-head', '.ring-wrap'].map((s) => document.querySelector(s).getBoundingClientRect()), name = document.querySelector('.p-name');
+      return { text: name.textContent, next: document.querySelector('.p-next').textContent, gap: g.left - h.right, off: Math.abs((h.left + g.right) / 2 - innerWidth / 2), ring: Math.round(g.left), cut: name.scrollHeight > name.clientHeight + 2, out: h.left < 0 || g.right > innerWidth };
+    }, i);
+    const n = await a.get(() => P.segs.length), seen = [];
+    for (let i = 0; i < Math.min(n, 7); i++) seen.push(await at(i));
+    for (const s of seen) ok(s.gap < 30 && s.off < 2 && !s.cut && !s.out, JSON.stringify(s));
+    eq(new Set(seen.filter((s) => s.text.length < 12 && !s.next.includes('Fentes')).map((s) => s.ring)).size, 1, 'the ring stays in place');
+  } },
+  'player: PAUSED is just under the ring (beside it, under the name, on a phone held sideways) and the way back is clear of everything, on every screen': { only: 'touch', async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Fentes sautées alternées avec haltères'), ex('Planche latérale sur le côté gauche')] })] });
+    await a.get(() => startWorkout(workouts[0]));
+    for (const [width, height] of [[844, 390], [667, 375], [568, 320], [390, 844], [375, 667], [360, 640], [320, 568], [1280, 800], [1000, 600]]) {
+      await a.page.setViewportSize({ width, height });
+      await a.get(() => { if (P.paused) togglePause(); goSeg(1, performance.now()); draw(performance.now()); });
+      await a.wait(100);
+      const ring = () => a.get(() => { const r = document.querySelector('.ring-wrap').getBoundingClientRect(); return [r.x, r.y].map(Math.round).join(); });
+      await a.get(() => skip(1));
+      const before = await ring();
+      await a.get(() => { if (!P.paused) togglePause(); });
+      await a.wait(300);
+      eq(await ring(), before, 'the ring stays in place');
+      const r = await a.get(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect(), [g, st, b, m, bars, n] = ['.ring-wrap', '.p-state', '.p-back', '.p-main', '.p-bars', '.p-next'].map(box);
+        const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        const side = innerWidth > innerHeight && innerHeight <= 500, line = document.createRange();
+        line.selectNodeContents(document.querySelector('.p-state'));
+        const text = line.getBoundingClientRect(), way = document.querySelector('.p-back b').getBoundingClientRect();
+        if (side) return { below: text.top >= n.bottom - 1 && text.top - n.bottom < 14, column: text.right < g.left, apart: way.top >= text.bottom - 2, back: b.bottom <= bars.top + 1 && b.left >= 0 && b.top >= n.bottom - 1 && !!hit?.closest('.p-back') };
+        return { under: st.top >= g.bottom, near: st.top - g.bottom < 14, whole: getComputedStyle(document.querySelector('.p-main')).overflow === 'visible' || st.bottom <= m.bottom + 1, clear: st.bottom <= bars.top, back: b.bottom <= bars.top + 1 && b.left >= 0 && b.right <= innerWidth && b.top >= n.bottom - 1 && !!hit?.closest('.p-back'), apart: document.querySelector('.p-back b').getBoundingClientRect().top >= st.bottom || b.right < st.left + st.width / 2 - 40 };
+      });
+      eq(Object.entries(r).filter(([, v]) => !v).map(([k]) => k).join(), '', `${width} x ${height}`);
+    }
+  } },
+  'overview: the current step has a background of its color, its text stays aligned with the others': { async run(a) {
+    await a.open();
+    await a.get(() => { startWorkout(workouts[0]); goSeg(1, performance.now()); draw(performance.now()); openOverview(); });
+    await a.wait(700);
+    for (const type of ['work', 'rest']) {
+      await a.get((x) => { goSeg(P.segs.findIndex((s) => s.type === x), performance.now()); draw(performance.now()); }, type);
+      await a.wait(700);
+      const r = await a.get(() => {
+        const now = [...document.querySelectorAll('.ov-row.now')], bg = (e) => getComputedStyle(e).backgroundColor, x = (e) => Math.round(e.querySelector('.ov-name').getBoundingClientRect().x), rows = [...document.querySelectorAll('.ov-row')];
+        const none = 'rgba(0, 0, 0, 0)', list = document.querySelector('.ov-list');
+        return [now.length, now.every((e) => bg(e) !== none), rows.filter((e) => !e.matches('.now')).every((e) => bg(e) === none), new Set(rows.map(x)).size, list.scrollWidth <= list.clientWidth].join();
+      });
+      eq(r, '1,true,true,1,true', type);
+    }
   } },
   'select: Ctrl + C then Ctrl + V copies the checked cards, even into another workout': { only: 'mouse', async run(a) {
     await a.open({ workouts: two });

@@ -3351,7 +3351,14 @@ document.addEventListener('visibilitychange', () => {
    Chrono plein écran
    ========================================================= */
 let P = null;
-const R = 97, C = 2 * Math.PI * R;
+const R = 96, C = 2 * Math.PI * R;
+// « En pause » (sous le cercle) et « Revenir à… » (au-dessus de la barre) : sur un téléphone à l'horizontale, ils passent dans la colonne du texte
+const SIDEWAYS = matchMedia('(orientation: landscape) and (max-height: 500px)');
+function placeSide(el) {
+  const back = $('.p-back', el), state = $('.p-state', el);
+  if (SIDEWAYS.matches) $('.p-head', el).append(state, back); else { $('.ring-wrap', el).append(state); $('.p-main', el).after(back); }
+}
+SIDEWAYS.addEventListener('change', () => { if (P) placeSide(P.el); });
 
 function buildSegments(w) {
   return [{ type: 'prep', dur: PREP }, ...plan(w)];
@@ -3453,8 +3460,8 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
-          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="4"/>
-          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="4" stroke-linecap="round"
+          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="6"/>
+          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="6" stroke-linecap="round"
             stroke-dasharray="${C}" stroke-dashoffset="0"/>
         </svg>
         <div class="p-time" id="p-time"></div>
@@ -3482,6 +3489,7 @@ function startWorkout(w, { enter = true } = {}) {
         <button class="btn" data-restart>${t('restart')}</button>
       </div>
     </div>`;
+  placeSide(el);
   document.body.appendChild(el);
   document.body.style.overflow = 'hidden';
 
