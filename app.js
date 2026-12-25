@@ -2773,13 +2773,20 @@ function drawSessions({ keep = false } = {}) {
     handover.page.removeAttribute('style');
     for (const el of periodParts(handover.page)) el.removeAttribute('style');
     if (handover.touched) { // la page touchée reste là, cachée, tant que le doigt est posé : sans elle, le téléphone perdrait le geste
-      const { page } = gone;
+      const { page } = gone, { clientX: x, clientY: y, timeStamp } = handover.touched;
       gone.page = page.cloneNode(true);
       page.style.display = 'none';
       app.prepend(handover.page);
       const drop = () => { window.removeEventListener('pointerup', drop); window.removeEventListener('pointercancel', drop); setTimeout(() => page.remove(), 400); };
       window.addEventListener('pointerup', drop);
       window.addEventListener('pointercancel', drop);
+      // un simple toucher : le navigateur n'envoie pas toujours de clic à une page cachée. On le fait nous-mêmes, là où est le doigt, et une seule fois
+      page.addEventListener('touchend', (e) => {
+        const p = e.changedTouches[0];
+        if (!e.cancelable || e.timeStamp - timeStamp > 500 || Math.hypot(p.clientX - x, p.clientY - y) >= 10) return;
+        e.preventDefault();
+        document.elementFromPoint(p.clientX, p.clientY)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: p.clientX, clientY: p.clientY }));
+      }, { passive: false });
     } else app.replaceChildren(handover.page);
   } else app.innerHTML = html;
 
@@ -2948,7 +2955,7 @@ function dragPeriod() {
             arriving = null;
             const elapsed = run.currentTime ?? ms;
             if (!page.isConnected) { clearGhosts(); return; } // on a quitté l'historique
-            change(elapsed >= ms ? { path: [0] } : { thrown: { path: [from - side * width, 0], ms, ease, at: elapsed }, touched: e?.type === 'pointerdown' && e.pointerType !== 'mouse' });
+            change(elapsed >= ms ? { path: [0] } : { thrown: { path: [from - side * width, 0], ms, ease, at: elapsed }, touched: e?.type === 'pointerdown' && e.pointerType !== 'mouse' && e });
           };
           const timer = setTimeout(() => finish(), ms + 200); // au cas où l'animation ne finit pas (onglet caché)
           arriving = finish;
