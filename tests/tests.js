@@ -175,6 +175,26 @@ module.exports = {
       }
     }
   } },
+  'duration: while writing one, tapping the duration of an exercise only ends the typing': { async run(a) {
+    await a.open();
+    const state = () => a.get(() => [document.querySelectorAll('.dur-input').length, document.querySelectorAll('.ex-time.open').length].join());
+    // depuis un réglage
+    await a.tap('#val-work');
+    await a.page.fill('.dur-input', '55');
+    await a.tap(row(3) + ' .ex-dur');
+    eq(await state(), '0,0');
+    eq((await a.draft()).work, 55, 'what was typed is kept');
+    // depuis un exercice, vers un autre et vers une pause
+    for (const to of [3, 2]) {
+      await a.tap(row(1) + ' .ex-dur');
+      eq(await state(), '0,1', 'the next tap opens it');
+      await a.tap(row(1) + ' .ex-dur');
+      await a.page.fill('.dur-input', String(30 + to));
+      await a.tap(row(to) + ' .ex-dur');
+      eq(await state(), '0,0');
+      eq((await a.draft()).exercises[0].dur, 30 + to);
+    }
+  } },
   'duration: with the keyboard, a digit or Enter starts writing it': { only: 'mouse', async run(a) {
     await a.open();
     await a.page.locator('#val-work').focus();

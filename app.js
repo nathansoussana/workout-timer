@@ -773,6 +773,7 @@ function renderEdit(id) {
     if (closing) closeDuration();
     if (leaving && naming && !tgt.closest('[data-undo]')) { e.preventDefault(); return; } // « annuler » reprend aussitôt le nom tapé
     if ((leaving || closing) && !tgt.closest('button, input, [data-write]')) return;
+    if (field?.matches('.dur-input') && tgt.closest('[data-ex-dur]')) { closeDuration(); return; } // on écrivait une durée : toucher celle d'un exercice termine la saisie, sans afficher ses − et +
     if (tgt.closest('[data-back]')) { goTo('#/'); return; }
     if (navClick(tgt)) return;
     const pick = tgt.closest('[data-suggest]');
