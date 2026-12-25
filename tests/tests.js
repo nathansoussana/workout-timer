@@ -194,6 +194,18 @@ module.exports = {
       eq(await state(), '0,0');
       eq((await a.draft()).exercises[0].dur, 30 + to);
     }
+    // avec − et +, sans rien écrire (ou une fois la saisie finie) : toucher une autre durée affiche aussitôt les siens
+    const opened = () => a.get(() => [document.querySelectorAll('.dur-input').length, ...[...document.querySelectorAll('.ex-time.open')].map((x) => x.closest('.ex-row').dataset.id)].join());
+    await a.tap(row(1) + ' .ex-dur');
+    await a.tap(row(1) + ' [data-estep="1"]');
+    await a.tap(row(3) + ' .ex-dur');
+    eq(await opened(), '0,id-Burpees');
+    await a.tap(row(3) + ' .ex-dur');
+    await a.page.fill('.dur-input', '70');
+    await a.tap(row(3) + ' [data-estep="1"]');
+    eq((await a.draft()).exercises[2].dur, 75, 'the button acts on what was typed');
+    await a.tap(row(1) + ' .ex-dur');
+    eq(await opened(), '0,id-Squats');
   } },
   'duration: with the keyboard, a digit or Enter starts writing it': { only: 'mouse', async run(a) {
     await a.open();
