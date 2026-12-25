@@ -346,6 +346,7 @@ function route() {
     const saved = !!draft && workouts.includes(draft); // un nouvel entraînement a pu prendre son adresse, un entraînement vide disparaître
     cameFrom = here !== '#/sessions' || !before?.startsWith('#/edit/') ? null : saved ? '#/edit/' + draft.id : before === '#/edit/new' ? before : null;
   }
+  steps = arriveAt(pageNow()); // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
   else if (location.hash === '#/sessions') keepStepFocus(() => renderSessions());
@@ -355,9 +356,6 @@ function route() {
   backTo = null;
   // un nouvel entraînement : on écrit aussitôt son nom. Pas au doigt, où le clavier cacherait la moitié de la page
   if (here === '#/edit/new' && before !== here && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
-  const go = heading;
-  heading = null;
-  if (go?.page === pageNow()) travel(go.dir); // venu ici pour annuler ou rétablir
   if (animate && before && before !== here) slidePage(how?.dir ?? (here === 'home' ? -1 : 1), how?.ms);
 }
 // D'un entraînement à sa copie, et retour : les deux se ressemblent, la page glisse donc un peu plus longuement
@@ -393,53 +391,49 @@ function navClick(tgt) {
 }
 
 /* ---------- Annuler, rétablir ----------
-   Tout ce que l'on a fait dans l'app, dans l'ordre : chaque étape sait se défaire et se refaire, sur sa page (step.page), où l'on revient
-   pour voir ce qui change. page : null si l'étape change elle-même de page. fits : faux si un autre appareil a changé cela depuis. */
-let steps = { past: [], next: [] };
-let heading = null; // en route vers la page d'une étape : { dir, page }
+   Ce que l'on a fait sur la page à l'écran, dans l'ordre : chaque étape sait se défaire et se refaire. Chaque page a les siennes, retrouvées
+   en y revenant ; les flèches n'en changent pas (sauf pour la copie d'un entraînement, dont la page disparaît ou revient, voir duplicateWorkout).
+   fits : faux si un autre appareil a changé cela depuis. */
+const trails = new Map(); // page → ses étapes
 const pageNow = () => (onHome() ? 'home' : location.hash);
-const emptied = new Map(); // entraînements partis parce que vides : annuler ou rétablir peut les remplir de nouveau
+function trailOf(page) {
+  if (!trails.has(page)) trails.set(page, { past: [], next: [] });
+  return trails.get(page);
+}
+let steps = { past: [], next: [] }; // celles de la page à l'écran
+// un entraînement changé sur un autre appareil depuis : annuler déferait aussi cela
+function arriveAt(page) {
+  const w = page.startsWith('#/edit/') && workouts.find((x) => x.id === page.slice(7)), { past, next } = trailOf(page);
+  if (w && [[past.at(-1), -1], [next.at(-1), 1]].some(([step, dir]) => step?.fits && !step.fits(dir, w))) trails.delete(page);
+  return trailOf(page);
+}
 const STEPS_MAX = 100;
 let stepGroup = null; // plusieurs étapes qui n'en font qu'une
-function addStep(step) {
+function addStep(step, page = pageNow()) {
   if (stepGroup) { stepGroup.push(step); return; }
-  if (step.page === undefined) step.page = pageNow();
-  steps.past.push(step);
-  if (steps.past.length > STEPS_MAX) steps.past.shift();
-  steps.next = [];
+  const trail = trailOf(page);
+  trail.past.push(step);
+  if (trail.past.length > STEPS_MAX) trail.past.shift();
+  trail.next = [];
   updateSteps();
 }
 function asOneStep(act) {
   const all = stepGroup = [];
   try { act(); } finally { stepGroup = null; }
   if (all.length) addStep(all.length === 1 ? all[0] : {
-    page: all[0].page,
     fits: (dir, w) => { const x = all.at(dir < 0 ? -1 : 0); return !x.fits || x.fits(dir, w); },
     undo() { [...all].reverse().forEach((x) => x.undo()); },
     redo() { all.forEach((x) => x.redo()); },
   });
 }
-function dropSteps(page) { steps = { past: steps.past.filter((x) => x.page !== page), next: steps.next.filter((x) => x.page !== page) }; updateSteps(); }
 function travel(dir) {
   const [from, to] = dir < 0 ? [steps.past, steps.next] : [steps.next, steps.past];
-  if (!from.length || heading || pressing || gestureActive || selecting) return;
+  if (!from.length || pressing || gestureActive || selecting) return;
   closeSwiped();
-  const step = from.at(-1), id = step.page?.startsWith('#/edit/') && step.page.slice(7);
-  if (id) {
-    const w = workouts.find((x) => x.id === id) || emptied.get(id);
-    // supprimé ou changé sur un autre appareil : ses étapes ne valent plus rien, on passe à la suivante
-    if (!w || (step.fits && !step.fits(dir, w))) { dropSteps(step.page); travel(dir); return; }
-    if (!workouts.includes(w)) restoreWorkouts([[w, workouts.filter((x) => x.position < w.position).length]]);
-  }
-  if (step.page && step.page !== pageNow()) {
-    // un exercice tapé mais pas encore ajouté : il l'est avant de changer de page, c'est donc la dernière chose faite
-    if (addTyped()) { renderExList(); travel(dir); return; }
-    heading = { dir, page: step.page };
-    goTo(step.page === 'home' ? '#/' : step.page);
-    return; // la suite une fois la page affichée, voir route
-  }
-  from.pop();
-  to.push(step);
+  // sur le point de quitter la page : un exercice tapé mais pas encore ajouté l'est d'abord, c'est donc la dernière chose faite
+  if (from.at(-1).leaves && addTyped()) { renderExList(); travel(dir); return; }
+  const step = from.pop();
+  if (!step.leaves) to.push(step);
   if (dir < 0) step.undo(); else step.redo();
   updateSteps();
 }
@@ -503,7 +497,6 @@ document.addEventListener('keydown', (e) => {
 function dropIfEmpty(w) {
   if (!w || w._new || !workouts.includes(w) || location.hash === '#/edit/' + w.id) return;
   if (w.name.trim() || w.exercises.length) return;
-  emptied.set(w.id, w);
   dropWorkouts([w]);
 }
 
@@ -1028,17 +1021,23 @@ function copyWorkout(w, after = w, same = false) { // after : l'entraînement so
 }
 // Depuis l'éditeur : on revient à l'accueil, où la flèche « annuler » remet l'entraînement
 function deleteWorkout(w) {
-  addStep({ ...removeStep([w]), page: 'home' });
+  addStep(removeStep([w]), 'home');
   goTo('#/');
 }
 // Depuis l'éditeur, la copie s'ouvre ; l'annuler ramène à l'original
 function duplicateWorkout(w) {
   if (!workouts.includes(w)) return;
   const copy = copyWorkout(w), step = copyStep([copy]), { undo, redo } = step;
-  step.page = null;
-  step.undo = () => { undo(); if (workouts.includes(w)) goCopy(w, -1); else goTo('#/'); };
-  step.redo = () => { redo(); goCopy(copy); };
-  addStep(step);
+  // l'étape passe d'une page à l'autre : sur celle de la copie pour l'annuler, sur celle de l'original pour la rétablir
+  step.leaves = true;
+  step.undo = () => {
+    const back = workouts.includes(w);
+    undo();
+    trailOf(back ? '#/edit/' + w.id : 'home').next.push(step);
+    if (back) goCopy(w, -1); else goTo('#/');
+  };
+  step.redo = () => { redo(); trailOf('#/edit/' + copy.id).past.push(step); goCopy(copy); };
+  addStep(step, '#/edit/' + copy.id);
   goCopy(copy);
 }
 
@@ -1093,24 +1092,24 @@ function changedKey(a, b) {
 function recordEdit() {
   const now = snapshot(draft), was = edited.now;
   if (now === was) return;
-  const key = changedKey(JSON.parse(was), JSON.parse(now)), last = steps.past.at(-1);
+  const key = changedKey(JSON.parse(was), JSON.parse(now)), trail = trailOf('#/edit/' + draft.id), last = trail.past.at(-1);
   const same = key && key === edited.key && last === edited.step && (key === 'name' || Date.now() - edited.at < STEP_MERGE);
   if (same) {
     last.after = now;
-    steps.next = [];
-    if (last.before === now) { steps.past.pop(); edited = { now }; } // revenu au point de départ : rien à annuler
+    trail.next = [];
+    if (last.before === now) { trail.past.pop(); edited = { now }; } // revenu au point de départ : rien à annuler
     else Object.assign(edited, { now, at: Date.now() });
     updateSteps();
     return;
   }
   const step = {
-    page: '#/edit/' + draft.id, before: was, after: now,
+    before: was, after: now,
     fits(dir, w) { return sameState(snapshot(w), dir < 0 ? this.after : this.before); },
     undo() { applyEdit(this.after, this.before); },
     redo() { applyEdit(this.before, this.after); },
   };
   edited = { now, key, step, at: Date.now() };
-  addStep(step);
+  addStep(step, '#/edit/' + draft.id);
 }
 function applyEdit(from, to) {
   const a = JSON.parse(from), b = JSON.parse(to);
@@ -1148,6 +1147,7 @@ function persist() {
     workouts.unshift(draft);
     history.replaceState(history.state, '', '#/edit/' + draft.id);
     here = location.hash;
+    steps = trailOf(here);
     homeY = 0; // il est en haut de l'accueil
     // l'entraînement existe désormais : menu ⋯ visible
     $('[data-more]').classList.remove('is-hidden');
@@ -4261,7 +4261,7 @@ function refreshEditor(before) {
   if (JSON.stringify(toRow(draft)) === before) return;
   const now = snapshot(draft), changed = !sameState(now, edited.now);
   if (now !== edited.now) edited = { now };
-  if (changed) dropSteps(location.hash); // changé ailleurs : annuler déferait aussi cela
+  if (changed) { trails.delete(location.hash); steps = trailOf(location.hash); updateSteps(); } // changé ailleurs : annuler déferait aussi cela
   editorStale = true;
   redrawEditor();
 }
@@ -4643,8 +4643,7 @@ function clearDevice() {
   localStorage.removeItem(KEY_OWNER);
   saveDeletes([]);
   closeAccount();
-  steps = { past: [], next: [] };
-  emptied.clear();
+  trails.clear();
   route();
 }
 
