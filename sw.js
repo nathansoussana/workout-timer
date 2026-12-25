@@ -1,6 +1,6 @@
 // Service worker : permet l'utilisation hors ligne (réseau d'abord, cache en secours)
-const CACHE = 'workout-timer-v230';
-const ASSETS = ['./', './index.html', './style.css', './i18n.js', './app.js', './manifest.json', './icon.svg', './icon-512.png'];
+const CACHE = 'workout-timer-v231';
+const ASSETS = ['./', './index.html', './style.css', './i18n.js', './app.js', './manifest.json', './favicon.svg', './icon.svg', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
