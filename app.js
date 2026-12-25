@@ -3613,7 +3613,7 @@ function startWorkout(w, { enter = true } = {}) {
     paused: false, pausedAt: 0,
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
-    down: null, calmUntil: now + DOUBLE_MS, // toucher l'écran : voir onPlayerClick
+    down: null, calmUntil: now + DOUBLE_MS, // toucher le cercle : voir onPlayerClick
     mark: null, ended: null, // de quoi rattraper un appui involontaire (skip, unfinish)
     ui: {
       name: $('#p-name', el),
@@ -3708,7 +3708,8 @@ function onPlayerClick(e) {
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
   if (tgt.closest('[data-pp]')) { togglePause(); return; }
-  // partout ailleurs aussi, sauf en glissant, ou si c'est le second appui d'un double-clic sur un bouton qui vient de disparaître
+  if (!tgt.closest('.ring-wrap')) return;
+  // le cercle aussi, sauf en glissant, ou si c'est le second appui d'un double-clic sur un bouton qui vient de disparaître
   const { down } = P, moved = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > SWIPE_START;
   if (!moved && performance.now() > P.calmUntil) togglePause();
 }

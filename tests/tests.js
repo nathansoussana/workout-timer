@@ -4576,7 +4576,7 @@ module.exports = {
     eq(s.secs, 10);
     ok((await a.text('#p-stats')).endsWith('10\u00a0s'));
   } },
-  'player: a tap anywhere but on a button pauses and resumes; not a swipe, nor the second press of a double one': { async run(a) {
+  'player: only the ring and the button pause and resume, nothing elsewhere; not a swipe, nor the second press of a double one': { async run(a) {
     await a.open();
     const paused = () => a.get(() => P.paused);
     await a.tap('#launch');
@@ -4585,9 +4585,13 @@ module.exports = {
     let want = false;
     for (const [name, x, y] of [['side', 8, height / 2], ['top', width / 2, 30], ['right', width - 8, height * .7]]) {
       await a.tapAt(x, y);
-      eq(await paused(), want = !want, name);
+      eq(await paused(), false, name);
     }
-    for (const sel of ['#p-name', '.p-time', '.p-bars', '#p-remaining']) { await a.tap(sel); eq(await paused(), want = !want, sel); }
+    for (const sel of ['#p-name', '.p-bars', '#p-remaining']) { await a.tap(sel); eq(await paused(), false, sel); }
+    const ring = await a.page.locator('.ring-wrap').boundingBox();
+    await a.tapAt(ring.x + ring.width * .06, ring.y + ring.height * .06);
+    eq(await paused(), false, 'the corner, outside the circle');
+    for (const k of [.5, .1, .5]) { await a.tapAt(ring.x + ring.width * k, ring.y + ring.height / 2); eq(await paused(), want = !want, 'the ring ' + k); }
     // les boutons gardent leur rôle
     await a.tap('[data-pp]');
     eq(await paused(), want = !want, 'the button, once');
@@ -4604,8 +4608,9 @@ module.exports = {
     eq(await paused(), true, 'overview');
     await a.wait(400);
     // en glissant, à la souris ou au doigt
-    await a.down(width / 2, height * .3);
-    for (let i = 1; i <= 6; i++) { await a.move(width / 2 + i * 12, height * .3); await a.wait(16); }
+    const [cx, cy] = await a.center('.ring-wrap');
+    await a.down(cx - 40, cy);
+    for (let i = 1; i <= 6; i++) { await a.move(cx - 40 + i * 12, cy); await a.wait(16); }
     await a.up();
     await a.wait(300);
     eq(await paused(), true, 'dragging');
