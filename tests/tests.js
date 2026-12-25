@@ -3914,6 +3914,7 @@ module.exports = {
     eq(await at(), '2 rest 0');
     ok(await shown());
     eq(await a.text('.p-back'), 'Revenir à Squats0:15');
+    eq(await a.text('.p-state'), await a.get(() => t('paused')), 'the step is already visible behind');
     await a.tap('.p-back');
     eq(await at(), '1 work 25', 'after next');
     eq(await a.text('#p-time'), '15');
@@ -3940,6 +3941,28 @@ module.exports = {
     eq(await at(), '2 rest 5');
     await a.key('Control+z');
     eq(await at(), '2 rest 5', 'nothing more to undo');
+  } },
+  'session: previous never goes back to a preparation': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Burpees')] })] });
+    const at = () => a.get(() => { const s = P.segs[P.idx]; return `${s.type} ${s.item?.name ?? ''} ${Math.round((playNow(performance.now()) - P.segStart) / 1000)}`; });
+    await a.tap('#launch');
+    // sans pause
+    await a.tap('[data-next]');
+    await a.key('ArrowLeft');
+    eq((await at()).slice(0, 11), 'work Squats', 'running');
+    await a.tap('[data-pp]');
+    await a.tap('[data-prev]');
+    eq(await at(), 'work Squats 0', 'button');
+    await a.key('ArrowLeft');
+    eq(await at(), 'work Squats 0', 'keyboard');
+    // reprise à 25 s de Squats : ⏭ y ramène, ⏮ le reprend au début
+    for (const [key, el] of [['ArrowRight', 25], ['ArrowLeft', 0]]) {
+      await a.get(() => { goSeg(1, performance.now()); P.segStart = P.pausedAt - 25000; saveProgress(); closePlayer(); startWorkout(draft); togglePause(); });
+      eq(await a.get(() => !!P.segs[P.idx].resume), true);
+      await a.key(key);
+      eq(await at(), `work Squats ${el}`, key);
+      eq(await a.get(() => P.segs.some((s) => s.resume)), false);
+    }
   } },
   'session: the button to go back leaves after a few seconds, not during a pause': { async run(a) {
     await a.open();

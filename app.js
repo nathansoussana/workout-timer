@@ -4001,19 +4001,10 @@ function togglePause() {
     P.paused = true;
     P.pausedAt = now;
   }
-  if (P.paused) showPauseState(false); // au départ, le texte reste le temps que le voile s'efface
   P.el.classList.toggle('paused', P.paused);
   P.ui.pp.innerHTML = P.paused ? ICON.play : ICON.pause;
   P.ui.pp.setAttribute('aria-label', t(P.paused ? 'resume' : 'pause'));
   if (takeBack) { P.claimed = false; P.alone = false; saveProgress({ claim: true }); } else saveProgress();
-}
-
-// Voile de pause : « EN PAUSE », ou l'étape où l'on est arrivé si on a avancé ou reculé pendant la pause (moved)
-function showPauseState(moved) {
-  const seg = P.segs[P.idx], state = $('.p-state', P.el);
-  state.classList.toggle('at', moved);
-  state.textContent = !moved ? t('paused')
-    : seg.type === 'work' ? seg.item.name : t(seg.type === 'prep' ? 'getReady' : seg.pause ? 'pauseItem' : 'rest');
 }
 
 // Après ⏮ ou ⏭, un bouton ramène à la seconde où l'on était, si l'appui était involontaire. Il reste quelques secondes,
@@ -4033,13 +4024,17 @@ function skip(dir) {
   if (dir > 0) {
     if (P.idx >= P.segs.length - 1) { finish(now, elapsed); return; }
     goSeg(P.idx + 1, now);
+  } else if (cur.resume || P.idx === 1) {
+    // on ne revient jamais à une préparation : le premier exercice repart de zéro,
+    // et depuis la préparation d'une reprise, c'est la phase interrompue qui repart de zéro
+    P.resumeAt = null;
+    goSeg(cur.resume ? P.idx + 1 : P.idx, now);
   } else {
     // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
   // déjà au même endroit : rien à proposer
   if (P.mark?.seg === P.segs[P.idx] && Math.abs(P.mark.el - (playNow(now) - P.segStart) / 1000) < 1) P.mark = null;
-  if (P.paused) showPauseState(true);
   showMark();
   draw(now);
   saveProgress();
@@ -4049,7 +4044,6 @@ function returnToMark() {
   P.mark = null;
   goSeg(P.segs.indexOf(seg), now);
   P.segStart = playNow(now) - el * 1000;
-  if (P.paused) showPauseState(false);
   showMark();
   draw(now);
   saveProgress();

@@ -653,8 +653,6 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
   pointer-events: none; z-index: 1;
 }
 .p-state { font-size: 15px; font-weight: 800; letter-spacing: .2em; background: var(--card); padding: 12px 20px; border-radius: 24px; }
-/* après ⏮ ou ⏭ : l'étape où l'on est arrivé */
-.p-state.at { font-size: 20px; font-weight: 700; letter-spacing: 0; max-width: calc(100% - 40px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player.paused .p-paused { opacity: 1; visibility: visible; }
 /* après ⏮ ou ⏭ : de quoi revenir où l'on était ; le nom se coupe, jamais le temps */
 .p-back {
