@@ -1401,7 +1401,7 @@ document.addEventListener('keydown', (e) => {
 });
 // une séance de l'historique ne se choisit qu'au clavier : seulement cliquée, Suppr ne la supprime pas
 document.addEventListener('mousedown', (e) => { if (e.target.closest?.('div.s-row') && !e.target.closest('button')) { e.preventDefault(); if (document.activeElement?.matches('.s-row')) document.activeElement.blur(); } });
-// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'accueil ; A : l'activité, et en revenir ;
+// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'accueil ; A : l'activité, et en revenir (hors de Modifier) ;
 // Suppr ou retour arrière : supprimer ce qui est coché, ou la carte où l'on est ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier).
 // Dans un entraînement, ↑ ↓ passent d'abord par son nom et ses réglages (effort, repos, tours, pause entre les tours),
 // et après les exercices par le champ d'ajout, puis « Ajouter une pause » et « Démarrer » (en deux colonnes, il suit les réglages)
@@ -1478,7 +1478,7 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'h') {
     e.preventDefault();
     goHome();
-  } else if (k === 'a') { // l'activité, et en revenir
+  } else if (k === 'a' && !selecting) { // l'activité, et en revenir ; pas dans Modifier : un Ctrl + A raté perdrait ce qui est coché
     e.preventDefault();
     closeSwiped();
     if (location.hash === '#/sessions') leaveSessions(); else goTo('#/sessions');
@@ -3570,6 +3570,7 @@ function startWorkout(w, { enter = true } = {}) {
         <div class="p-name" id="p-name"></div>
         <div class="p-next" id="p-next"></div>
       </div>
+      <div class="p-size" aria-hidden="true">${[t('getReady'), t('rest')].map((x) => `<b>${x}</b>`).join('')}${[...new Set(segs.filter((x) => x.type === 'work').map((x) => esc(x.item.name)))].map((x) => `<b>${x}</b><i>${t('nextUp', { name: x })}</i>`).join('')}</div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
           <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="6"/>
@@ -3732,9 +3733,10 @@ function onPlayerKey(e) {
   if (e.key === ' ') { e.preventDefault(); togglePause(); }
   else if (e.key === 'ArrowRight') skip(1);
   else if (e.key === 'ArrowLeft') skip(-1);
-  else if (P.overview && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { // deux lignes à la fois
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // ↑ ouvre la liste, ↓ la ferme ; elles ne la font pas défiler
     e.preventDefault();
-    $('.ov-list', P.el).scrollBy({ top: e.key === 'ArrowUp' ? -96 : 96, behavior: e.repeat || calmMotion() ? 'auto' : 'smooth' });
+    if (e.repeat) return;
+    if (e.key === 'ArrowDown') closeOverview(); else if (!P.overview) $('[data-overview]', P.el).click();
   } else if (e.key.toLowerCase() === 'l' && !e.repeat) { if (P.overview) closeOverview(); else $('[data-overview]', P.el).click(); } // L : la liste
   else if (e.key === 'Escape' && P.overview) closeOverview();
   else if (e.key === 'Escape') leaveStep(e);

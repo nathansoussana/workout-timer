@@ -1715,21 +1715,32 @@ module.exports = {
     ok((await a.draft()).name.includes('+-'));
     eq((await a.draft()).rounds, n + 1);
   } },
-  'keyboard: L opens and closes the overview of the session, Escape closes only it': { only: 'mouse', async run(a) {
+  'keyboard: L, or up and down, opens and closes the overview of the session, Escape closes only it': { only: 'mouse', async run(a) {
     await a.open({ workouts: [workout({ exercises: Array.from({ length: 24 }, (_, i) => ex('E' + (i + 1))) })], edit: false });
     await a.get(() => startWorkout(workouts[0]));
+    await a.key('ArrowDown');
+    await a.wait(300);
+    eq(await a.count('.overview'), 0, 'nothing to close');
+    eq(await a.inPlayer(), true);
     await a.key('ArrowUp');
-    eq(await a.count('.overview'), 0);
+    await a.wait(500);
+    eq(await a.count('.overview'), 1, 'up opens it');
+    await a.key('ArrowDown');
+    await a.wait(500);
+    eq(await a.count('.overview'), 0, 'down closes it');
+    eq(await a.inPlayer(), true);
     await a.key('l');
     await a.wait(500);
     eq(await a.count('.overview'), 1);
-    // ouvert : ↓ fait défiler, Espace et ← → gardent leur rôle
+    // ouvert : ↑ ne fait rien défiler, Espace et ← → gardent leur rôle
     const top = () => a.get(() => Math.round(document.querySelector('.ov-list').scrollTop));
     const was = await top();
-    for (let i = 0; i < 4; i++) await a.key('ArrowDown');
-    await a.wait(500);
-    ok(await top() > was, 'it scrolls');
-    await a.key('ArrowUp');
+    await a.get(() => { document.querySelector('.ov-list').scrollTop = 300; });
+    const there = await top();
+    ok(there > was);
+    for (let i = 0; i < 3; i++) await a.key('ArrowUp');
+    await a.wait(400);
+    eq(await top(), there, 'it does not scroll');
     eq(await a.count('.overview'), 1);
     await a.key(' ');
     eq(await a.get(() => P.paused), true);
@@ -2219,9 +2230,8 @@ module.exports = {
     await is('a', '/sessions', 'activity');
     await is('a', '/', 'and back');
     await a.key('e');
-    await is('a', '/sessions', 'while editing the list');
-    await is('h', '/');
-    await a.key('e');
+    await is('a', '/', 'while editing the list, nothing');
+    eq(await a.get(() => !!selecting), true);
     await is('h', '/', 'while editing the list');
     eq(await a.get(() => !!selecting), false);
     await go('/sessions');
@@ -2393,7 +2403,39 @@ module.exports = {
     const n = await a.get(() => P.segs.length), seen = [];
     for (let i = 0; i < Math.min(n, 7); i++) seen.push(await at(i));
     for (const s of seen) ok(s.gap < 30 && s.off < 2 && !s.cut && !s.out, JSON.stringify(s));
-    eq(new Set(seen.filter((s) => s.text.length < 12 && !s.next.includes('Fentes')).map((s) => s.ring)).size, 1, 'the ring stays in place');
+    // un nom court, un nom sur deux lignes : ni le cercle ni « Revenir à… » ne bougent, et le cercle reste loin de la barre
+    for (const [width, height] of [[844, 390], [667, 375], [568, 320], [932, 430]]) {
+      await a.page.setViewportSize({ width, height });
+      const spots = [];
+      for (let i = 1; i < Math.min(n, 7); i++) {
+        spots.push(await a.get(async (k) => {
+          goSeg(k - 1, performance.now()); skip(1); draw(performance.now());
+          await new Promise((f) => { setTimeout(f, 60); });
+          const [g, b, bar] = ['.ring-wrap', '.p-back', '.p-bars'].map((s) => document.querySelector(s).getBoundingClientRect());
+          return { at: [g.x, g.y, g.width, (b.left + b.right) / 2, b.y].map((x) => Math.round(x)).join(), room: bar.top - g.bottom, cut: ['.p-name', '.p-next'].some((q) => { const x = document.querySelector(q); return x.scrollHeight > x.clientHeight + 2; }) };
+        }, i));
+      }
+      eq(new Set(spots.map((s) => s.at)).size, 1, width + ' ' + spots.map((s) => s.at).join(' | '));
+      eq(spots.some((s) => s.cut), false, width + ' nothing is cut');
+      ok(spots[0].room >= height * .06, width + ' far from the bar: ' + spots[0].room);
+    }
+  } },
+  'player: the digits are in the middle of the ring, across and down': { async run(a) {
+    await a.open();
+    await a.get(() => { startWorkout(workouts[0]); togglePause(); });
+    await a.wait(400);
+    // l'encre des chiffres, mesurée avec la même police
+    const off = await a.get(() => ['88', '8:88', '88:88'].map((text) => {
+      const el = document.querySelector('.p-time'), ring = document.querySelector('.ring-wrap').getBoundingClientRect();
+      el.textContent = text; el.dataset.len = text.length;
+      const css = getComputedStyle(el), c = document.createElement('canvas').getContext('2d'), r = document.createRange();
+      c.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+      const m = c.measureText(text), size = parseFloat(css.fontSize);
+      r.selectNodeContents(el);
+      const box = r.getBoundingClientRect(), base = box.top + (box.height + m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
+      return [(box.left + box.right + .05 * size) / 2 - (ring.left + ring.right) / 2, base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - (ring.top + ring.bottom) / 2].map((x) => +x.toFixed(1));
+    }));
+    for (const [x, y] of off) ok(Math.abs(x) <= 1.5 && Math.abs(y) <= 1.5, JSON.stringify(off));
   } },
   'player: paused blurs the name, the ring and the bar, not the time left, and the way back is a sharp button in the middle, above the bar, on every screen': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout({ exercises: [ex('Fentes sautées alternées avec haltères'), ex('Planche latérale sur le côté gauche')] })] });
@@ -2416,7 +2458,7 @@ module.exports = {
       eq(await colors(), running, 'same colors while paused');
       const r = await a.get(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), [g, b, bars, n, h] = ['.ring-wrap', '.p-back', '.p-bars', '.p-next', '.p-head'].map(box);
-        const side = innerWidth > innerHeight && innerHeight <= 500, top = side ? n.bottom : g.bottom, mid = (r) => (r.left + r.right) / 2;
+        const side = innerWidth > innerHeight && innerHeight <= 500, top = side ? h.bottom : g.bottom, mid = (r) => (r.left + r.right) / 2;
         const hit = document.elementFromPoint(mid(b), b.y + b.height / 2);
         return {
           middle: Math.abs((b.top - top) - (bars.top - b.bottom)) < 3, clear: b.top >= top - 1 && b.bottom <= bars.top + 1, below: Math.abs(mid(b) - mid(side ? h : g)) < 2,
