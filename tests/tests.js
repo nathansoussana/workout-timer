@@ -4209,10 +4209,23 @@ module.exports = {
     await a.open({ workouts: [workout({ name: long })] });
     const box = () => a.get(() => { const f = document.querySelector('#w-name'); return { h: f.offsetHeight, cut: f.scrollHeight > f.offsetHeight || f.scrollWidth > f.clientWidth }; });
     const size = () => a.get(() => parseFloat(getComputedStyle(document.querySelector('#w-name')).fontSize));
-    const tall = await box(), small = await size();
+    const tall = await box();
     ok(!tall.cut, 'cut');
-    await a.page.fill('#w-name', 'A'.repeat(30));
-    ok(await size() > small, 'smaller only when long');
+    // plus petit seulement au-delà de 2 lignes, selon la place
+    const view = a.page.viewportSize();
+    await a.page.fill('#w-name', 'Haut du corps et gainage');
+    await a.page.setViewportSize({ width: 390, height: 700 });
+    await a.wait(100);
+    const normal = await size();
+    eq(normal, 36, 'two lines keep the normal size');
+    await a.page.fill('#w-name', long);
+    ok(await size() < normal, 'three lines are smaller');
+    await a.page.setViewportSize({ width: 900, height: 700 });
+    await a.wait(100);
+    ok(await size() >= normal, 'wider, it fits on two lines again');
+    ok(!(await box()).cut, 'cut once wider');
+    await a.page.setViewportSize(view);
+    await a.wait(100);
     await a.page.fill('#w-name', 'Court');
     const short = await box();
     ok(!short.cut && short.h < tall.h, 'back to one line');
