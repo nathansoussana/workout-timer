@@ -112,6 +112,25 @@ module.exports = {
     await a.wait(400);
     eq(await a.get(() => !!swiped), false);
   } },
+  'wide: the title and the buttons at the top stay in place from one page to the other': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await a.open({ workouts: two, edit: false });
+    const at = () => a.get(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return [Math.round(r('.nav').left), Math.round(r('.nav').right), Math.round(r('[data-redo]').top), Math.round(r('.page-title, #w-name').left)].join();
+    });
+    const home = await at();
+    const fab = await a.get(() => { const f = document.querySelector('.fab').getBoundingClientRect(), row = document.querySelector('.list').getBoundingClientRect(); return [Math.round(f.right), Math.round(row.right)]; });
+    ok(Math.abs(fab[0] - fab[1]) <= 14, 'the add button is at the end of the rows: ' + fab);
+    await a.key('h');
+    await a.wait(400);
+    eq(await at(), home, 'history');
+    await a.key('Escape');
+    await a.wait(400);
+    await a.tap(card(1) + ' h2');
+    await a.wait(400);
+    eq(await at(), home, 'workout');
+  } },
   'wide: in the history, both columns change as a single page': { only: 'mouse', async run(a) {
     await a.page.setViewportSize({ width: 1280, height: 800 });
     await openSessions(a, Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, at: +new Date('2026-12-22T18:00:00') - i * 36e5 * 30, w: 'a', name: 'N' + i, secs: 600, user: null })));
@@ -250,10 +269,10 @@ module.exports = {
     await a.tap(dur(3));
     for (let i = 0; i < 4; i++) await a.tap(more(3));
     eq(await a.text(dur(3)), '1:00');
-    eq(await a.text(dur(1)), '40s');
+    eq(await a.text(dur(1)), '40\u00a0s');
     eq(await a.get(() => totalSeconds(draft)), 40 + 60 + 60);
     await a.tap(PLUS);
-    eq(await a.text(dur(1)), '45s');
+    eq(await a.text(dur(1)), '45\u00a0s');
     eq(await a.text(dur(3)), '1:00');
     eq((await a.saved())[0].exercises[2].dur, 60);
   } },
@@ -272,7 +291,7 @@ module.exports = {
     // un exercice : le premier toucher montre − et +, le suivant permet d'écrire
     await a.tap(dur(1));
     eq(await a.count(IN), 0);
-    for (const [text, want, shown] of [['90', 90, '1:30'], ['1:15', 75, '1:15'], ['1,30', 90, '1:30'], ['2 min', 120, '2:00'], ['1m05', 65, '1:05'], ['37', 37, '37s']]) {
+    for (const [text, want, shown] of [['90', 90, '1:30'], ['1:15', 75, '1:15'], ['1,30', 90, '1:30'], ['2 min', 120, '2:00'], ['1m05', 65, '1:05'], ['37', 37, '37\u00a0s']]) {
       await write(dur(1), text);
       eq(await first(), want, text);
       eq(await a.text(dur(1)), shown);
@@ -302,8 +321,8 @@ module.exports = {
     // effort et repos : au premier toucher
     await write('#val-work', '33');
     eq((await a.draft()).work, 33);
-    eq(await a.text('#val-work'), '33s');
-    eq(await a.text(dur(3)), '33s', 'the others follow');
+    eq(await a.text('#val-work'), '33\u00a0s');
+    eq(await a.text(dur(3)), '33\u00a0s', 'the others follow');
     await a.tap(MINUS);
     eq((await a.draft()).work, 30);
     await write('#val-rest', '0');
@@ -432,13 +451,13 @@ module.exports = {
     await a.tap('#launch');
     for (const time of ['40', '20', '1:30']) { await a.tap('[data-next]'); eq(await a.text('#p-time'), time); }
     await a.tap('[data-overview]');
-    eq((await a.page.locator('.ov-dur').allTextContents()).join(), '40s,1:30');
+    eq((await a.page.locator('.ov-dur').allTextContents()).join(), '40\u00a0s,1:30');
   } },
   'duration: shown for every exercise in the overview, also when they are all the same': { async run(a) {
     await a.open({ edit: false });
     await a.tap('[data-play]');
     await a.tap('[data-overview]');
-    eq((await a.page.locator('.ov-row:not(.ov-extra)').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(), '1 Squats 40s,Pause 1:00,2 Burpees 40s');
+    eq((await a.page.locator('.ov-row:not(.ov-extra)').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(), '1 Squats 40 s,Pause 1:00,2 Burpees 40 s');
   } },
   'duration: changing it drops the interrupted session': { async run(a) {
     await a.open();
@@ -566,14 +585,14 @@ module.exports = {
   } },
 
   /* ---------- Cartes balayées ---------- */
-  'suggestions: names already used, the most used first, by the start of the name, without accents': { async run(a) {
+  'suggestions: names already used, the most used first, by the start of the name, without accents, nor those already in the workout': { async run(a) {
     await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Planche latérale'), ex('Élévations'), ex('Squats sautés')] }),
-      workout({ id: 'c', exercises: [ex('Planche latérale'), ex('Pont'), ex('Pistols'), pause(30)] })] });
+      workout({ id: 'c', exercises: [ex('Planche latérale'), ex('Pont'), ex('Pistols'), ex('BURPEES'), pause(30)] })] });
     const names = () => a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join());
     await a.tap('#add-input');
     eq(await names(), '', 'nothing before the first letter');
-    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont,Pistols'], ['LAT', ''], ['PLANCHE L', 'Planche latérale'], ['s', 'Squats sautés,Squats'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
-      ['pont', ''], ['ompes', ''], ['burp', 'Burpees'], ['-', ''], ['<b>', '']]) {
+    for (const [typed, want] of [['p', 'Planche latérale,Pompes,Pont,Pistols'], ['LAT', ''], ['PLANCHE L', 'Planche latérale'], ['s', 'Squats sautés'], ['ele', 'Élévations'], ['squats', 'Squats sautés'],
+      ['pont', ''], ['ompes', ''], ['burp', ''], ['-', ''], ['<b>', '']]) {
       await a.page.fill('#add-input', typed);
       eq(await names(), want, typed);
     }
@@ -596,7 +615,7 @@ module.exports = {
     eq(await a.get(() => workouts[0].exercises.at(-1).name), 'Pompes <b>');
     eq(await a.count('.suggest button'), 0);
     await a.type('po');
-    eq(await a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join()), 'Pont fessier,Pompes <b>', 'the one just added comes last');
+    eq(await a.get(() => [...document.querySelectorAll('.suggest button')].map((b) => b.textContent).join()), 'Pont fessier', 'the one just added is not offered again');
     await a.key('Enter'); // Entrée ajoute exactement ce qui est tapé
     eq(await a.get(() => workouts[0].exercises.at(-1).name), 'po');
   } },
@@ -633,7 +652,7 @@ module.exports = {
     await a.key('Escape');
     await a.wait(150);
     eq(await a.focus(), 'add-input');
-    eq(await a.count('.suggest button'), 2, 'the names stay');
+    eq(await a.count('.suggest button'), 1, 'the names stay');
     await a.type('m');
     eq(await a.page.inputValue('#add-input'), 'pom', 'typing goes on');
     await a.key('Escape');
@@ -1500,7 +1519,7 @@ module.exports = {
     await a.page.locator(dur(1)).focus();
     await a.key('+');
     eq((await a.draft()).exercises[0].dur, 45);
-    eq(await a.text(dur(1)), '45s');
+    eq(await a.text(dur(1)), '45\u00a0s');
     await a.key('-');
     await a.key('-');
     eq((await a.draft()).exercises[0].dur, 35);
@@ -2583,7 +2602,7 @@ module.exports = {
     for (let i = states.length - 2; i >= 0; i--) { await a.tap('[data-undo]'); eq(await state(), states[i], 'undo ' + i); }
     eq(await lit(), '01');
     eq(await a.page.inputValue('#w-name'), 'Full body');
-    eq(await a.text('#val-work'), '40s');
+    eq(await a.text('#val-work'), '40\u00a0s');
     eq(await a.text('#val-rounds'), '1');
     eq(await a.page.locator('.ex-row').count(), 3);
     for (let i = 1; i < states.length; i++) { await a.tap('[data-redo]'); eq(await state(), states[i], 'redo ' + i); }
@@ -2708,9 +2727,9 @@ module.exports = {
     await a.wait(300);
     await a.get(() => document.querySelector('[data-undo]').click());
     await a.wait(120);
-    eq([await at(), await a.text('#val-work')].join(), '#/edit/a,ab,45,45s');
+    eq([await at(), await a.text('#val-work')].join(), '#/edit/a,ab,45,45\u00a0s');
     await a.wait(800);
-    eq([await at(), await a.text('#val-work')].join(), '#/edit/a,ab,40,40s');
+    eq([await at(), await a.text('#val-work')].join(), '#/edit/a,ab,40,40\u00a0s');
     // deux fois de suite, sans attendre
     await a.get(() => document.querySelector('[data-redo]').click());
     await a.wait(300);
@@ -3399,6 +3418,13 @@ module.exports = {
     eq(await a.count(SHEET), 0);
     eq(await a.inPlayer(), false);
     eq(await current(), 'a');
+    // le ✕ aussi
+    await a.tap('[data-play=b]');
+    await a.wait(400);
+    await a.tap('.resume-sheet .sheet-close');
+    eq(await a.count(SHEET), 0);
+    eq(await a.inPlayer(), false);
+    eq(await current(), 'a');
     // l'entraînement en cours garde son propre panneau
     await a.tap('[data-play=a]');
     eq(await a.count('[data-sheet-resume]'), 1);
@@ -3619,7 +3645,7 @@ module.exports = {
     await a.wait(200);
     eq(await a.page.inputValue('#w-name'), 'Circuit découverte');
     eq(await a.count('.ex-row'), 5);
-    eq(await a.text(dur(5)), '45s');
+    eq(await a.text(dur(5)), '45\u00a0s');
     eq(await a.count('.ex-time.own'), 1);
     eq(await a.get(() => totalSeconds(draft)), 510);
     await a.page.reload();
@@ -4153,7 +4179,7 @@ module.exports = {
     eq(await bars(5, 16), '100,16,0');
     await a.tap('[data-overview]'); // le détail est dans la liste ; l'en-tête ne garde que le nom, et « En pause »
     eq(await a.get(() => document.querySelector('.ov-now').innerText.replace(/\s+/g, ' ').trim()), 'Squats En pause');
-    eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats 40s');
+    eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats 40 s');
     await a.key('Escape');
     await a.wait(300);
     const w = await a.get(() => [...document.querySelectorAll('.p-bars > div')].map((d) => d.offsetWidth));
@@ -4208,7 +4234,7 @@ module.exports = {
     await a.page.waitForSelector('.player.done', { timeout: 9000 });
     const [s] = await a.get(() => loadHistory());
     eq(s.secs, 10);
-    ok((await a.text('#p-stats')).endsWith('10s'));
+    ok((await a.text('#p-stats')).endsWith('10\u00a0s'));
   } },
   'session: after next or previous, a button goes back to the very second': { async run(a) {
     await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Burpees'), ex('Gainage')] })] }); // 40 s, repos 20 s

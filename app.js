@@ -93,14 +93,15 @@ const ICON = {
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
 
+// le nombre et son unité ne se séparent jamais en fin de ligne : espace insécable
 function fmtDur(s) {
   s = Math.round(s);
-  if (s < 60) return s + 's';
+  if (s < 60) return s + '\u00a0s';
   const m = Math.floor(s / 60), r = s % 60;
-  return m + ' min' + (r ? ' ' + r + 's' : '');
+  return m + '\u00a0min' + (r ? ' ' + r + '\u00a0s' : '');
 }
-// réglages de l'éditeur : « 40s » sous la minute, puis « 1:15 » (plus court que « 1 min 15s », tient sur une ligne)
-const fmtSet = (s) => (s < 60 ? s + 's' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+// réglages de l'éditeur : « 40 s » sous la minute, puis « 1:15 » (plus court que « 1 min 15 s », tient sur une ligne)
+const fmtSet = (s) => (s < 60 ? s + '\u00a0s' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const exCount = (n) => t('exercises', { n });
 /* La liste « exercises » d'un entraînement contient des exercices { id, name }
    et des pauses { id, type: 'pause', dur } placées librement par l'utilisateur. */
@@ -604,7 +605,7 @@ function drawHome({ animate = false } = {}) {
   }).join('');
 
   app.innerHTML = `
-    <div class="screen">
+    <div class="screen wide home">
       ${navHTML('', workouts.length ? moreHTML() : '')}${titleHTML('workouts')}
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
@@ -996,7 +997,7 @@ function addTyped() {
 }
 
 // Noms suggérés au-dessus du champ d'ajout, dès la première lettre : ceux des exercices déjà enregistrés, les plus utilisés d'abord,
-// ceux de cet entraînement en dernier. Sur une seule ligne, qui défile. Une lettre reste une lettre (sans accent ni majuscule), le reste une espace : même longueur que le nom.
+// sans ceux déjà dans cet entraînement. Sur une seule ligne, qui défile. Une lettre reste une lettre (sans accent ni majuscule), le reste une espace : même longueur que le nom.
 const plainOf = (s) => [...s.normalize('NFC')].map((c) => { const b = c.normalize('NFD')[0].toLowerCase(); return /[\p{L}\p{N}]/u.test(b) ? b[0] : ' '; }).join('');
 const plainNames = new Map(); // déjà calculés : avec des milliers d'exercices, chaque lettre tapée reste instantanée
 function plain(s) {
@@ -1011,11 +1012,10 @@ function suggestedNames(typed) {
   const here = new Set(exercisesOf(draft).map((x) => plain(x.name))), found = new Map();
   for (const w of workouts) for (const { name } of exercisesOf(w)) {
     const key = plain(name), at = key.search(/\S/); // au début du nom, pas de chaque mot
-    if (key === q || !key.startsWith(q, at)) continue;
+    if (key === q || here.has(key) || !key.startsWith(q, at)) continue;
     if (found.has(key)) found.get(key).n++; else found.set(key, { name, at, len: q.length, n: 1 });
   }
-  const last = (x) => here.has(plain(x.name));
-  return [...found.values()].sort((a, b) => last(a) - last(b) || b.n - a.n).slice(0, SUGGEST_MAX);
+  return [...found.values()].sort((a, b) => b.n - a.n).slice(0, SUGGEST_MAX);
 }
 function updateSuggestions() {
   const box = $('#suggest'), inp = $('#add-input');
@@ -1315,7 +1315,7 @@ function writeDuration(el, first = '') {
   const now = ex ? workOf(w, ex) : count ? roundsOf(w) : key === 'rr' ? roundRestOf(w) : w[key];
   const { lo, hi } = ex ? durRange(ex) : count ? { lo: 1, hi: ROUNDS_MAX } : key === 'rr' ? { lo: ROUND_REST.min, hi: ROUND_REST.max } : { lo: LIMITS[key][0], hi: LIMITS[key][1] };
   const inp = document.createElement('input');
-  Object.assign(inp, { className: 'dur-input', value: first || (count ? String(now) : fmtSet(now).replace('s', '')), inputMode: count ? 'numeric' : 'decimal', maxLength: 9, autocomplete: 'off', enterKeyHint: 'done' });
+  Object.assign(inp, { className: 'dur-input', value: first || (count ? String(now) : fmtSet(now).replace(/\D+$/, '')), inputMode: count ? 'numeric' : 'decimal', maxLength: 9, autocomplete: 'off', enterKeyHint: 'done' });
   inp.setAttribute('aria-label', el.getAttribute('aria-label') || el.closest('.stepper, .rc-line').querySelector('.lbl, .rc-lbl').textContent);
   el.classList.add('is-writing');
   el.after(inp);
@@ -2271,7 +2271,6 @@ function startSelect(list, actions) {
   // en deux colonnes, les boutons suivent la liste
   const below = WIDE.matches && list.closest('.col');
   if (below) list.insertAdjacentHTML('afterend', bar); else app.insertAdjacentHTML('beforeend', bar);
-  app.classList.toggle('has-cols', !!below);
   selecting = { list, ids: new Set(), from: null, actions, behind, ui: ['.select-head', '.select-bar'].map((x) => app.querySelector(x + ':not([inert])')) };
   app.classList.add('selecting');
   settle();
@@ -3449,6 +3448,7 @@ function askResume(w) {
 // comme la suppression du compte : le choix sans retour en rouge, puis « Annuler »
 function askReplace(w, other) {
   openResumeSheet(w, `
+      <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <h2>${t('replaceTitle')}</h2>
       <p class="muted">${t('replaceWarn', { name: `<b>${esc(other.name || t('untitled'))}</b>` })}</p>
       <button class="btn danger" data-sheet-replace>${t('replaceConfirm')}</button>

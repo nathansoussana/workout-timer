@@ -902,6 +902,9 @@ button.s-row { position: relative; }
    ses séances à droite. La colonne de gauche reste en place pendant que l'autre défile. Même largeur que WIDE dans app.js. */
 @media (min-width: 1000px) {
   .screen.wide { max-width: 1096px; padding-left: 28px; padding-right: 28px; padding-bottom: 60px; }
+  /* l'accueil garde sa liste seule, à la même largeur : le titre et les boutons du haut ne bougent pas d'une page à l'autre */
+  .screen.home { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
+  .fab { right: max(28px, calc(50% - 520px)); }
   .cols { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 80px; }
   .col-l { align-self: start; }
   .col-r { overflow-x: clip; margin: 0 calc(-1 * var(--bleed)); padding: 0 var(--bleed); } /* une carte balayée ne passe pas sur les réglages */
@@ -915,7 +918,7 @@ button.s-row { position: relative; }
   .sessions .col-r { overflow-x: visible; }
   .sessions .s-list { overflow-x: clip; }
   .sessions .col-r { padding-top: calc(36px * 1.1 + 59px); } /* la liste commence au trait des onglets */
-  .has-cols .select-head .bar { max-width: 1062px; }
+  .select-head .bar { max-width: 1062px; }
   /* Modifier : les boutons sous la liste, à la place du champ d'ajout ; ils restent à l'écran si elle est longue */
   .col-r .select-bar { position: sticky; bottom: 0; margin: 12px calc(-1 * var(--bleed)) -106px; padding: 20px var(--bleed); }
   .col-r .select-bar .inner { max-width: none; }
