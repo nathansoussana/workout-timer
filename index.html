@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <!-- L'app a son propre thème sombre : Dark Reader (extension, aussi utilisé par d'autres outils) ne doit pas la recolorer,
        sinon la barre de progression et le bouton pause deviennent presque invisibles -->
   <meta name="darkreader-lock">
@@ -23,7 +23,7 @@
       root.style.colorScheme = forced;
       for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
         const shown = forced || (m.media.includes('light') ? 'light' : 'dark');
-        m.content = shown === 'light' ? '#f3f4f7' : '#0e1014';
+        m.content = shown === 'light' ? '#ffffff' : '#0e1014';
       }
     }
     applyTheme();
@@ -48,11 +48,11 @@
   <meta property="og:image:height" content="512">
   <meta property="og:image:alt" content="Intervals logo">
   <meta name="twitter:card" content="summary">
-  <link rel="stylesheet" href="style.css?v=187">
+  <link rel="stylesheet" href="style.css?v=189">
 </head>
 <body>
   <div id="app"></div>
-  <script src="i18n.js?v=187"></script>
-  <script src="app.js?v=187"></script>
+  <script src="i18n.js?v=189"></script>
+  <script src="app.js?v=189"></script>
 </body>
 </html>

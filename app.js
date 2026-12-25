@@ -64,7 +64,7 @@ const SHEET_OUT_MS = 240, PLAYER_OUT_MS = 180; // comme dans style.css
 const barSVG = (cls, pct, attrs = '') => `<svg class="${cls}" aria-hidden="true"><line class="bar-track" x1="0" x2="100%" y1="50%" y2="50%"/><line class="bar-fill" ${attrs} x1="0" x2="${pct.toFixed(1)}%" y1="50%" y2="50%"/></svg>`;
 const svg = (inner, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
-  // − et + dessinés : les caractères de la police tombent un peu bas dans leur cercle
+  // − et + dessinés : les caractères de la police tombent un peu bas
   stepMinus: svg('<path d="M6 12h12"/>', 'pm'),
   stepPlus: svg('<path d="M12 6v12M6 12h12"/>', 'pm'),
   // triangle centré optiquement (centre de gravité légèrement à droite du centre géométrique)
@@ -81,6 +81,7 @@ const ICON = {
   forward: svg('<path d="M9 5l7 7-7 7"/>'),
   history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7.5V12l3 2"/>'),
   contrast: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>'),
+  timer: svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4M9.5 3h5"/>'),
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4.7 5.3 4.7 12.7 0 18M12 3c-4.7 5.3-4.7 12.7 0 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
@@ -348,6 +349,7 @@ function route() {
   }
   trip = null;
   clearTimeout(heading?.timer);
+  slidePage.from = $('.acct-btn')?.getBoundingClientRect().left;
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
   else if (location.hash === '#/sessions') keepStepFocus(() => renderSessions());
@@ -369,20 +371,25 @@ function goCopy(w, dir = 1) {
   slide = { dir, ms: 360 };
 }
 // la page arrive de la droite quand on avance, l'accueil de la gauche quand on y revient ; ce qui est fixé en bas apparaît sur place
+// les éléments d'une page, sortis de leurs colonnes (entraînement et historique, voir .cols dans style.css)
+const pageParts = () => [...$('.screen').children].flatMap((el) => (el.matches('.cols') ? [...el.children].flatMap((col) => [...col.children]) : [el]));
 function slidePage(dir, ms = 220) {
-  const fixed = [...app.children].filter((el) => !el.matches('.screen')), page = [...$('.screen').children].filter((el) => !el.matches('.nav'));
-  for (const el of [...fixed, $('.nav-l')]) play(el, [{ opacity: 0 }, {}], ms, 'cubic-bezier(.2,.8,.2,1)'); // la barre du haut ne bouge pas
+  const fixed = [...app.children].filter((el) => !el.matches('.screen')), page = pageParts().filter((el) => !el.matches('.nav'));
+  for (const el of [...fixed, $('.nav [data-back]')]) if (el) play(el, [{ opacity: 0 }, {}], ms, 'cubic-bezier(.2,.8,.2,1)'); // la barre du haut ne bouge pas
+  // le profil fait place à la flèche de retour, ou reprend la sienne
+  const user = $('.acct-btn'), by = slidePage.from - user.getBoundingClientRect().left;
+  if (by) play(user, [{ transform: `translateX(${by}px)` }, { transform: 'none' }], ms, 'cubic-bezier(.2,.8,.2,1)');
   for (const el of page) play(el, [{ opacity: 0, transform: `translateX(${dir * 28}px)` }, {}], ms, 'cubic-bezier(.2,.8,.2,1)');
 }
 window.addEventListener('hashchange', route);
 
 /* =========================================================
-   Barre du haut, commune à toutes les pages sauf le chrono : à gauche où l'on est, à droite le profil, puis l'édition : annuler, rétablir et ⋯
+   Barre du haut, commune à toutes les pages sauf le chrono : à gauche la flèche de retour puis le profil, à droite l'édition : annuler, rétablir et ⋯
    ========================================================= */
 // le titre est sous la barre et défile avec la page, comme le nom d'un entraînement
 const titleHTML = (key) => `<h1 class="page-title">${t(key)}</h1>`;
-const navHTML = (left, more = '') => `<header class="bar nav"><div class="nav-l">${left}</div>
-        <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>
+const navHTML = (left, more = '') => `<header class="bar nav"><div class="nav-l">${left}
+        <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button></div>
         <div class="steps"><button data-undo aria-label="${t('undo')}" ${steps.past.length ? '' : 'disabled'}>${ICON.undo}</button><button data-redo aria-label="${t('redo')}" ${steps.next.length ? '' : 'disabled'}>${ICON.redo}</button></div>${more}</header>`;
 const backHTML = () => `<button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>`;
 function navClick(tgt) {
@@ -456,7 +463,7 @@ function showChanged(what, then) {
   })();
 }
 function lightUp(el) {
-  const tint = { backgroundColor: 'color-mix(in srgb, var(--rest) 32%, var(--card))' };
+  const tint = { backgroundColor: 'color-mix(in srgb, var(--rest) 32%, var(--bg))' };
   ($('.swipe-face', el) || el).animate([tint, { ...tint, offset: .35 }, {}], { duration: 1100, easing: 'ease-out' });
 }
 function dropSteps(page) { steps = { past: steps.past.filter((x) => x.page !== page), next: steps.next.filter((x) => x.page !== page) }; updateSteps(); }
@@ -601,7 +608,7 @@ function drawHome({ animate = false } = {}) {
       ${navHTML('', workouts.length ? moreHTML() : '')}${titleHTML('workouts')}
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
-          <div class="big">⏱️</div>
+          ${ICON.timer}
           <p>${t('noWorkouts')}</p>
           <button class="btn primary" data-new>${ICON.plus} ${t('createWorkout')}</button>
           <button class="link-btn" data-example>${t('tryExample')}</button>
@@ -715,9 +722,10 @@ function renderEdit(id) {
   draft = w;
 
   app.innerHTML = `
-    <div class="screen">
+    <div class="screen wide">
       ${navHTML(backHTML(), moreHTML(w._new))}
 
+      <div class="cols"><div class="col col-l">
       <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off" enterkeyhint="done">
 
       <div class="steppers">
@@ -748,6 +756,7 @@ function renderEdit(id) {
         </div>
       </div>
 
+      </div><div class="col col-r">
       <div class="section-title"><h3>${t('exercisesTitle')}</h3></div>
       <ul class="ex-list" id="ex-list"></ul>
       <form class="add-row" id="add-form">
@@ -755,14 +764,15 @@ function renderEdit(id) {
         <div class="suggest" id="suggest" role="group" aria-label="${t('suggestions')}" hidden></div>
         <button type="submit" aria-label="${t('add')}">${ICON.plus}</button>
       </form>
-      <button class="add-pause" data-add-pause>${ICON.plus} ${t('addPause')}</button>
-
+      <button class="add-pause" data-add-pause>${t('addPause')}</button>
+      </div></div>
     </div>
 
     <div class="bottom-bar"><div class="inner">
       <div class="sum"><b id="sum-total"></b><small id="sum-detail"></small></div>
-      <button class="btn primary" id="launch"></button>
+      <button class="btn go" id="launch"></button>
     </div></div>`;
+  placeLaunch();
 
   renderExList();
   updateSummary();
@@ -917,6 +927,15 @@ function renderEdit(id) {
     remove: (id) => exActions.remove(new Set([id])),
   });
 }
+
+// « Démarrer » : une barre en bas de l'écran ou, sur grand écran, la suite des réglages, dans leur colonne.
+// La barre change vraiment de place : Tab et ↑ ↓ suivent ainsi ce que l'on voit
+const WIDE = matchMedia('(min-width: 1000px)'); // comme dans style.css
+function placeLaunch() {
+  const bar = $('#launch')?.closest('.bottom-bar');
+  if (bar) (WIDE.matches ? $('.col-l') : app).append(bar);
+}
+WIDE.addEventListener('change', () => { if (selecting && !selecting.quick) endSelect(); placeLaunch(); });
 
 // Exercice tapé dans le champ d'ajout, pas encore ajouté : il l'est aussi en démarrant, en ajoutant une pause,
 // en dupliquant ou en quittant l'éditeur. Rien de ce qui est tapé n'est perdu.
@@ -1333,13 +1352,17 @@ document.addEventListener('mousedown', (e) => { if (e.target.closest?.('div.s-ro
 // Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'historique, et en revenir ;
 // Suppr ou retour arrière : supprimer ce qui est coché, ou la carte où l'on est ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier).
 // Dans un entraînement, ↑ ↓ passent d'abord par son nom et ses réglages (effort, repos, tours, pause entre les tours),
-// et après les exercices par le champ d'ajout, puis « Ajouter une pause » et « Démarrer »
+// et après les exercices par le champ d'ajout, puis « Ajouter une pause » et « Démarrer » (en deux colonnes, il suit les réglages)
 const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause, #launch:enabled', ALONE = '#w-name, .add-pause, #launch, button.s-row'; // ALONE : prend lui-même le focus
 let durColumn = false; // on descend de durée en durée, plutôt que de carte en carte
 function stops() {
   const editing = !selecting && !!$('#ex-list');
   const settings = !editing ? [] : [...document.querySelectorAll('[data-write]')].filter((el) => !el.closest('[inert]')).map((el) => el.closest(SETTING));
-  return [...(editing ? [$('#w-name')] : []), ...settings, ...($('.list, #ex-list, .s-list', app)?.children || []), ...(editing ? document.querySelectorAll(ADDING) : [])];
+  const cards = [...($('.list, #ex-list, .s-list', app)?.children || [])];
+  if (!editing) return cards;
+  // « Démarrer » vient en dernier ou, en deux colonnes, après les réglages : comme à l'écran
+  const last = [...document.querySelectorAll(ADDING)].filter((el) => !WIDE.matches || el.id !== 'launch');
+  return [$('#w-name'), ...settings, ...(WIDE.matches ? document.querySelectorAll('#launch:enabled') : []), ...cards, ...last];
 }
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || (layers() && !selecting)) return;
@@ -1522,7 +1545,7 @@ function keepAddVisible(smooth = false) {
     const vv = window.visualViewport;
     let limit = vv ? vv.offsetTop + vv.height : innerHeight;
     const bar = $('.bottom-bar');
-    if (bar) limit = Math.min(limit, bar.getBoundingClientRect().top);
+    if (bar && !WIDE.matches) limit = Math.min(limit, bar.getBoundingClientRect().top);
     const over = target.getBoundingClientRect().bottom + 12 - limit;
     if (over > 0) window.scrollBy({ top: over, behavior: smooth && !calmMotion() ? 'smooth' : 'auto' });
   });
@@ -2180,7 +2203,7 @@ window.addEventListener('keydown', (e) => {
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
   closeSwiped();
-  const behind = [...app.children, ...$('.screen').children].filter((el) => !el.inert && !el.matches('.screen, .list, .ex-list'));
+  const behind = [...app.children, ...pageParts()].filter((el) => !el.inert && !el.matches('.screen, .list, .ex-list'));
   behind.forEach((el) => { el.inert = true; });
   const settle = slideTexts(list);
   for (const face of list.querySelectorAll('.swipe-face')) {
@@ -2198,9 +2221,14 @@ function startSelect(list, actions) {
       <button class="icon-btn" data-select-end aria-label="${t('close')}">${ICON.close}</button>
       <div class="title-sm" aria-live="polite"></div>
       <button class="select-all" data-select-all></button>
-    </div></div>
-    <div class="bottom-bar select-bar"><div class="inner"><button class="btn" data-select-copy>${ICON.copy} ${t('duplicate')}</button><button class="btn danger" data-select-delete>${ICON.trash} ${t('delete')}</button></div></div>`);
-  selecting = { list, ids: new Set(), from: null, actions, behind, ui: [...app.querySelectorAll('.select-head:not([inert]), .select-bar:not([inert])')] };
+    </div></div>`);
+  const bar = `
+    <div class="bottom-bar select-bar"><div class="inner"><button class="btn" data-select-copy>${ICON.copy} ${t('duplicate')}</button><button class="btn danger" data-select-delete>${ICON.trash} ${t('delete')}</button></div></div>`;
+  // en deux colonnes, les boutons suivent la liste
+  const below = WIDE.matches && list.closest('.col');
+  if (below) list.insertAdjacentHTML('afterend', bar); else app.insertAdjacentHTML('beforeend', bar);
+  app.classList.toggle('has-cols', !!below);
+  selecting = { list, ids: new Set(), from: null, actions, behind, ui: ['.select-head', '.select-bar'].map((x) => app.querySelector(x + ':not([inert])')) };
   app.classList.add('selecting');
   settle();
   for (const el of selecting.ui) play(el, [{ opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
@@ -2602,7 +2630,7 @@ function showDay(day) {
   const ids = mySessions().filter((s) => new Date(s.at).toDateString() === day).map((s) => s.id);
   const rows = [...document.querySelectorAll('.s-item')].filter((r) => ids.includes(r.dataset.id));
   rows[0]?.scrollIntoView({ block: 'center', behavior: calmMotion() ? 'auto' : 'smooth' });
-  const tint = 'color-mix(in srgb, var(--work) 28%, var(--card))';
+  const tint = 'color-mix(in srgb, var(--work) 28%, var(--bg))';
   for (const r of rows) $('.s-row', r).animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: .5 }, {}], { duration: 1400, easing: 'ease-out' });
 }
 // tout ce qui appartient à la période, et bouge donc ensemble ; les flèches et le choix semaine/mois/année restent en place
@@ -2672,7 +2700,8 @@ function glide(els, path, done, start) {
 // deux périodes côte à côte, comme deux pages d'un calendrier ; elles ne dépassent pas de la colonne (.sessions dans style.css)
 const at = (x) => ({ transform: `translateX(${x}px)` });
 // une page d'historique posée par-dessus l'autre, dont on ne voit que la période
-function ghostPage(page, box) {
+// colTop : où est la colonne de gauche à l'écran ; elle y reste quand la page défile, ce que la copie ne sait pas faire
+function ghostPage(page, box, colTop) {
   const ghost = document.createElement('div');
   ghost.className = 's-ghost';
   ghost.inert = true;
@@ -2680,18 +2709,25 @@ function ghostPage(page, box) {
   Object.assign(page.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px' });
   ghost.append(page);
   document.body.append(ghost);
+  const col = $('.col-l', ghost);
+  if (col) {
+    col.style.position = 'relative';
+    col.style.top = 0; // mesurée sans le décalage qu'elle a quand elle est collée
+    col.style.top = colTop - col.getBoundingClientRect().top + 'px';
+  }
   return ghost;
 }
+const colTop = () => $('.col-l', app)?.getBoundingClientRect().top;
 const clearGhosts = () => document.querySelectorAll('.s-ghost').forEach((g) => g.remove());
 // l'ancienne page, prise telle qu'elle est à l'écran (sous le doigt, ou en plein mouvement) avant d'être remplacée
 function keepOldPeriod() {
   const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
-  return { page, box, x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
+  return { page, box, top: colTop(), x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
 }
-function leavePeriod({ page, box }, dx, { ms, ease, path, glided, at: elapsed = 0 }) {
+function leavePeriod({ page, box, top }, dx, { ms, ease, path, glided, at: elapsed = 0 }) {
   clearGhosts();
   if (calmMotion() || path?.length === 1) return; // déjà arrivée
-  const ghost = ghostPage(page, box);
+  const ghost = ghostPage(page, box, top);
   if (glided) {
     const parts = periodParts(page);
     for (const el of parts) el.style.translate = '';
@@ -2752,9 +2788,9 @@ function sessionsPage({ unit, at }) {
       card('div', 'tabindex="0"', esc(s.name), dayLabel(s.at), fmtTotal(s.secs), '', trash('hover-trash'))}</div>`).join('');
   }
   const html = `
-    <div class="screen sessions">
-      ${navHTML(backHTML())}${titleHTML('history')}
-      ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
+    <div class="screen wide sessions">
+      ${navHTML(backHTML())}${!all.length ? `${titleHTML('history')}<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
+      <div class="cols"><div class="col col-l">${titleHTML('history')}
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">
         <button class="icon-btn" data-go="-1" aria-label="${t('earlier')}" ${all.at(-1).at < from ? '' : 'disabled'}>${ICON.back}</button>
@@ -2766,8 +2802,10 @@ function sessionsPage({ unit, at }) {
         <div><b>${fmtTotal(sumSecs(list))}</b><span>${t('trainingTime')}</span></div>
       </div>
       ${sessionsViz(unit, list, from, to)}
+      </div><div class="col col-r">
       ${rows ? `<div class="s-list">${rows}</div>` : `<p class="s-none">${t('noneInPeriod')}</p>`}
-      ${owner() ? '' : `<p class="s-note">${t('sessionsLocal')}</p>`}`}
+      ${owner() ? '' : `<p class="s-note">${t('sessionsLocal')}</p>`}
+      </div></div>`}
     </div>`;
 
   return { html, from, to, rows };
@@ -2785,6 +2823,7 @@ function drawSessions({ keep = false } = {}) {
   drawn = { unit, from: +from };
   if (handover) { // la voisine, déjà dessinée sous les doigts
     handover.page.removeAttribute('style');
+    $('.col-l', handover.page).removeAttribute('style');
     for (const el of periodParts(handover.page)) el.removeAttribute('style');
     if (handover.touched) { // la page touchée reste là, cachée, tant que le doigt est posé : sans elle, le téléphone perdrait le geste
       const { page } = gone, { clientX: x, clientY: y, timeStamp } = handover.touched;
@@ -2839,7 +2878,7 @@ function neighbour(side, box) {
   const [from, to] = period(shown.unit, shown.at), holder = document.createElement('div');
   const view = sessionsPage({ unit: shown.unit, at: side > 0 ? from - 1 : +to });
   holder.innerHTML = view.html;
-  const ghost = ghostPage(holder.firstElementChild, box), parts = periodParts(ghost);
+  const ghost = ghostPage(holder.firstElementChild, box, colTop()), parts = periodParts(ghost);
   for (const el of parts) { el.style.willChange = PARTS_MOVE; el.style.translate = `${-side * box.width}px`; }
   return { ghost, view, page: ghost.firstElementChild, parts };
 }
@@ -3268,7 +3307,7 @@ document.addEventListener('visibilitychange', () => {
    Chrono plein écran
    ========================================================= */
 let P = null;
-const R = 92, C = 2 * Math.PI * R;
+const R = 97, C = 2 * Math.PI * R;
 
 function buildSegments(w) {
   return [{ type: 'prep', dur: PREP }, ...plan(w)];
@@ -3295,7 +3334,7 @@ function askResume(w) {
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <h2>${esc(w.name || t('untitled'))}</h2>
       <p class="muted">${t('youWereAt', { name: `<b>${esc(at.item.name)}</b>` })}<br>${t('timeLeft', { t: fmtDur(left) })}</p>
-      <button class="btn primary" data-sheet-resume>${ICON.play} ${t('resume')}</button>
+      <button class="btn go" data-sheet-resume>${ICON.play} ${t('resume')}</button>
       <button class="btn" data-sheet-restart>${t('restart')}</button>`);
 }
 // comme la suppression du compte : le choix sans retour en rouge, puis « Annuler »
@@ -3370,13 +3409,15 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
-          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="10"/>
-          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="10" stroke-linecap="round"
+          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="4"/>
+          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="4" stroke-linecap="round"
             stroke-dasharray="${C}" stroke-dashoffset="0"/>
         </svg>
         <div class="p-time" id="p-time"></div>
+        <span class="p-state" role="status">${t('paused')}</span>
       </div>
     </div>
+    <button class="p-back" data-back-to inert></button>
     <div class="p-progress">
       <div class="p-bars" style="--gap: ${rounds.length > 10 ? 3 : 6}px">${rounds.map(() => `<div>${barSVG('p-bar', 0)}</div>`).join('')}</div>
       <div class="p-times" id="p-remaining"></div>
@@ -3386,12 +3427,8 @@ function startWorkout(w, { enter = true } = {}) {
       <button class="icon-btn pp" data-pp aria-label="${t('pause')}">${ICON.pause}</button>
       <button class="icon-btn" data-next aria-label="${t('next')}">${ICON.next}</button>
     </div>
-    <div class="p-paused">
-      <span class="p-state" role="status">${t('paused')}</span>
-    </div>
-    <button class="p-back" data-back-to inert></button>
     <div class="p-end">
-      <div class="trophy">🎉</div>
+      <div class="trophy">${ICON.check}</div>
       <h2>${t('wellDone')}</h2>
       <p class="stats" id="p-stats"></p>
       <button class="p-count" data-sessions hidden></button>
@@ -3518,6 +3555,7 @@ function onPlayerKey(e) {
     return;
   }
   if (e.altKey || e.ctrlKey || e.metaKey) return; // raccourcis du navigateur
+  if (e.key.toLowerCase() === 'f') { if (!e.repeat) toggleFullscreen(); return; } // F : plein écran ou non, aussi à la fin
   if (P.done) {
     if (e.key === 'Escape') leaveStep(e);
     // Entrée : « Terminer », sauf sur un autre bouton
@@ -3533,6 +3571,10 @@ function onPlayerKey(e) {
   } else if (e.key.toLowerCase() === 'l' && !e.repeat) { if (P.overview) closeOverview(); else $('[data-overview]', P.el).click(); } // L : la liste
   else if (e.key === 'Escape' && P.overview) closeOverview();
   else if (e.key === 'Escape') leaveStep(e);
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else document.documentElement.requestFullscreen?.().catch(() => {});
 }
 // Échap : d'abord le plein écran, puis le chrono ; restée enfoncée, elle ne fait que le premier
 function leaveStep(e) {
@@ -3620,16 +3662,16 @@ function openOverview({ dragged = false } = {}) {
         <div class="ov-time"></div>
         <div class="ov-now"><strong></strong><span class="ov-paused">${t('paused')}</span></div>
       </div>
-      <ol class="ov-list ${many ? 'rounds' : ''}" tabindex="-1">${items}<li class="ov-mark" role="presentation"></li></ol>
+      <ol class="ov-list ${many ? 'rounds' : ''}" tabindex="-1">${items}</ol>
       <button class="ov-back" data-ov-back>${ICON.up} ${t('currentStep')}</button>
     </div>`;
   const list = $('.ov-list', el);
   const o = {
-    el, list, mark: $('.ov-mark', el), back: $('.ov-back', el),
+    el, list, back: $('.ov-back', el),
     rows: [...list.querySelectorAll('.ov-row')].map((li, k) => ({ li, seg: rows[k] })),
     at: null,        // ligne de l'étape en cours
     extras: [],      // lignes « Repos » qui se déplient ou se replient : { li, h, from, to }
-    markTop: 0, markH: 0, anim: null,
+    anim: null,
     exploring: false, // l'utilisateur fait défiler : la liste ne bouge plus toute seule
     holding: false, lastUser: 0, lastSet: 0,
     opener: document.activeElement, // retrouvera le focus à la fermeture
@@ -3843,7 +3885,7 @@ function returnToStep() {
 function glideOverview(ms) {
   const o = P.overview;
   for (const x of o.extras) x.from = x.h;
-  o.anim = { t0: performance.now(), ms: calmMotion() ? 0 : ms, top: o.markTop, h: o.markH, scroll: o.list.scrollTop };
+  o.anim = { t0: performance.now(), ms: calmMotion() ? 0 : ms, scroll: o.list.scrollTop };
   stepOverview(o.anim.t0);
 }
 
@@ -3867,11 +3909,6 @@ function stepOverview(now) {
     x.li.style.opacity = h / OV_REST_H;
   }
   const top = o.at.offsetTop;
-  const height = o.extras.some((x) => x.li === o.at) ? OV_REST_H : o.at.offsetHeight;
-  o.markTop = mix(a.top, top);
-  o.markH = mix(a.h, height);
-  o.mark.style.transform = `translateY(${o.markTop}px)`;
-  o.mark.style.height = o.markH + 'px';
   const goal = Math.max(0, top - (o.title || OV_GAP));
   // vers la fin, juste assez de vide sous la liste pour que l'étape en cours puisse rester en haut
   const last = o.rows.at(-1).li;
@@ -4451,7 +4488,7 @@ function renderAccount() {
       ${head('forgotTitle')}
       <p class="muted">${t('forgotText')}</p>
       <form novalidate>
-        <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required data-autofocus>
+        <label class="field">${t('email')}<input type="email" name="email" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required data-autofocus></label>
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : 'sendCode')}</button>
       </form>
       ${err}`;
@@ -4463,8 +4500,8 @@ function renderAccount() {
       <p class="muted">${t(reset ? 'resetText' : 'verifyText', { email: esc(acct.email) })} ${t('spamHint')}</p>
       <form novalidate>
         <input type="email" name="username" autocomplete="username" value="${esc(acct.email)}" hidden>
-        <input type="text" name="code" class="code-input" placeholder="${t('codePlaceholder')}" inputmode="numeric" autocomplete="one-time-code" maxlength="${CODE_LEN + 2}" required data-autofocus>
-        ${reset ? `<input type="password" name="password" placeholder="${t('newPassword')}" autocomplete="new-password" required>` : ''}
+        <label class="field">${t('codePlaceholder')}<input type="text" name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="${CODE_LEN + 2}" required data-autofocus></label>
+        ${reset ? `<label class="field">${t('newPassword')}<input type="password" name="password" autocomplete="new-password" required></label>` : ''}
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : reset ? 'changePassword' : 'verifyButton')}</button>
       </form>
       ${err}${acct.info ? `<p class="form-info" role="status">${acct.info}</p>` : ''}
@@ -4477,8 +4514,8 @@ function renderAccount() {
       ${head(up ? 'createAccountTitle' : 'signIn')}
       ${sessionLost() ? `<p class="session-lost"><i class="dot lost"></i><span>${t('sessionLost')}</span></p>` : `<p class="muted">${t('accountPitch')}</p>`}
       <form novalidate>
-        <input type="email" name="email" placeholder="${t('email')}" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required>
-        <input type="password" name="password" placeholder="${t(up ? 'passwordMin' : 'password')}" autocomplete="${up ? 'new-password' : 'current-password'}" required>
+        <label class="field">${t('email')}<input type="email" name="email" autocomplete="email" autocapitalize="off" value="${esc(acct.email)}" required></label>
+        <label class="field">${t(up ? 'passwordMin' : 'password')}<input type="password" name="password" autocomplete="${up ? 'new-password' : 'current-password'}" required></label>
         ${up ? '' : `<button type="button" class="forgot-link" data-forgot>${t('forgotPassword')}</button>`}
         <button class="btn primary" ${busy ? 'disabled' : ''}>${t(busy ? 'pleaseWait' : up ? 'createAccount' : 'signIn')}</button>
       </form>

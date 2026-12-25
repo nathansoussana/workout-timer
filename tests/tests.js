@@ -70,6 +70,73 @@ async function toCards(a) {
 }
 
 module.exports = {
+  /* ---------- Deux colonnes, sur un grand écran ---------- */
+  'wide: the settings and Start on the left, the exercises on the right, and the arrows follow': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await a.open();
+    const box = (sel) => a.page.locator(sel).first().boundingBox();
+    const [left, list, launch] = [await box('.col-l'), await box('#ex-list'), await box('#launch')];
+    ok(list.x > left.x + left.width, 'side by side');
+    ok(launch.x + launch.width <= left.x + left.width + 1, 'Start under the settings');
+    const on = () => a.get(() => document.activeElement.id || document.activeElement.closest('.ex-row')?.dataset.id || '');
+    const ids = (await a.draft()).exercises.map((x) => x.id), seen = [];
+    for (let i = 0; i < 8 + ids.length; i++) { await a.key('ArrowDown'); seen.push(await on()); }
+    eq(seen.join(), ['w-name', 'val-work', 'val-rest', 'val-rounds', 'val-rr', 'launch', ...ids, 'add-input', 'add-pause'].join());
+    await a.key('Escape');
+    // Modifier : la barre sous la liste ; plus étroit, on en sort et tout revient en une colonne
+    await a.key('e');
+    await a.wait(400);
+    const [bar, rows] = [await box('.select-bar'), await box('#ex-list')];
+    ok(bar.y >= rows.y + rows.height - 1 && bar.x > left.x + left.width, 'under the list');
+    await a.page.setViewportSize({ width: 900, height: 800 });
+    await a.wait(500);
+    eq(await a.count('.select-bar, .grip'), 0);
+    ok((await box('#ex-list')).x < left.x + left.width, 'one column');
+    ok((await box('#launch')).y > (await box('.add-pause')).y, 'Start at the bottom again');
+    await a.key('Control+Enter');
+    eq(await a.inPlayer(), true);
+  } },
+  'wide: a swiped card stays in its column': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await a.open();
+    await a.get(async () => {
+      for (let i = 0; i < 10; i++) {
+        document.querySelector('.ex-row .ex-name').dispatchEvent(new WheelEvent('wheel', { deltaX: 12, bubbles: true, cancelable: true }));
+        await new Promise((r) => { setTimeout(r, 16); });
+      }
+    });
+    await a.wait(700);
+    eq(await a.get(() => !!swiped), true);
+    eq(await a.get(() => { const r = document.querySelector('#launch').getBoundingClientRect(), row = swiped.getBoundingClientRect(); return !!document.elementFromPoint(r.right - 8, row.y + row.height / 2)?.closest('.ex-row'); }), false);
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await a.get(() => !!swiped), false);
+  } },
+  'wide: in the history, the period stays in place when the list scrolls, also while it is pulled': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await openSessions(a, Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, at: +new Date('2026-12-22T18:00:00') - i * 36e5 * 12, w: 'a', name: 'N' + i, secs: 600, user: null })));
+    await a.wait(400);
+    const top = (sel) => a.get((x) => Math.round(document.querySelector(x).getBoundingClientRect().top), sel);
+    await a.get(() => scrollTo(0, 500));
+    await a.wait(100);
+    const was = await top('#app .s-sum');
+    ok(was > 60 && was < 400, 'still on screen');
+    const [x, y] = await a.center('#app .s-sum');
+    await a.down(x, y);
+    for (let i = 1; i <= 6; i++) await a.move(x + i * 15, y);
+    eq(await top('.s-ghost .s-sum'), was, 'the one next to it is level with it');
+    for (let i = 6; i <= 20; i++) await a.move(x + i * 15, y);
+    await a.up();
+    await a.wait(800);
+    eq(await a.count('.s-ghost'), 0);
+    eq(await a.text('.s-nav h2'), 'Novembre 2026');
+  } },
+  'home: the empty list sits between the title and the middle of the page': { async run(a) {
+    await a.open({ workouts: [], edit: false });
+    const r = await a.get(() => { const e = document.querySelector('.empty'), text = document.createRange(); text.selectNodeContents(e); const b = text.getBoundingClientRect(); return [document.querySelector('.page-title').getBoundingClientRect().bottom, b.top + b.height / 2, innerHeight / 2]; });
+    ok(r[0] < r[1] && r[1] < r[2] + 20, r.join());
+  } },
+
   /* ---------- Durées ---------- */
   'duration: one exercise can differ, the others follow the workout': { async run(a) {
     await a.open();
@@ -1902,6 +1969,25 @@ module.exports = {
     await a.page.locator(dur(1)).focus();
     eq(await framed(), 'ex-dur');
   } },
+  'keyboard: no line crosses the frame, above or below': { only: 'mouse', async run(a) {
+    await a.open({ workouts: three, edit: false });
+    // les lignes sous chaque carte : 1 visible, 0 cachée
+    const lines = (sel) => a.get((s) => [...document.querySelectorAll(s)].map((el) => getComputedStyle(el, '::after').opacity).join(''), sel);
+    eq(await lines('.w-row'), '111');
+    await a.key('ArrowDown');
+    eq(await lines('.w-row'), '011');
+    await a.key('ArrowDown');
+    eq(await lines('.w-row'), '001');
+    await a.key('Escape');
+    eq(await lines('.w-row'), '111');
+    await a.get(() => goTo('#/edit/a'));
+    await a.wait(300);
+    await toCards(a);
+    eq(await lines('.rc-line:not(.rr-line)'), '0', 'the rounds');
+    eq(await a.get(() => getComputedStyle(document.querySelector('.steppers')).borderBottomColor), 'rgba(0, 0, 0, 0)');
+    await a.key('ArrowDown');
+    eq((await lines('.ex-row')).slice(0, 2), '01');
+  } },
   'keyboard: arrows in a workout go through exercises and breaks': { only: 'mouse', async run(a) {
     await a.open();
     await toCards(a);
@@ -1923,7 +2009,7 @@ module.exports = {
     await a.open({ workouts: two, edit: false });
     for (const sel of ['.play-btn', '.fab', '[data-account]', '[data-more]']) eq(await reacts(sel), true, sel);
     eq(await reacts('[data-undo]'), false, 'nothing to undo');
-    eq(await reacts('.w-card'), false, 'its icons are enough');
+    eq(await reacts('.w-card'), true, 'the line under the mouse');
     await a.tap(card(1) + ' h2');
     await a.wait(300);
     for (const sel of ['[data-back]', PLUS, '[data-rounds="1"]', '.add-pause', '.add-row [type=submit]', '.bottom-bar .btn']) eq(await reacts(sel), true, sel);
@@ -2616,12 +2702,17 @@ module.exports = {
     for (const hash of ['#/edit/a', '#/edit/new']) {
       await a.get((h) => goTo(h), hash);
       await a.wait(350);
-      eq((await at()).join(), home.join(), hash);
+      const [account, ...others] = await at();
+      eq(others.join(), home.slice(1).join(), hash);
+      // la flèche prend le bord, le profil la suit
+      const back = await a.get(() => Math.round(document.querySelector('[data-back]').getBoundingClientRect().x));
+      eq(back, home[0], hash);
+      ok(account > back && account < back + 60, 'just after the arrow');
     }
   } },
   'nav: the same bar on every page, it stays in sight when scrolling': { async run(a) {
     await a.open({ workouts: [workout({ exercises: Array.from({ length: 24 }, (_, i) => ex('E' + (i + 1))) })] });
-    const x = () => a.get(() => ['undo', 'redo', 'account'].map((k) => Math.round(document.querySelector(`[data-${k}]`).getBoundingClientRect().x)).join());
+    const x = () => a.get(() => ['undo', 'redo', 'more'].map((k) => Math.round(document.querySelector(`[data-${k}]`).getBoundingClientRect().x)).join());
     const at = await x();
     ok(!(await a.text('.nav')).includes('Modifier'));
     await a.get(() => { exActions.remove(new Set([draft.exercises[2].id])); });
@@ -2974,7 +3065,7 @@ module.exports = {
     await a.open({ edit: false });
     const look = () => a.get(() => [getComputedStyle(document.body).backgroundColor === 'rgb(14, 16, 20)' ? 'dark' : 'light',
       getComputedStyle(document.documentElement).colorScheme, [...document.querySelectorAll('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches).content].join(' '));
-    const DARK = 'dark dark #0e1014', LIGHT = 'light light #f3f4f7';
+    const DARK = 'dark dark #0e1014', LIGHT = 'light light #ffffff';
     const choose = async (id) => { await a.tap('[data-page=theme]'); await a.tap(`[data-theme-pick=${id}]`);
       eq(await a.get(() => document.querySelector('[data-theme-pick][aria-pressed=true]').dataset.themePick), id);
       await a.tap('.sheet [data-back]'); };
@@ -3151,7 +3242,7 @@ module.exports = {
       else document.querySelector(how).click();
       await changed;
       if (document.querySelector('.nav').getAnimations().length) throw new Error('the bar stays still');
-      return document.querySelector('.screen > :not(.nav)').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
+      return document.querySelector('.cols .col > *, .screen > :not(.nav, .cols)').getAnimations().map((x) => x.effect.getKeyframes()[0].transform).join();
     }, how);
     const y = () => a.get(() => Math.round(window.scrollY));
     await a.get(() => window.scrollTo(0, 600));
@@ -3840,7 +3931,7 @@ module.exports = {
     eq(await bars(4, 60), '100,0,0');
     eq(await bars(5, 16), '100,16,0');
     await a.tap('[data-overview]'); // le détail est dans la liste ; l'en-tête ne garde que le nom, et « En pause »
-    eq(await a.get(() => document.querySelector('.ov-now').innerText.replace(/\s+/g, ' ').trim()), 'Squats EN PAUSE');
+    eq(await a.get(() => document.querySelector('.ov-now').innerText.replace(/\s+/g, ' ').trim()), 'Squats En pause');
     eq(await a.get(() => document.querySelector('.ov-row.now').innerText.replace(/\s+/g, ' ').trim()), '1 Squats 40s');
     await a.key('Escape');
     await a.wait(300);
@@ -4036,6 +4127,19 @@ module.exports = {
     await a.key('Escape');
     eq(await now(), '000', 'then the timer');
     eq(await a.get(() => calls.join()), 'lock Escape,unlock');
+    // F : en sortir et y revenir, sans toucher à la séance ; pas ailleurs que dans le chrono
+    await a.key('f');
+    eq(await now(), '000', 'only in the timer');
+    await a.tap('#launch');
+    eq(await now(), '101');
+    await a.key('f');
+    eq(await now(), '100', 'F leaves the full screen');
+    await a.key('f');
+    eq(await now(), '101', 'and comes back to it');
+    await a.key('l');
+    await a.key('f');
+    eq(await now(), '110', 'the overview stays open');
+    eq(await a.get(() => P.paused), false);
   } },
   'sessions: one skipped through does not count': { async run(a) {
     await a.open();
