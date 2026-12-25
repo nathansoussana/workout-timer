@@ -663,7 +663,7 @@ function addExample() {
 let fieldAtDown = null, downTarget = null; // downTarget : là où il s'est posé
 document.addEventListener('pointerdown', (e) => {
   const a = document.activeElement;
-  fieldAtDown = a?.tagName === 'INPUT' ? a : null;
+  fieldAtDown = a?.matches('input, textarea') ? a : null;
   downTarget = e.target;
 }, true);
 
@@ -710,6 +710,13 @@ app.addEventListener('click', (e) => {
   e.preventDefault();
 }, true);
 
+// Le nom de l'entraînement passe à la ligne s'il est long : .name-box en garde une copie invisible, qui donne sa hauteur au champ
+function showName() {
+  const field = $('#w-name');
+  if (field.value !== draft.name) field.value = draft.name; // sinon le curseur sauterait à la fin
+  field.parentElement.dataset.name = draft.name;
+}
+
 function renderEdit(id) {
   editorStale = false;
   endSelect();
@@ -726,7 +733,7 @@ function renderEdit(id) {
       ${navHTML(backHTML(), moreHTML(w._new))}
 
       <div class="cols"><div class="col col-l">
-      <input class="name-input" id="w-name" placeholder="${t('workoutName')}" value="${esc(w.name)}" maxlength="60" autocomplete="off" enterkeyhint="done">
+      <div class="name-box"><textarea class="name-input" id="w-name" rows="1" placeholder="${t('workoutName')}" maxlength="60" autocomplete="off" enterkeyhint="done"></textarea></div>
 
       <div class="steppers">
         ${stepperHTML('work', t('work'), 'var(--work)', w.work)}
@@ -777,13 +784,27 @@ function renderEdit(id) {
   renderExList();
   updateSummary();
 
-  $('#w-name').addEventListener('input', (e) => { draft.name = e.target.value; persist(); });
+  showName();
+  $('#w-name').addEventListener('input', (e) => {
+    const { value, selectionEnd } = e.target;
+    draft.name = value.replace(/[\r\n]+/g, ' '); // un texte collé peut avoir des retours à la ligne, pas un nom
+    showName();
+    if (draft.name !== value) e.target.setSelectionRange(selectionEnd, selectionEnd);
+    persist();
+  });
+  // certains claviers de téléphone n'annoncent pas la touche Entrée autrement
+  $('#w-name').addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
+    e.preventDefault();
+    e.target.blur();
+  });
   // comme le nom d'un exercice : Entrée termine la saisie, Échap l'annule
   let nameBefore = w.name;
   $('#w-name').addEventListener('focus', () => { nameBefore = draft.name; edited.key = ''; }); // une saisie du nom : une seule étape
   $('#w-name').addEventListener('keydown', (e) => {
     if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-    if (e.key === 'Escape' && draft.name !== nameBefore) { draft.name = e.target.value = nameBefore; persist(); }
+    if (e.key === 'Enter') e.preventDefault(); // pas de retour à la ligne
+    if (e.key === 'Escape' && draft.name !== nameBefore) { draft.name = nameBefore; showName(); persist(); }
     e.target.blur();
   });
   $('#add-form').addEventListener('submit', (e) => {
@@ -830,14 +851,14 @@ function renderEdit(id) {
     const naming = isName(field);
     fieldAtDown = null;
     // depuis le champ d'ajout, « + » garde le clavier, pour enchaîner les exercices
-    const leaving = !!field && !tgt.closest('input') && (naming || !tgt.closest('#add-form'));
+    const leaving = !!field && !tgt.closest('input, textarea') && (naming || !tgt.closest('#add-form'));
     if (leaving) field.blur(); // l'iPhone ne quitte pas toujours le champ de lui-même
     if (tgt.closest('.dur-input')) return;
     writing?.finish(true); // l'iPhone laisse le champ actif quand on touche un bouton
     const closing = !!openDur && !tgt.closest('.ex-time');
     if (closing) closeDuration();
     if (leaving && naming && !tgt.closest('[data-undo]')) { e.preventDefault(); return; } // « annuler » reprend aussitôt le nom tapé
-    if ((leaving || closing) && !tgt.closest('button, input, [data-write]')) return;
+    if ((leaving || closing) && !tgt.closest('button, input, textarea, [data-write]')) return;
     if (field?.matches('.dur-input') && tgt.closest('[data-ex-dur]')) { closeDuration(); return; } // on écrivait une durée : toucher celle d'un exercice termine la saisie, sans afficher ses − et +
     if (tgt.closest('[data-back]')) { goTo('#/'); return; }
     if (navClick(tgt)) return;
@@ -1193,7 +1214,7 @@ function applyEdit(from, to) {
   Object.assign(draft, b);
   edited = { now: to };
   openDur = null;
-  $('#w-name').value = draft.name;
+  showName();
   for (const k of ['work', 'rest']) $(`#val-${k}`).textContent = fmtSet(draft[k]);
   persist();
   // des cartes s'en vont : on va d'abord les voir partir
@@ -1308,7 +1329,7 @@ function closeDuration() { openDur = null; if (draft) updateDurations(); }
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing || e.repeat || P) return;
   if (pop) closePop();
-  else if (e.target.tagName === 'INPUT') e.target.blur();
+  else if (e.target.matches?.('input, textarea')) e.target.blur();
   else if (acct) closeAccount();
   else if (resumeSheet) closeResumeSheet();
   else if (selecting?.ids.size && !selecting.quick && !gestureActive) pickAll(false); // d'abord décocher, puis quitter
@@ -2047,7 +2068,7 @@ function enableRowGestures(list, { onMove, afterDrop, ignore = 'button, input', 
   list.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const row = e.target.closest('.swipe-face')?.parentElement;
-    if (!menu || !row || selecting || pop || pressing || gestureActive || e.pointerType === 'touch' || e.target.closest('input')) return;
+    if (!menu || !row || selecting || pop || pressing || gestureActive || e.pointerType === 'touch' || e.target.closest('input, textarea')) return;
     const r = row.getBoundingClientRect(), { clientX: x, clientY: y } = e;
     closeSwiped();
     openPop(menu(row.dataset.id), x > r.left && x < r.right && y > r.top && y < r.bottom ? { left: x, right: x, top: y, bottom: y } : row, { id: row.dataset.id });

@@ -4204,6 +4204,35 @@ module.exports = {
     eq(await count(), 2, 'back when signing in again');
   } },
 
+  'name: a long one wraps instead of being cut, and stays a single line of text': { async run(a) {
+    const long = 'Renforcement musculaire du haut du corps et gainage complet';
+    await a.open({ workouts: [workout({ name: long })] });
+    const box = () => a.get(() => { const f = document.querySelector('#w-name'); return { h: f.offsetHeight, cut: f.scrollHeight > f.offsetHeight || f.scrollWidth > f.clientWidth }; });
+    const tall = await box();
+    ok(!tall.cut, 'cut');
+    await a.page.fill('#w-name', 'Court');
+    const short = await box();
+    ok(!short.cut && short.h < tall.h, 'back to one line');
+    await a.page.fill('#w-name', 'A'.repeat(60));
+    ok(!(await box()).cut, 'one long word');
+    await a.page.fill('#w-name', 'Haut\ndu corps');
+    eq((await a.draft()).name, 'Haut du corps');
+    await a.tap('#w-name');
+    await a.key('Enter');
+    eq(await a.focus(), '', 'Enter ends the typing');
+    eq((await a.draft()).name, 'Haut du corps');
+    await a.tap('#w-name');
+    await a.page.fill('#w-name', long);
+    await a.key('Escape');
+    eq((await a.draft()).name, 'Haut du corps');
+    eq((await box()).h, short.h, 'Escape gives the height back');
+    eq(await a.count('#w-name'), 1, 'still on the page');
+    await a.page.fill('#w-name', long);
+    await a.key('Enter');
+    await a.tap('[data-undo]');
+    eq((await box()).h, short.h, 'undo gives the height back');
+  } },
+
   /* ---------- Séance ---------- */
   'session: runs to the end with rounds and breaks': { async run(a) {
     await a.open({ workouts: [workout({ rounds: 2, exercises: [ex('Squats'), pause(30), ex('Burpees', 50)] })] });
