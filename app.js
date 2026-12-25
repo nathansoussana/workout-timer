@@ -711,12 +711,10 @@ app.addEventListener('click', (e) => {
 }, true);
 
 // Le nom de l'entraînement passe à la ligne s'il est long : .name-box en garde une copie invisible, qui donne sa hauteur au champ
-const LONG_NAME = 30; // au-delà, il s'écrit en plus petit
 function showName() {
   const field = $('#w-name');
   if (field.value !== draft.name) field.value = draft.name; // sinon le curseur sauterait à la fin
   field.parentElement.dataset.name = draft.name;
-  field.parentElement.classList.toggle('long', draft.name.length > LONG_NAME);
 }
 
 function renderEdit(id) {
