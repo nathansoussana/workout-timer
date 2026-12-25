@@ -2186,13 +2186,13 @@ module.exports = {
     await a.tap('[data-undo]');
     await a.tap(PLUS);
     eq(await lit(), '10', 'a new change forgets what was undone');
-    // l'accueil repart de zéro, et l'entraînement aussi en y revenant
+    // les flèches suivent d'une page à l'autre
     await a.tap('[data-back]');
     await a.wait(300);
-    eq(await lit(), '00');
+    eq(await lit(), '10');
     await a.tap(card(1) + ' h2');
     await a.wait(300);
-    eq(await lit(), '00');
+    eq(await lit(), '10');
     eq(await a.count('.toast'), 0);
   } },
   'undo: right after typing a name, one tap brings the old one back': { async run(a) {
@@ -2231,6 +2231,97 @@ module.exports = {
     await a.key('Escape');
     await a.wait(300);
     eq(await lit(), '10', 'a session does not change the page');
+  } },
+  'undo: the arrows cover the whole app, and go to the page where it happened': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const at = () => a.get(() => (onHome() ? 'home' : location.hash));
+    const lit = () => a.get(() => ['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled).join(''));
+    const go = async (h) => { await a.get((x) => goTo(x), h); await a.wait(350); };
+    const undo = async () => { await a.tap('[data-undo]'); await a.wait(450); }, redo = async () => { await a.tap('[data-redo]'); await a.wait(450); };
+    const work = (id) => a.get((i) => workouts.find((w) => w.id === i)?.work, id);
+    // un réglage de « a », une carte supprimée à l'accueil, un réglage de « b », une séance supprimée
+    await a.get(() => addSession(workouts[0], 600, Date.now()));
+    const [wa, wb] = [await work('a'), await work('b')];
+    await go('#/edit/a');
+    await a.tap(PLUS);
+    await go('#/');
+    eq(await lit(), '10', 'still there on another page');
+    await a.get(() => homeActions.remove(new Set(['c'])));
+    await a.wait(400);
+    await go('#/edit/b');
+    await a.tap(PLUS);
+    await go('#/sessions');
+    await a.get(() => deleteSession(document.querySelector('.s-item')));
+    await a.wait(400);
+    await go('#/');
+    // tout annuler : chaque fois sur la page concernée
+    await undo();
+    eq([await at(), (await a.get(() => mySessions())).length, await a.count('.s-item')].join(), '#/sessions,1,1');
+    await undo();
+    eq([await at(), await work('b')].join(), '#/edit/b,' + wb);
+    eq(await a.get(() => document.querySelector('#val-work').textContent), await a.get(() => fmtSet(draft.work)));
+    await undo();
+    eq([await at(), await order(a), await a.count('.w-row')].join(), 'home,a,b,c,3');
+    await undo();
+    eq([await at(), await work('a')].join(), '#/edit/a,' + wa);
+    eq(await lit(), '01');
+    // tout rétablir
+    await redo();
+    ok(await work('a') > wa);
+    await redo();
+    eq([await at(), await order(a)].join(), 'home,a,b');
+    await redo();
+    eq(await at(), '#/edit/b');
+    ok(await work('b') > wb);
+    await redo();
+    eq([await at(), (await a.get(() => mySessions())).length].join(), '#/sessions,0');
+    eq(await lit(), '10');
+  } },
+  'undo: a new workout undone to nothing can come back, even from another page': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    await a.get(() => goTo('#/edit/new'));
+    await a.wait(350);
+    await a.tap('#add-input');
+    await a.type('Fentes');
+    await a.key('Enter');
+    await a.key('Escape');
+    const { id } = await a.draft();
+    await a.tap('[data-undo]');
+    await a.get(() => goTo('#/'));
+    await a.wait(350);
+    eq((await a.saved()).length, 2, 'empty, it leaves');
+    await a.tap('[data-redo]');
+    await a.wait(450);
+    eq(await a.get(() => location.hash), '#/edit/' + id);
+    eq(await exNames(a), 'Fentes');
+    eq((await a.saved()).length, 3);
+  } },
+  'undo: the same data in another order, as the account returns it, changes nothing': { async run(a) {
+    await a.open();
+    await a.tap(PLUS);
+    await a.get(() => {
+      const before = JSON.stringify(toRow(draft));
+      draft.exercises = draft.exercises.map((x) => Object.fromEntries(Object.entries(x).reverse()));
+      refreshEditor(before);
+    });
+    await a.tap('[data-undo]');
+    eq((await a.draft()).work, 40);
+  } },
+  'undo: what another device changed or deleted since is left alone': { async run(a) {
+    await a.open({ workouts: three, edit: false });
+    const go = async (h) => { await a.get((x) => goTo(x), h); await a.wait(350); };
+    await a.get(() => homeActions.move(0, 1));
+    const moved = await order(a);
+    for (const id of ['a', 'b']) { await go('#/edit/' + id); await a.tap(PLUS); }
+    await go('#/');
+    await a.get(() => { workouts.find((w) => w.id === 'b').rest = 95; workouts = workouts.filter((w) => w.id !== 'a'); renderHome(); });
+    await a.tap('[data-undo]');
+    await a.wait(450);
+    eq(await a.get(() => onHome()), true);
+    const b = await a.get(() => workouts.find((w) => w.id === 'b'));
+    eq(b.rest, 95);
+    eq(await a.get(() => steps.past.length + ' ' + steps.next.length), '0 1', 'on to the move made before');
+    ok(moved.startsWith('b,a'));
   } },
   'undo: with the keyboard, but not while typing': { only: 'mouse', async run(a) {
     await a.open();

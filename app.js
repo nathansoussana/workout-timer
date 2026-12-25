@@ -346,21 +346,24 @@ function route() {
     const saved = !!draft && workouts.includes(draft); // un nouvel entraînement a pu prendre son adresse, un entraînement vide disparaître
     cameFrom = here !== '#/sessions' || !before?.startsWith('#/edit/') ? null : saved ? '#/edit/' + draft.id : before === '#/edit/new' ? before : null;
   }
-  if (before !== here) { steps = carried || { past: [], next: [] }; carried = null; } // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
-  else if (location.hash === '#/sessions') renderSessions();
+  else if (location.hash === '#/sessions') keepStepFocus(() => renderSessions());
   else renderHome();
   window.scrollTo(0, before === here ? y : here === 'home' ? homeY : returning ? editY : 0);
   if (here === 'home' && backTo) { focusCard(backTo); cardOf(backTo)?.scrollIntoView({ block: 'nearest' }); }
   backTo = null;
   // un nouvel entraînement : on écrit aussitôt son nom. Pas au doigt, où le clavier cacherait la moitié de la page
   if (here === '#/edit/new' && before !== here && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
+  const go = heading;
+  heading = null;
+  if (go?.page === pageNow()) travel(go.dir); // venu ici pour annuler ou rétablir
   if (animate && before && before !== here) slidePage(how?.dir ?? (here === 'home' ? -1 : 1), how?.ms);
 }
 // D'un entraînement à sa copie, et retour : les deux se ressemblent, la page glisse donc un peu plus longuement
 let slide = null; // { dir, ms }
 function goCopy(w, dir = 1) {
+  if (location.hash === '#/edit/' + w.id) return;
   goTo('#/edit/' + w.id);
   slide = { dir, ms: 360 };
 }
@@ -390,13 +393,17 @@ function navClick(tgt) {
 }
 
 /* ---------- Annuler, rétablir ----------
-   Ce que l'on a fait sur la page à l'écran, dans l'ordre : chaque étape sait se défaire et se refaire. On repart de zéro en changeant de page ;
-   carried : les étapes qui suivent d'une page à l'autre (un entraînement supprimé ou copié depuis l'éditeur). */
-let steps = { past: [], next: [] }, carried = null;
+   Tout ce que l'on a fait dans l'app, dans l'ordre : chaque étape sait se défaire et se refaire, sur sa page (step.page), où l'on revient
+   pour voir ce qui change. page : null si l'étape change elle-même de page. fits : faux si un autre appareil a changé cela depuis. */
+let steps = { past: [], next: [] };
+let heading = null; // en route vers la page d'une étape : { dir, page }
+const pageNow = () => (onHome() ? 'home' : location.hash);
+const emptied = new Map(); // entraînements partis parce que vides : annuler ou rétablir peut les remplir de nouveau
 const STEPS_MAX = 100;
 let stepGroup = null; // plusieurs étapes qui n'en font qu'une
 function addStep(step) {
   if (stepGroup) { stepGroup.push(step); return; }
+  if (step.page === undefined) step.page = pageNow();
   steps.past.push(step);
   if (steps.past.length > STEPS_MAX) steps.past.shift();
   steps.next = [];
@@ -405,14 +412,31 @@ function addStep(step) {
 function asOneStep(act) {
   const all = stepGroup = [];
   try { act(); } finally { stepGroup = null; }
-  if (all.length) addStep(all.length === 1 ? all[0] : { undo() { [...all].reverse().forEach((x) => x.undo()); }, redo() { all.forEach((x) => x.redo()); } });
+  if (all.length) addStep(all.length === 1 ? all[0] : {
+    page: all[0].page,
+    fits: (dir, w) => { const x = all.at(dir < 0 ? -1 : 0); return !x.fits || x.fits(dir, w); },
+    undo() { [...all].reverse().forEach((x) => x.undo()); },
+    redo() { all.forEach((x) => x.redo()); },
+  });
 }
-function clearSteps() { steps = { past: [], next: [] }; updateSteps(); }
+function dropSteps(page) { steps = { past: steps.past.filter((x) => x.page !== page), next: steps.next.filter((x) => x.page !== page) }; updateSteps(); }
 function travel(dir) {
   const [from, to] = dir < 0 ? [steps.past, steps.next] : [steps.next, steps.past];
-  if (!from.length || pressing || gestureActive || selecting) return;
+  if (!from.length || heading || pressing || gestureActive || selecting) return;
   closeSwiped();
-  const step = from.pop();
+  const step = from.at(-1), id = step.page?.startsWith('#/edit/') && step.page.slice(7);
+  if (id) {
+    const w = workouts.find((x) => x.id === id) || emptied.get(id);
+    // supprimé ou changé sur un autre appareil : ses étapes ne valent plus rien, on passe à la suivante
+    if (!w || (step.fits && !step.fits(dir, w))) { dropSteps(step.page); travel(dir); return; }
+    if (!workouts.includes(w)) restoreWorkouts([[w, workouts.filter((x) => x.position < w.position).length]]);
+  }
+  if (step.page && step.page !== pageNow()) {
+    heading = { dir, page: step.page };
+    goTo(step.page === 'home' ? '#/' : step.page);
+    return; // la suite une fois la page affichée, voir route
+  }
+  from.pop();
   to.push(step);
   if (dir < 0) step.undo(); else step.redo();
   updateSteps();
@@ -477,6 +501,7 @@ document.addEventListener('keydown', (e) => {
 function dropIfEmpty(w) {
   if (!w || w._new || !workouts.includes(w) || location.hash === '#/edit/' + w.id) return;
   if (w.name.trim() || w.exercises.length) return;
+  emptied.set(w.id, w);
   dropWorkouts([w]);
 }
 
@@ -1001,16 +1026,17 @@ function copyWorkout(w, after = w, same = false) { // after : l'entraînement so
 }
 // Depuis l'éditeur : on revient à l'accueil, où la flèche « annuler » remet l'entraînement
 function deleteWorkout(w) {
-  carried = { past: [removeStep([w])], next: [] };
+  addStep({ ...removeStep([w]), page: 'home' });
   goTo('#/');
 }
 // Depuis l'éditeur, la copie s'ouvre ; l'annuler ramène à l'original
 function duplicateWorkout(w) {
   if (!workouts.includes(w)) return;
   const copy = copyWorkout(w), step = copyStep([copy]), { undo, redo } = step;
-  step.undo = () => { undo(); carried = { past: [], next: [step] }; if (workouts.includes(w)) goCopy(w, -1); else goTo('#/'); };
-  step.redo = () => { redo(); carried = { past: [step], next: [] }; goCopy(copy); };
-  carried = { past: [step], next: [] };
+  step.page = null;
+  step.undo = () => { undo(); if (workouts.includes(w)) goCopy(w, -1); else goTo('#/'); };
+  step.redo = () => { redo(); goCopy(copy); };
+  addStep(step);
   goCopy(copy);
 }
 
@@ -1049,6 +1075,9 @@ function defaultName() {
 let edited = { now: '' };
 const STEP_MERGE = 1000;
 const snapshot = (w) => JSON.stringify({ name: w.name, work: w.work, rest: w.rest, rounds: roundsOf(w), roundRest: roundRestOf(w), exercises: w.exercises });
+// le compte peut rendre les mêmes données dans un autre ordre
+const sortKeys = (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+const sameState = (a, b) => a === b || JSON.stringify(JSON.parse(a), sortKeys) === JSON.stringify(JSON.parse(b), sortKeys);
 // le réglage changé entre deux états : « work », « dur:id »… ; vide si c'est autre chose (ajout, suppression, ordre)
 function changedKey(a, b) {
   const keys = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
@@ -1072,7 +1101,12 @@ function recordEdit() {
     updateSteps();
     return;
   }
-  const step = { before: was, after: now, undo() { applyEdit(this.after, this.before); }, redo() { applyEdit(this.before, this.after); } };
+  const step = {
+    page: '#/edit/' + draft.id, before: was, after: now,
+    fits(dir, w) { return sameState(snapshot(w), dir < 0 ? this.after : this.before); },
+    undo() { applyEdit(this.after, this.before); },
+    redo() { applyEdit(this.before, this.after); },
+  };
   edited = { now, key, step, at: Date.now() };
   addStep(step);
 }
@@ -4210,7 +4244,9 @@ function refreshEditor(before) {
   if (!location.hash.startsWith('#/edit/')) return;
   if (!workouts.includes(draft)) { goTo('#/'); return; } // supprimé ailleurs
   if (JSON.stringify(toRow(draft)) === before) return;
-  if (snapshot(draft) !== edited.now) { edited = { now: snapshot(draft) }; clearSteps(); } // changé ailleurs : annuler déferait aussi cela
+  const now = snapshot(draft), changed = !sameState(now, edited.now);
+  if (now !== edited.now) edited = { now };
+  if (changed) dropSteps(location.hash); // changé ailleurs : annuler déferait aussi cela
   editorStale = true;
   redrawEditor();
 }
@@ -4593,6 +4629,7 @@ function clearDevice() {
   saveDeletes([]);
   closeAccount();
   steps = { past: [], next: [] };
+  emptied.clear();
   route();
 }
 
