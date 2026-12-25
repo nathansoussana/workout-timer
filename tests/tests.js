@@ -112,9 +112,73 @@ module.exports = {
     await a.wait(400);
     eq(await a.get(() => !!swiped), false);
   } },
-  'wide: in the history, the period stays in place when the list scrolls, also while it is pulled': { only: 'mouse', async run(a) {
+  'wide: in the history, both columns change as a single page': { only: 'mouse', async run(a) {
     await a.page.setViewportSize({ width: 1280, height: 800 });
-    await openSessions(a, Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, at: +new Date('2026-12-22T18:00:00') - i * 36e5 * 12, w: 'a', name: 'N' + i, secs: 600, user: null })));
+    await openSessions(a, Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, at: +new Date('2026-12-22T18:00:00') - i * 36e5 * 30, w: 'a', name: 'N' + i, secs: 600, user: null })));
+    await a.wait(400);
+    // les animations figées au même instant : ce que chaque colonne montre alors
+    const seen = (sel) => a.get(async (q) => {
+      document.querySelector(q).click();
+      const all = document.getAnimations(), parts = [...document.querySelectorAll('.s-sum, .s-list')], out = [];
+      all.forEach((x) => x.pause());
+      for (const ms of [0, 60, 150, 250]) {
+        all.forEach((x) => { x.currentTime = ms; });
+        const of = (ghost, sel) => { const e = parts.find((p) => !!p.closest('.s-ghost') === ghost && p.matches(sel)), s = getComputedStyle(e); return `${Math.round(new DOMMatrix(s.transform).m41)} ${(+s.opacity).toFixed(2)}`; };
+        out.push([of(false, '.s-sum'), of(false, '.s-list'), of(true, '.s-sum'), of(true, '.s-list')]);
+      }
+      const frames = [...document.querySelectorAll('.col')].every((c) => getComputedStyle(c).overflowX === 'visible');
+      all.forEach((x) => x.finish());
+      return { out, frames };
+    }, sel);
+    for (const sel of ['#app [data-go="-1"]', '#app [data-unit=year]', '#app [data-unit=week]']) {
+      const { out, frames } = await seen(sel);
+      ok(frames, 'nothing cuts it between the columns');
+      for (const [sum, list, oldSum, oldList] of out) { eq(list, sum, sel + ', the new ones'); eq(oldList, oldSum, sel + ', the old ones'); }
+      ok(new Set(out.map(String)).size > 2, 'it does move');
+      eq(out[0][0], sel.includes('go') ? '-28 0.00' : '0 0.00', 'a fade, that barely moves the way of the arrow');
+      await a.wait(500);
+      eq(await a.count('.s-ghost'), 0);
+    }
+    // au trackpad aussi
+    await a.tap('#app [data-unit=month]');
+    await a.wait(500);
+    const now = () => a.get(() => ['.s-sum', '.s-list'].map((q) => { const s = getComputedStyle(document.querySelector('#app ' + q)); return [Math.round(parseFloat(s.translate) || 0), +(+s.opacity).toFixed(1)].join(' '); }));
+    const month = () => a.text('.s-nav h2');
+    // un petit geste : la page suit un peu en pâlissant, puis revient
+    await trackpad(a, [10, 10, 10, 6]);
+    const [sum, list] = await now(), [x, opacity] = sum.split(' ').map(Number);
+    eq(list, sum, 'both columns');
+    ok(x > 4 && x < 28 && opacity < 1 && opacity >= .5, sum);
+    eq(await a.count('.s-ghost'), 0, 'no page next to it');
+    await a.wait(900);
+    eq((await now()).join(), '0 1,0 1');
+    eq(await month(), 'Décembre 2026');
+    // assez long : elle change sans attendre que les doigts se lèvent, une seule fois avec l'élan
+    await trackpad(a, [20, 20, 20, 20]);
+    eq(await month(), 'Novembre 2026', 'fingers still down');
+    await a.wait(900);
+    await a.tap('#app [data-go="1"]');
+    await a.wait(500);
+    await trackpad(a, [...FINGERS, 30, 60, 40, ...coast(60)]);
+    await a.wait(900);
+    eq(await month(), 'Novembre 2026', 'once per gesture');
+    eq((await now()).join(), '0 1,0 1');
+    eq(await a.count('.s-ghost'), 0);
+    eq(await a.get(() => gestureActive), false);
+    // de l'autre côté ; puis rien après décembre : elle résiste, sans pâlir
+    await trackpad(a, [-20, -20, -20, -20]);
+    await a.wait(900);
+    eq(await month(), 'Décembre 2026');
+    await trackpad(a, [-40, -40, -40, -40]);
+    const [hx, ho] = (await now())[0].split(' ').map(Number);
+    ok(hx < 0 && hx >= -24 && ho === 1, `${hx} ${ho}`);
+    await a.wait(900);
+    eq((await now()).join(), '0 1,0 1');
+    eq(await month(), 'Décembre 2026');
+  } },
+  'wide: in the history, the period stays in place when the list scrolls, also while it is pulled': { only: 'touch', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await openSessions(a, Array.from({ length: 40 }, (_, i) => ({ id: 'n' + i, at: +new Date('2026-12-22T18:00:00') - i * 36e5 * 30, w: 'a', name: 'N' + i, secs: 600, user: null })));
     await a.wait(400);
     const top = (sel) => a.get((x) => Math.round(document.querySelector(x).getBoundingClientRect().top), sel);
     await a.get(() => scrollTo(0, 500));
@@ -124,12 +188,25 @@ module.exports = {
     const [x, y] = await a.center('#app .s-sum');
     await a.down(x, y);
     for (let i = 1; i <= 6; i++) await a.move(x + i * 15, y);
-    eq(await top('.s-ghost .s-sum'), was, 'the one next to it is level with it');
-    for (let i = 6; i <= 20; i++) await a.move(x + i * 15, y);
+    // elle suit un peu le doigt en pâlissant, les deux colonnes ensemble, et ne change que quand il se lève
+    const look = () => a.get(() => ['.s-sum', '.s-list', '.s-nav h2 span'].map((q) => { const s = getComputedStyle(document.querySelector('#app ' + q)); return [Math.round(parseFloat(s.translate) || 0), +(+s.opacity).toFixed(1)].join(' '); }));
+    const [sum, list, title] = await look(), [dx, opacity] = sum.split(' ').map(Number);
+    eq([list, title].join(), [sum, sum].join(), 'all together');
+    ok(dx > 10 && dx <= 28 && opacity === .5, sum);
+    eq(await top('#app .s-sum'), was, 'level');
+    eq([await a.text('.s-nav h2'), await a.count('.s-ghost')].join(), 'Décembre 2026,0');
+    // revenu : rien ne change
+    for (let i = 6; i >= 0; i--) await a.move(x + i * 15, y);
+    await a.up();
+    await a.wait(600);
+    eq([await a.text('.s-nav h2'), ...await look()].join(), 'Décembre 2026,0 1,0 1,0 1');
+    await a.down(x, y);
+    for (let i = 1; i <= 10; i++) await a.move(x + i * 15, y);
     await a.up();
     await a.wait(800);
     eq(await a.count('.s-ghost'), 0);
-    eq(await a.text('.s-nav h2'), 'Novembre 2026');
+    eq([await a.text('.s-nav h2'), ...await look()].join(), 'Novembre 2026,0 1,0 1,0 1');
+    eq(await a.get(() => gestureActive), false);
   } },
   'new workout: the hint for its name fits on a phone, in every language': { only: 'mouse', async run(a) {
     await a.open({ edit: false });
@@ -4219,6 +4296,31 @@ module.exports = {
     const idx = await a.get(() => P.idx);
     await a.key('Control+z');
     eq(await a.get(() => P.idx), idx, 'too late');
+  } },
+  'session: during a pause, the button to go back stays, even through the end screen': { async run(a) {
+    await a.open({ workouts: [workout({ exercises: [ex('Squats'), ex('Burpees')] })] }); // préparation, Squats, repos, Burpees
+    await a.tap('#launch');
+    await a.get(() => { goSeg(1, performance.now()); P.segStart -= 25e3; });
+    await a.tap('[data-pp]');
+    const label = () => a.get(() => (P.el.classList.contains('can-back') ? P.el.querySelector('.p-back').textContent : '')), last = 'Revenir à Squats0:15';
+    for (let i = 0; i < 2; i++) await a.tap('[data-next]');
+    eq(await label(), last);
+    for (const undo of [() => a.tap('[data-unfinish]'), () => a.key('Control+z')]) {
+      await a.tap('[data-next]');
+      eq(await a.get(() => P.done), true);
+      await a.wait(500);
+      await undo();
+      eq(await a.get(() => P.paused && !P.done), true);
+      eq(await label(), last, 'still paused, still there');
+    }
+    await a.key('Control+z');
+    eq(await a.get(() => `${P.idx} ${Math.round((P.pausedAt - P.segStart) / 1000)}`), '1 25');
+    // la dernière étape seule passée : « Reprendre » y ramène déjà, rien d'autre à proposer
+    await a.get(() => { goSeg(3, performance.now()); P.segStart -= 5e3; });
+    await a.tap('[data-next]');
+    await a.wait(500);
+    await a.tap('[data-unfinish]');
+    eq(await label(), '');
   } },
   'session: next pressed by mistake on the last step can be undone from the end screen': { async run(a) {
     await a.open();

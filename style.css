@@ -255,7 +255,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .btn:active { transform: scale(0.97); }
 
 /* ---------- Historique ---------- */
-/* une période qui glisse reste dans la colonne, même sur un grand écran */
+/* une période qui glisse reste dans la page, même sur un grand écran */
 .sessions { overflow-x: clip; padding-bottom: max(32px, env(safe-area-inset-bottom) + 16px); } /* rien n'est posé en bas de cette page */
 .seg-ctl { display: flex; gap: 24px; border-bottom: 1px solid var(--line); }
 .seg-ctl button { height: 44px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 17px; color: var(--muted); }
@@ -911,6 +911,9 @@ button.s-row { position: relative; }
   .col-l #launch { min-width: 190px; }
   .col-l .rounds-row { margin-bottom: 0; }
   .col-r .section-title { margin-top: 10px; margin-bottom: 12px; }
+  /* une période qui change avance un peu, d'un bloc : rien ne la coupe entre les colonnes. Une séance balayée reste dans la liste */
+  .sessions .col-r { overflow-x: visible; }
+  .sessions .s-list { overflow-x: clip; }
   .sessions .col-r { padding-top: calc(36px * 1.1 + 59px); } /* la liste commence au trait des onglets */
   .has-cols .select-head .bar { max-width: 1062px; }
   /* Modifier : les boutons sous la liste, à la place du champ d'ajout ; ils restent à l'écran si elle est longue */

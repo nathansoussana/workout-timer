@@ -2765,10 +2765,10 @@ const colTop = () => $('.col-l', app)?.getBoundingClientRect().top;
 const clearGhosts = () => document.querySelectorAll('.s-ghost').forEach((g) => g.remove());
 // l'ancienne page, prise telle qu'elle est à l'écran (sous le doigt, ou en plein mouvement) avant d'être remplacée
 function keepOldPeriod() {
-  const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate } = getComputedStyle($('.s-sum', page));
-  return { page, box, top: colTop(), x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
+  const page = $('.sessions', app), box = page.getBoundingClientRect(), { transform, translate, opacity } = getComputedStyle($('.s-sum', page));
+  return { page, box, opacity: +opacity, top: colTop(), x: new DOMMatrix(transform).m41 + (parseFloat(translate) || 0) };
 }
-function leavePeriod({ page, box, top }, dx, { ms, ease, path, glided, at: elapsed = 0 }) {
+function leavePeriod({ page, box, top }, dx, { ms, ease, path, glided, frames, at: elapsed = 0 }) {
   clearGhosts();
   if (calmMotion() || path?.length === 1) return; // déjà arrivée
   const ghost = ghostPage(page, box, top);
@@ -2777,15 +2777,26 @@ function leavePeriod({ page, box, top }, dx, { ms, ease, path, glided, at: elaps
     for (const el of parts) el.style.translate = '';
     glide(parts, path.map((x) => x - dx), () => ghost.remove()); // retirée dès qu'elle est sortie : remise à sa place, elle couvrirait la nouvelle
   } else for (const el of periodParts(page)) {
-    if (!dx && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
+    if (!dx && !WIDE.matches && el.matches('.s-list, .s-none')) { el.style.visibility = 'hidden'; continue; } // la nouvelle liste glisse à sa place
     el.style.translate = '';
-    el.animate(dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ease, fill: 'forwards' }).currentTime = elapsed;
+    el.animate(frames || (dx ? path.map((x) => at(x - dx)) : [{ opacity: 1 }, { opacity: 0 }]), { duration: ms, easing: ease, fill: 'forwards' }).currentTime = elapsed;
   }
   setTimeout(() => ghost.remove(), ms - elapsed);
+}
+// sur deux colonnes, quel que soit le geste : la page est large, elle ne la traverse pas. Elle change en un fondu, d'un bloc,
+// en avançant à peine dans le sens de la flèche (side 1 : période d'après)
+const NUDGE = 28; // en px
+function fadePeriod(gone, side) {
+  leavePeriod(gone, 0, { ms: 130, ease: 'ease-out', frames: [{ ...at(gone.x), opacity: gone.opacity }, { ...at(gone.x - side * NUDGE), opacity: 0 }] });
+  for (const el of [...periodParts(), ...app.querySelectorAll('.s-note')]) {
+    // elle attend que l'ancienne soit presque partie : leurs textes ne se mélangent pas
+    el.animate([{ ...at(side * NUDGE), opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: calmMotion() ? 0 : 330, delay: calmMotion() ? 0 : 90, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards' });
+  }
 }
 function slideViz(old, bottom, gone) {
   const viz = $('.s-viz', app), end = $('.s-list, .s-none', app);
   const { x, box: { width } } = gone, dx = old.unit === drawn.unit ? Math.sign(drawn.from - old.from) * width : 0;
+  if (WIDE.matches && !handover) { fadePeriod(gone, Math.sign(dx)); return; }
   // path : le chemin de la nouvelle période ; l'ancienne fait le même, une largeur plus loin
   const motion = !dx ? { ms: 110, ease: 'ease-out' } : { ms: PERIOD_TIME, ease: PERIOD_EASE, path: [x + dx, 0] };
   if (dx && handover?.thrown) Object.assign(motion, handover.thrown); // la même animation, reprise où elle en est
@@ -3086,6 +3097,52 @@ function dragPeriod() {
   };
   return drag;
 }
+// au doigt et au trackpad, sur deux colonnes : la page suit un peu en pâlissant, puis change en fondu (fadePeriod) ; au doigt, quand il se
+// lève ; au trackpad, qui ne le dit pas, dès que le geste est assez long. Trop court, elle revient ; sans rien de ce côté, elle résiste et reste nette.
+function nudgePeriod() {
+  arrive();
+  const page = $('.sessions', app), parts = periodParts();
+  let goal = 0, soft = 0, then = 0, raf = 0, x = 0;
+  const arrow = (dx) => $(`[data-go="${dx > 0 ? -1 : 1}"]`, app), open = (dx) => arrow(dx)?.disabled === false;
+  gestureActive = true;
+  for (const el of parts) Object.assign(el.style, { willChange: `${PARTS_MOVE}, opacity`, transition: 'none' }); // sans le fondu des colonnes, qui aurait du retard
+  const place = () => {
+    const far = Math.abs(soft), can = open(soft);
+    x = Math.sign(soft) * (can ? NUDGE * (1 - Math.exp(-far / FAR)) : 24 * (1 - Math.exp(-far / 200)));
+    for (const el of parts) { el.style.translate = `${x}px`; el.style.opacity = can ? 1 - .5 * Math.min(1, far / FAR) : ''; }
+  };
+  const step = (now) => {
+    soft += (goal - soft) * (1 - Math.exp(-(then ? Math.min(50, now - then) : 16) / FOLLOW));
+    then = now;
+    if (Math.abs(goal - soft) < .3) soft = goal;
+    place();
+    raf = soft === goal ? 0 : requestAnimationFrame(step);
+    if (!raf) then = 0;
+  };
+  const drag = {
+    move(dx) { goal = soft = dx; place(); }, // au doigt : exactement avec lui
+    end(v, { cancel = false } = {}) { drag.settle(v, cancel && { x: 0, v: 0 }); },
+    width: Infinity, // elle ne va nulle part : rien à freiner
+    shown: () => x,
+    follow(dx) { goal = dx; raf ||= requestAnimationFrame(step); },
+    ready: () => Math.abs(goal) >= FAR && open(goal),
+    settle(v, lift) {
+      cancelAnimationFrame(raf);
+      gestureActive = false;
+      const from = lift || { x: goal, v }, side = Math.sign(from.x), far = Math.abs(from.x), speed = from.v * side;
+      if (page.isConnected && far && open(from.x) && speed > -FLICK && (far >= FAR || (far > 25 && speed > FLICK))) {
+        app.onclick({ target: arrow(from.x) }); // pas un vrai clic : ceux qui suivent un geste sont ignorés
+        document.activeElement?.blur?.();
+      } else for (const el of parts) {
+        const { translate, opacity } = getComputedStyle(el);
+        el.style.translate = el.style.opacity = el.style.willChange = el.style.transition = '';
+        play(el, [{ translate, opacity }, { translate: '0px', opacity: 1 }], 240, PERIOD_EASE);
+      }
+      catchUp();
+    },
+  };
+  return drag;
+}
 // toucher à autre chose pendant que la période arrive : la page est remplacée d'abord
 for (const type of ['pointermove', 'pointerdown', 'keydown', 'scroll', 'hashchange']) window.addEventListener(type, arrive, { capture: true, passive: true });
 const EDGE = 24; // bord de l'écran : réservé au geste de retour de l'iPhone
@@ -3096,7 +3153,7 @@ app.addEventListener('pointerdown', (e) => {
   const inside = e.target.getClientRects().length ? e.target.closest(zone)
     : [...$('.sessions', app).querySelectorAll(zone)].some((el) => { const { top, bottom } = el.getBoundingClientRect(); return e.clientY >= top && e.clientY <= bottom; });
   if (!inside || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
-  prepareNeighbours();
+  if (!WIDE.matches) prepareNeighbours();
   const x0 = e.clientX, y0 = e.clientY, speed = speedometer();
   let drag = null, grabbed = 0;
   const move = (ev) => {
@@ -3106,7 +3163,7 @@ app.addEventListener('pointerdown', (e) => {
       const dx = ev.clientX - x0, dy = Math.abs(ev.clientY - y0);
       if (Math.max(Math.abs(dx), dy) < 10) return;
       if (dy >= Math.abs(dx)) { stop(); return; }
-      drag = dragPeriod();
+      drag = WIDE.matches ? nudgePeriod() : dragPeriod();
       grabbed = x0 + Math.sign(dx) * 10; // elle part de sa place, sans sauter jusqu'au doigt
     }
     drag.move(ev.clientX - grabbed, true);
@@ -3177,7 +3234,7 @@ app.addEventListener('wheel', (e) => {
     if (v !== null) {
       const same = v * Math.sign(pan.low);
       if (pan.rising && same >= Math.abs(pan.low) * .8) pan.low = Math.abs(v) > Math.abs(pan.low) ? v : pan.low; // les doigts poussent encore
-      else if (now - pan.doneAt > 60 && Math.abs(v) > .3 && (same < 0 || same > Math.abs(pan.low) * 1.8)) endPan();
+      else if (now - pan.doneAt > (pan.turned ? 250 : 60) && Math.abs(v) > .3 && (same < 0 || same > Math.abs(pan.low) * 1.8)) endPan(); // turned : les doigts sont peut-être encore posés
       else if (same >= 0 && same < Math.abs(pan.low)) { pan.low = v || Math.sign(pan.low) * .01; pan.rising = false; }
     }
   }
@@ -3201,13 +3258,21 @@ app.addEventListener('wheel', (e) => {
     if (Math.max(Math.abs(pan.dx), Math.abs(pan.dy)) < 6) return;
     pan.axis = Math.abs(pan.dx) > Math.abs(pan.dy) ? 'x' : 'y';
     if (pan.axis === 'y') { if (pan.row) closeSwiped(); return; }
-    pan.drag = pan.row ? dragRow(pan.row) : dragPeriod();
+    pan.drag = pan.row ? dragRow(pan.row) : WIDE.matches ? nudgePeriod() : dragPeriod();
     pan.start = Math.sign(pan.dx) * 6; // comme au doigt : elle part de sa place, sans sauter
   }
   pan.x = pan.dx - pan.start;
   // là où le geste allait encore le plus vite : jusque-là, ce sont forcément les doigts, l'élan ne fait que ralentir
   if (Math.abs(dx) >= pan.top * .97) { pan.top = Math.max(pan.top, Math.abs(dx)); pan.peak = pan.x; }
   if (!pan.row) pan.drag.follow(pan.x);
+  if (pan.drag.ready?.()) { // elle change aussitôt ; la suite du geste ne compte plus
+    pan.v = v ?? pan.v;
+    pan.turned = true;
+    dropPan(pan.v, false, now);
+    clearTimeout(pan.timer);
+    pan.timer = setTimeout(endPan, PAN_QUIET);
+    return;
+  }
   if (pan.drag.far?.()) { clearTimeout(pan.timer); pan.timer = setTimeout(endPan, PAN_FAR); }
   if (v === null) { if (pan.row) followRow(); return; }
   const kept = pan.v ? v / pan.v : 0;
@@ -4113,11 +4178,14 @@ function skip(dir) {
     // ⏮ : redémarre la phase en cours, ou revient à la précédente si on vient de la commencer
     goSeg(elapsed > 2 || P.idx === 0 ? P.idx : P.idx - 1, now);
   }
-  // déjà au même endroit : rien à proposer
-  if (P.mark?.seg === P.segs[P.idx] && Math.abs(P.mark.el - (playNow(now) - P.segStart) / 1000) < 1) P.mark = null;
+  dropMarkHere(now);
   showMark();
   draw(now);
   saveProgress();
+}
+// déjà au même endroit : rien à proposer
+function dropMarkHere(now) {
+  if (P.mark?.seg === P.segs[P.idx] && Math.abs(P.mark.el - (playNow(now) - P.segStart) / 1000) < 1) P.mark = null;
 }
 function returnToMark() {
   const { seg, el } = P.mark, now = performance.now();
@@ -4139,14 +4207,15 @@ function showMark() {
 }
 // « Reprendre » sur l'écran de fin, quand c'est ⏭ sur la dernière étape qui a terminé la séance
 function unfinish() {
-  const now = performance.now(), { at, el, session } = P.ended;
+  const now = performance.now(), { at, el, session, mark } = P.ended;
   if (session) dropSession(session);
   P.ended = null;
   P.done = false;
   P.el.classList.remove('done');
   P.el.classList.toggle('paused', P.paused);
   $('.p-count', P.el).hidden = $('[data-unfinish]', P.el).hidden = true;
-  P.mark = null;
+  P.mark = mark; // toujours en pause : « Revenir à… » est encore là
+  dropMarkHere(now);
   showMark();
   for (const x of P.el.querySelectorAll('.p-top, .p-ctrl')) x.inert = false;
   // le temps passé sur l'écran de fin ne compte pas
@@ -4162,6 +4231,7 @@ function finish(now, skipped = null) { // skipped : les secondes déjà faites d
   if (!P.handedOff) clearProgress(P.w); // relayé : la séance appartient à l'autre appareil
   closeOverview();
   P.done = true;
+  const mark = P.paused ? P.mark : null;
   P.mark = null;
   showMark();
   P.el.classList.remove('warn', 'paused');
@@ -4178,7 +4248,7 @@ function finish(now, skipped = null) { // skipped : les secondes déjà faites d
   $('#p-stats', P.el).innerHTML =
     `${esc(P.w.name || t('workout'))}<br>${exMeta(P.w)} · ${fmtDur(active)}`;
   if (skipped !== null && !P.handedOff) {
-    P.ended = { at: now, el: skipped, session };
+    P.ended = { at: now, el: skipped, session, mark };
     $('[data-unfinish]', P.el).hidden = false;
   }
   P.el.classList.add('done');
