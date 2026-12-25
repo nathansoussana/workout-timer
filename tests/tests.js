@@ -2227,7 +2227,6 @@ module.exports = {
   } },
   'undo: every change of the editor can be undone and redone, one step for each setting': { async run(a) {
     await a.open();
-    await a.get(() => { steps = { past: [], next: [] }; updateSteps(); }); // sans la page ouverte
     const state = () => a.get(() => snapshot(draft)), lit = () => a.get(() => ['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled).join(''));
     eq(await lit(), '00');
     const states = [await state()], did = async (fn) => { await fn(); await a.wait(350); states.push(await state()); };
@@ -2321,121 +2320,53 @@ module.exports = {
     await a.get(() => deleteSession(document.querySelector('.s-item')));
     await a.wait(400);
     await go('#/');
-    // tout annuler : chaque page dans l'ordre, puis ce que l'on y a fait
-    await undo();
-    eq([await at(), (await a.get(() => mySessions())).length].join(), '#/sessions,0', 'first the page');
+    // tout annuler : chaque fois sur la page concernée
     await undo();
     eq([await at(), (await a.get(() => mySessions())).length, await a.count('.s-item')].join(), '#/sessions,1,1');
-    await undo();
-    eq([await at(), await work('b') > wb].join(), '#/edit/b,true');
     await undo();
     eq([await at(), await work('b')].join(), '#/edit/b,' + wb);
     eq(await a.get(() => document.querySelector('#val-work').textContent), await a.get(() => fmtSet(draft.work)));
     await undo();
-    eq([await at(), await order(a)].join(), 'home,a,b');
-    await undo();
     eq([await at(), await order(a), await a.count('.w-row')].join(), 'home,a,b,c,3');
     await undo();
-    eq([await at(), await work('a') > wa].join(), '#/edit/a,true');
-    await undo();
     eq([await at(), await work('a')].join(), '#/edit/a,' + wa);
-    await undo();
-    eq([await at(), await lit()].join(), 'home,01');
-    // tout rétablir, par le même chemin
-    const seen = [];
-    while ((await lit())[1] === '1') { await redo(); seen.push([await at(), await work('a') > wa, (await order(a)).length === 5 ? 3 : 2, await work('b') > wb, (await a.get(() => mySessions())).length].join()); }
-    assert.deepStrictEqual(seen, [
-      '#/edit/a,false,3,false,1', '#/edit/a,true,3,false,1', 'home,true,3,false,1', 'home,true,2,false,1', '#/edit/b,true,2,false,1',
-      '#/edit/b,true,2,true,1', '#/sessions,true,2,true,1', '#/sessions,true,2,true,0', 'home,true,2,true,0']);
+    eq(await lit(), '01');
+    // tout rétablir
+    await redo();
+    ok(await work('a') > wa);
+    await redo();
+    eq([await at(), await order(a)].join(), 'home,a,b');
+    await redo();
+    eq(await at(), '#/edit/b');
+    ok(await work('b') > wb);
+    await redo();
+    eq([await at(), (await a.get(() => mySessions())).length].join(), '#/sessions,0');
     eq(await lit(), '10');
   } },
-  'undo: like a browser, opened pages count, each found where it was': { async run(a) {
-    const tall = (id, position) => workout({ id, name: id, position, exercises: Array.from({ length: 20 }, (_, i) => ex(id + i)) });
-    await a.open({ workouts: [tall('a', 1), tall('b', 2)], edit: false });
-    const at = () => a.get(() => (onHome() ? 'home' : location.hash.replace('#/edit/', '')) + ' ' + ['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled).join(''));
-    const tap = async (sel) => { await a.tap(sel); await a.wait(400); return at(); };
-    const UNDO = '[data-undo]', REDO = '[data-redo]';
-    eq(await at(), 'home 00');
-    eq(await tap(card(1) + ' h2'), 'a 10');
-    await a.get(() => window.scrollTo(0, 300));
-    eq(await tap('[data-back]'), 'home 10');
-    eq(await tap(UNDO), 'a 11');
-    eq(await a.get(() => Math.round(window.scrollY)), 300);
-    eq(await tap(UNDO), 'home 01');
-    eq(await tap(REDO), 'a 11');
-    eq(await a.get(() => Math.round(window.scrollY)), 300);
-    // une autre page fait oublier les suivantes
-    await a.get(() => goTo('#/sessions'));
-    await a.wait(400);
-    eq(await at(), '#/sessions 10');
-    eq(await tap(UNDO), 'a 11');
-    eq(await tap(UNDO), 'home 01');
-    eq(await tap(card(2) + ' h2'), 'b 10');
-    // le retour et le suivant du navigateur font le même chemin
-    await a.page.goBack();
-    await a.wait(400);
-    eq(await at(), 'home 01');
-    await a.page.goForward();
-    await a.wait(400);
-    eq(await at(), 'b 10');
-    // mais une modification annulée n'est jamais perdue en changeant de page
-    await a.get(() => window.scrollTo(0, 0));
-    await a.tap(PLUS);
-    eq(await tap(UNDO), 'b 11');
-    eq(await tap('[data-back]'), 'home 11');
-    eq(await tap(REDO), 'b 10');
-    eq((await a.draft()).work, 45);
-    await tap(UNDO);
-    eq((await a.draft()).work, 40);
-    eq(await tap(UNDO), 'home 11');
-    eq(await tap(UNDO), 'b 11');
-  } },
-  'undo: a workout deleted from its page comes back, then opens; one deleted elsewhere is skipped': { async run(a) {
+  'undo: only changes count, not the pages opened: each tap undoes one, on its page': { async run(a) {
     await a.open({ workouts: two, edit: false });
-    const undo = async () => { await a.tap('[data-undo]'); await a.wait(400); return a.get(() => pageNow() + ' ' + workouts.map((w) => w.id)); };
-    await a.tap(card(1) + ' h2');
-    await a.wait(300);
-    await dots(a, 'Supprimer l’entraînement');
-    await a.wait(300);
-    eq(await undo(), 'home a,b');
-    eq(await undo(), '#/edit/a a,b');
-    eq(await undo(), 'home a,b');
-    for (let i = 0; i < 3; i++) { await a.tap('[data-redo]'); await a.wait(400); }
-    eq(await a.get(() => pageNow() + ' ' + workouts.map((w) => w.id)), 'home b');
-    await undo();
-    await a.get(() => { workouts = workouts.filter((w) => w.id !== 'a'); renderHome(); });
-    await undo();
-    eq(await a.get(() => [pageNow(), steps.past.length, document.querySelector('[data-undo]').disabled].join()), 'home,0,true');
+    const at = () => a.get(() => [pageNow(), workouts.find((w) => w.id === 'a').work, ...['undo', 'redo'].map((k) => +!document.querySelector(`[data-${k}]`).disabled)].join());
+    const go = async (h) => { await a.get((x) => goTo(x), h); await a.wait(400); }, tap = async (k) => { await a.tap(`[data-${k}]`); await a.wait(450); return at(); };
+    await go('#/edit/b');
+    await go('#/');
+    eq(await at(), 'home,40,0,0', 'nothing changed, nothing to undo');
+    await go('#/edit/a');
+    await a.tap(PLUS);
+    for (const h of ['#/', '#/edit/b', '#/sessions']) await go(h);
+    eq(await tap('undo'), '#/edit/a,40,0,1');
+    for (const h of ['#/', '#/edit/b']) await go(h);
+    eq(await tap('redo'), '#/edit/a,45,1,0', 'going elsewhere does not forget it');
   } },
   'undo: an exercise typed but not added yet is not lost by changing page': { async run(a) {
     await a.open({ workouts: two, edit: false });
-    await a.tap(card(1) + ' h2');
-    await a.wait(300);
+    await a.get(() => homeActions.copy(new Set(['b'])));
+    await a.get(() => goTo('#/edit/a'));
+    await a.wait(400);
     await a.page.fill('#add-input', 'Gainage');
     await a.tap('[data-undo]');
-    eq([await a.get(() => location.hash), await exNames(a)].join(), '#/edit/a,Squats,P,Burpees');
+    eq([await a.get(() => location.hash), await exNames(a), (await a.saved()).length].join(), '#/edit/a,Squats,P,Burpees,3');
     await a.tap('[data-redo]');
     eq(await exNames(a), 'Squats,P,Burpees,Gainage');
-  } },
-  'undo: with the keyboard, back on the home page, the card is framed; a new workout keeps its place': { only: 'mouse', async run(a) {
-    await a.open({ workouts: two, edit: false });
-    await a.key('ArrowDown');
-    await a.key('ArrowDown');
-    await a.key('Enter');
-    await a.wait(400);
-    await a.key('Control+z');
-    await a.wait(400);
-    eq(await a.get(() => pageNow() + document.activeElement.closest('.w-row')?.dataset.id), 'homeb');
-    await a.key('n');
-    await a.wait(400);
-    await a.type('Dos');
-    await a.key('Enter');
-    const { id } = await a.draft();
-    await a.get(() => document.activeElement.blur());
-    for (let i = 0; i < 2; i++) { await a.key('Control+z'); await a.wait(400); }
-    eq(await a.get(() => pageNow() + workouts.length), 'home2');
-    for (let i = 0; i < 2; i++) { await a.key('Control+Shift+z'); await a.wait(400); }
-    eq(await a.get(() => location.hash + document.querySelector('#w-name').value), '#/edit/' + id + 'Dos');
   } },
   'undo: a new workout undone to nothing can come back, even from another page': { async run(a) {
     await a.open({ workouts: two, edit: false });
@@ -2475,12 +2406,12 @@ module.exports = {
     for (const id of ['a', 'b']) { await go('#/edit/' + id); await a.tap(PLUS); }
     await go('#/');
     await a.get(() => { workouts.find((w) => w.id === 'b').rest = 95; workouts = workouts.filter((w) => w.id !== 'a'); renderHome(); });
-    // la page de « b », où l'on était ; son réglage, changé ailleurs, est passé, comme tout ce qui concerne « a »
-    for (let i = 0; i < 3; i++) { await a.tap('[data-undo]'); await a.wait(450); }
+    await a.tap('[data-undo]');
+    await a.wait(450);
     eq(await a.get(() => onHome()), true);
     const b = await a.get(() => workouts.find((w) => w.id === 'b'));
     eq(b.rest, 95);
-    eq(await a.get(() => steps.past.length + ' ' + steps.next.filter((x) => !x.to).length), '0 1', 'on to the move made before');
+    eq(await a.get(() => steps.past.length + ' ' + steps.next.length), '0 1', 'on to the move made before');
     ok(moved.startsWith('b,a'));
   } },
   'undo: with the keyboard, but not while typing': { only: 'mouse', async run(a) {
@@ -2507,15 +2438,6 @@ module.exports = {
     await a.page.focus('[data-undo]');
     await a.key('Enter');
     await a.key('Enter');
-    eq(await a.get(() => location.hash), '#/edit/a');
-    eq(await a.get(() => document.activeElement.matches('[data-undo]')), true);
-    await a.key('Enter'); // la page ouverte
-    await a.wait(400);
-    eq(await a.get(() => onHome()), true);
-    eq(await a.get(() => document.activeElement.matches('[data-redo]')), true);
-    await a.key('Enter');
-    await a.wait(400);
-    eq(await a.get(() => location.hash), '#/edit/a');
     eq(await a.get(() => document.activeElement.matches('[data-redo]')), true);
     // rien quand un menu ou le mode Modifier est ouvert
     await a.key('Enter');
