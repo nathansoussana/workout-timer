@@ -131,6 +131,24 @@ module.exports = {
     eq(await a.count('.s-ghost'), 0);
     eq(await a.text('.s-nav h2'), 'Novembre 2026');
   } },
+  'new workout: the hint for its name fits on a phone, in every language': { only: 'mouse', async run(a) {
+    await a.open({ edit: false });
+    for (const width of [320, 390]) {
+      await a.page.setViewportSize({ width, height: 700 });
+      for (const lang of await a.get(() => Object.keys(STRINGS))) {
+        const [need, has] = await a.get((l) => {
+          const el = document.querySelector('.page-title'), s = document.createElement('span');
+          s.textContent = STRINGS[l].workoutName;
+          s.style.cssText = 'position: absolute; white-space: nowrap; font-size: min(1em, 7.4vw)';
+          el.append(s);
+          const w = s.offsetWidth;
+          s.remove();
+          return [w, el.offsetWidth];
+        }, lang);
+        ok(need <= has, [lang, width, need, has].join());
+      }
+    }
+  } },
   'home: the empty list sits between the title and the middle of the page': { async run(a) {
     await a.open({ workouts: [], edit: false });
     const r = await a.get(() => { const e = document.querySelector('.empty'), text = document.createRange(); text.selectNodeContents(e); const b = text.getBoundingClientRect(); return [document.querySelector('.page-title').getBoundingClientRect().bottom, b.top + b.height / 2, innerHeight / 2]; });

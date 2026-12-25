@@ -317,7 +317,7 @@ button.s-row { position: relative; }
   transition: border-color .15s;
 }
 .name-input:focus { border-color: var(--field); }
-.name-input::placeholder { color: var(--faint); }
+.name-input::placeholder { color: var(--faint); font-size: min(1em, 7.4vw); }
 
 .steppers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 9vw, 58px); padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 /* Tours : une ligne discrète sous Effort / Repos */
