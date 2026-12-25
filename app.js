@@ -463,7 +463,7 @@ function showChanged(what, then) {
   })();
 }
 function lightUp(el) {
-  const tint = { backgroundColor: 'color-mix(in srgb, var(--rest) 32%, var(--bg))' };
+  const tint = { backgroundColor: 'color-mix(in srgb, var(--rest) 32%, var(--card))' };
   ($('.swipe-face', el) || el).animate([tint, { ...tint, offset: .35 }, {}], { duration: 1100, easing: 'ease-out' });
 }
 function dropSteps(page) { steps = { past: steps.past.filter((x) => x.page !== page), next: steps.next.filter((x) => x.page !== page) }; updateSteps(); }
@@ -2630,7 +2630,7 @@ function showDay(day) {
   const ids = mySessions().filter((s) => new Date(s.at).toDateString() === day).map((s) => s.id);
   const rows = [...document.querySelectorAll('.s-item')].filter((r) => ids.includes(r.dataset.id));
   rows[0]?.scrollIntoView({ block: 'center', behavior: calmMotion() ? 'auto' : 'smooth' });
-  const tint = 'color-mix(in srgb, var(--work) 28%, var(--bg))';
+  const tint = 'color-mix(in srgb, var(--work) 28%, var(--card))';
   for (const r of rows) $('.s-row', r).animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: .5 }, {}], { duration: 1400, easing: 'ease-out' });
 }
 // tout ce qui appartient à la période, et bouge donc ensemble ; les flèches et le choix semaine/mois/année restent en place
@@ -3307,7 +3307,7 @@ document.addEventListener('visibilitychange', () => {
    Chrono plein écran
    ========================================================= */
 let P = null;
-const R = 97, C = 2 * Math.PI * R;
+const R = 95, C = 2 * Math.PI * R;
 
 function buildSegments(w) {
   return [{ type: 'prep', dur: PREP }, ...plan(w)];
@@ -3409,8 +3409,8 @@ function startWorkout(w, { enter = true } = {}) {
       </div>
       <div class="ring-wrap">
         <svg viewBox="0 0 200 200">
-          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="4"/>
-          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="4" stroke-linecap="round"
+          <circle class="track" cx="100" cy="100" r="${R}" fill="none" stroke-width="9"/>
+          <circle class="prog" id="p-ring" cx="100" cy="100" r="${R}" fill="none" stroke-width="9" stroke-linecap="round"
             stroke-dasharray="${C}" stroke-dashoffset="0"/>
         </svg>
         <div class="p-time" id="p-time"></div>
@@ -4101,6 +4101,7 @@ function unfinish() {
   P.ended = null;
   P.done = false;
   P.el.classList.remove('done');
+  $('.confetti', P.el)?.remove();
   P.el.classList.toggle('paused', P.paused);
   $('.p-count', P.el).hidden = $('[data-unfinish]', P.el).hidden = true;
   P.mark = null;
@@ -4113,6 +4114,19 @@ function unfinish() {
   requestWakeLock();
   draw(now);
   saveProgress();
+}
+
+// une pluie de petits papiers derrière « Bravo ! », une seule fois ; rien si les animations sont réduites
+const CONFETTI = ['#22c55e', '#3b82f6', '#f59e0b', '#f97316', '#a78bfa'];
+function throwConfetti() {
+  $('.confetti', P.el)?.remove();
+  if (calmMotion()) return;
+  const el = document.createElement('div'), some = (a, b) => a + Math.random() * (b - a);
+  el.className = 'confetti';
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = Array.from({ length: 60 }, (_, i) => `<i style="--x:${some(0, 98).toFixed(1)}%;--k:${CONFETTI[i % CONFETTI.length]};--d:${some(2.2, 3.8).toFixed(2)}s;--w:${some(0, .9).toFixed(2)}s;--sway:${some(-60, 60).toFixed(0)}px;--turn:${some(360, 1080).toFixed(0)}deg"></i>`).join('');
+  $('.p-end', P.el).prepend(el);
+  setTimeout(() => el.remove(), 5000);
 }
 
 function finish(now, skipped = null) { // skipped : les secondes déjà faites de la dernière étape, passée avec ⏭
@@ -4139,6 +4153,7 @@ function finish(now, skipped = null) { // skipped : les secondes déjà faites d
     $('[data-unfinish]', P.el).hidden = false;
   }
   P.el.classList.add('done');
+  throwConfetti();
   // les boutons du chrono sont derrière : le clavier ne s'y arrête plus
   if (document.activeElement?.closest?.('.p-top, .p-ctrl')) document.activeElement.blur();
   for (const el of P.el.querySelectorAll('.p-top, .p-ctrl')) el.inert = true;
