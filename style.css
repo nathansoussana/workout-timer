@@ -325,6 +325,7 @@ button.s-row { position: relative; }
   color: inherit; background: transparent; outline: 0; border-radius: 0;
   transition: border-color .15s;
 }
+.name-box.long > .name-input, .name-box.long::after { font-size: min(28px, 7.6vw); line-height: 1.15; }
 .name-input:focus { border-color: var(--field); }
 .name-input::placeholder { white-space: nowrap; color: var(--faint); font-size: min(1em, 7.4vw); }
 
