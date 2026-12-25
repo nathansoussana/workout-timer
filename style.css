@@ -559,7 +559,7 @@ button.s-row { position: relative; }
   overflow: hidden;
   --c: var(--prep);
 }
-/* le halo : la couleur de l'étape éclaire le fond, et passe en douceur à la suivante ; en pause, il s'éteint */
+/* le halo : la couleur de l'étape éclaire le fond, et passe en douceur à la suivante */
 @property --halo { syntax: '<color>'; inherits: false; initial-value: transparent; }
 .player::before {
   content: ''; position: absolute; inset: -20%; pointer-events: none; --halo: var(--c);
@@ -567,7 +567,6 @@ button.s-row { position: relative; }
   transition: --halo .5s, opacity .3s;
 }
 .player.warn::before { --halo: var(--warn); opacity: calc(var(--glow) * 1.5); }
-.player.paused::before { opacity: 0; }
 /* ouverture et fermeture : un fondu très court */
 .player.enter { animation: fade-in .18s ease-out; }
 .player.closing { pointer-events: none; animation: player-out .18s ease-in forwards; }
@@ -581,7 +580,7 @@ button.s-row { position: relative; }
 
 .p-main {
   flex: 1; width: 100%; min-height: 0; overflow: hidden;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh;
+  display: flex; flex-direction: column; align-items: center;
   /* tailles uniques pour toutes les phases (effort, repos, pause, préparation) */
   --name-size: clamp(30px, 10vw, 48px);
   --next-size: clamp(17px, 4.8vw, 21px);
@@ -590,7 +589,7 @@ button.s-row { position: relative; }
 .p-head {
   flex: none; width: 100%;
   height: calc(var(--name-size) * 1.1 * 2 + var(--next-size) * 1.4 + 8px);
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 3vh;
 }
 .p-name {
   font-size: var(--name-size); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;
@@ -612,8 +611,8 @@ button.s-row { position: relative; }
 .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring-wrap .track { stroke: var(--ring-track); }
 .ring-wrap .prog { stroke: var(--c); transition: stroke .3s; }
-/* en pause : l'anneau et le chiffre se grisent ; ⏮ et ⏭ y changent l'étape d'un coup, sans fondu de couleur */
-.player.paused .ring-wrap .prog { stroke: var(--muted); transition: none; }
+/* en pause : mêmes couleurs ; ⏮ et ⏭ y changent l'étape d'un coup, sans fondu de couleur */
+.player.paused .ring-wrap .prog, .player.paused::before { transition: none; }
 .player.warn .ring-wrap .prog { stroke: var(--warn); }
 .p-time {
   position: absolute; inset: 0; display: grid; place-items: center;
@@ -622,7 +621,6 @@ button.s-row { position: relative; }
   padding-right: .05em; /* l'espacement serré s'applique aussi après le dernier chiffre et décalait le nombre à droite */
 }
 .player.warn .p-time { color: var(--warn); }
-.player.paused .p-time { color: var(--muted); }
 .p-time[data-len="4"] { font-size: min(27vw, 14vh, 154px); }
 .p-time[data-len="5"] { font-size: min(21vw, 11vh, 120px); }
 .p-time.pulse { animation: pulse .9s cubic-bezier(.2,.8,.2,1); }
@@ -653,16 +651,20 @@ button.s-row { position: relative; }
 .p-ctrl .pp { width: 80px; height: 80px; background: var(--text); color: var(--bg); }
 .p-ctrl .pp .ico { width: 30px; height: 30px; }
 
-.p-state {
-  position: absolute; left: 0; right: 0; top: calc(100% + 1.2vh); text-align: center; font-size: clamp(15px, 4.4vw, 19px); line-height: 1.3; font-weight: 600; /* sous le cercle */
-  opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
-}
-.player.paused .p-state { opacity: 1; visibility: visible; }
-/* après ⏮ ou ⏭ : de quoi revenir où l'on était ; sa place est gardée, rien ne bouge. Le nom se coupe, jamais le temps */
+/* en pause : le nom et le cercle se floutent ; les boutons et la barre restent nets */
+.p-head, .ring-wrap { transition: filter .2s; }
+.player.paused .p-head, .player.paused .ring-wrap { filter: blur(3px); will-change: filter; } /* will-change : flou calculé par la puce graphique */
+/* après ⏮ ou ⏭ : de quoi revenir où l'on était, au milieu entre le cercle et la barre. Sa place est gardée, rien ne bouge.
+   Un fond et une flèche : on voit que c'est un bouton. Le nom se coupe, jamais le temps */
+.p-main::before { content: ''; flex: 1 1 0; }
+.p-under { flex: 1 1 48px; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
 .p-back {
-  flex: none; display: flex; align-items: center; gap: 8px; max-width: min(100%, 440px); height: 48px; padding: 0 14px; border-radius: 14px; white-space: nowrap; font-size: 16px;
-  opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s, background-color .15s;
+  display: flex; align-items: center; gap: 8px; max-width: min(100%, 440px); height: 40px; padding: 0 18px 0 14px; border-radius: 20px; white-space: nowrap; font-size: 16px;
+  position: relative; background: color-mix(in srgb, var(--text) 9%, transparent);
+  opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s, background-color .15s, transform .12s;
 }
+.p-back::after { content: ''; position: absolute; inset: -4px; } /* un peu plus grand sous le doigt */
+.p-back .ico { flex: none; width: 18px; height: 18px; }
 .can-back .p-back { opacity: 1; visibility: visible; }
 .p-back b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .p-back i { font-style: normal; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -685,48 +687,41 @@ button.s-row { position: relative; }
 .p-end .actions .btn:not(.primary) { height: 46px; background: none; font-size: 16px; }
 .p-end .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 320px); }
 
-/* écrans peu hauts : l'anneau tient en entier, avec « En pause » dessous */
+/* écrans peu hauts : l'anneau tient en entier, avec « Revenir à… » dessous */
 @media (max-height: 700px) {
-  .p-main { padding-bottom: 18px; }
-  .p-state { top: calc(100% + 4px); font-size: 15px; }
   .ring-wrap { --ring: min(80vw, 40vh); width: var(--ring); }
   .p-time { font-size: calc(var(--ring) * .51); }
   .p-time[data-len="4"] { font-size: calc(var(--ring) * .335); }
   .p-time[data-len="5"] { font-size: calc(var(--ring) * .265); }
 }
-@media (orientation: portrait) and (max-height: 640px) { .ring-wrap { --ring: min(80vw, 35vh); } }
-@media (orientation: landscape) and (max-height: 700px) { .ring-wrap { --ring: min(42vh, 100vh - 408px); } }
+@media (orientation: landscape) and (max-height: 700px) { .ring-wrap { --ring: min(42vh, 100vh - 384px); } }
 
 /* Téléphone à l'horizontale : le texte à côté du cercle, au lieu d'au-dessus */
 @media (orientation: landscape) and (max-height: 500px) {
   .player { padding: 12px max(20px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(20px, env(safe-area-inset-left)); }
   .p-top { left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); }
   .player::before { background: radial-gradient(circle at 65% 40%, var(--halo), transparent 58%); } /* autour du cercle, à droite */
-  .p-main { flex-direction: row; overflow: visible; gap: 3vw; max-width: 760px; padding: 0 64px; --name-size: clamp(24px, 4.2vw, 38px); --next-size: clamp(15px, 2.2vw, 20px); }
-  /* le texte tout près du cercle, l'ensemble centré. Largeur minimale : d'une étape à l'autre, le cercle ne bouge que pour un nom plus long */
-  .p-head { flex: 0 1 auto; width: auto; min-width: 27vw; height: auto; justify-content: center; }
+  /* le texte tout près du cercle, l'ensemble centré ; « Revenir à… » au milieu entre le texte et la barre, sans compter dans la largeur */
+  .p-main {
+    display: grid; grid-template: minmax(0, 1fr) auto minmax(40px, 1fr) / minmax(0, auto) auto; justify-content: center; align-items: center;
+    overflow: visible; gap: 0 3vw; max-width: 760px; padding: 0 64px; --name-size: clamp(24px, 4.2vw, 38px); --next-size: clamp(15px, 2.2vw, 20px);
+  }
+  .p-main::before { display: none; }
+  /* largeur minimale : d'une étape à l'autre, le cercle ne bouge que pour un nom plus long */
+  .p-head { grid-area: 2 / 1; width: auto; min-width: 27vw; height: auto; margin: 0; }
+  .p-under { grid-area: 3 / 1; width: 0; min-width: 100%; height: 100%; }
+  .p-back { max-width: calc(100% + 24px); font-size: 15px; }
+  .ring-wrap { grid-area: 1 / 2 / -1 / 2; }
   .ring-wrap { --ring: min(36vw, 54vh); }
-  .p-progress { margin: 8px 0; }
+  .p-progress { margin: 0 0 8px; }
   .p-ctrl .icon-btn { width: 52px; height: 52px; }
   .p-ctrl .pp { width: 68px; height: 68px; }
-  /* sous le nom de l'étape, sans le déplacer : ne prend aucune hauteur (la marge annule l'espace de .p-head) */
-  .p-state { position: relative; top: 8px; width: 100%; height: 0; margin-top: -8px; font-size: 15px; }
-  /* dans la colonne du texte (l'app l'y déplace), mais tout en bas, bien séparé de lui ; ne pousse rien */
-  .p-head { position: relative; align-self: stretch; }
-  .p-back { position: absolute; z-index: 2; bottom: 0; left: 50%; translate: -50%; max-width: calc(100% + 24px); height: 44px; font-size: 15px; }
   .p-end { gap: 8px; padding: 16px 30px; }
   .p-end .trophy { display: none; }
   .p-end .actions { flex-direction: row-reverse; width: min(100%, 440px); }
   .p-end .actions .btn, .p-end .actions .btn:not(.primary) { flex: 1; height: 50px; }
   .sheet:not(.overview) { max-height: 100dvh; overflow-y: auto; }
 }
-/* les plus petits : « En pause » et « Revenir à… » tiennent sous le texte */
-@media (orientation: landscape) and (max-height: 340px) {
-  .p-main { padding-bottom: 22px; }
-  .p-back { bottom: -22px; }
-  .ring-wrap { --ring: min(36vw, 48vh); }
-}
-
 /* ---------- Compte ---------- */
 .acct-btn { position: relative; }
 /* aucun point quand tout va bien ; rouge : la synchronisation échoue */
@@ -957,11 +952,12 @@ button.s-row { position: relative; }
   .steps button { transition: opacity .2s, background-color .15s; }
   .hover-trash, .w-card .hover-trash, .ex-item .hover-trash, .s-item .hover-trash { transition: opacity .15s, background-color .15s, color .15s; }
 
-  .icon-btn:where(:not(:disabled, .hover-trash, .pp)):hover, .steps button:not(:disabled):hover, .play-btn:not(:disabled):hover, .add-pause:hover, .p-back:hover,
+  .icon-btn:where(:not(:disabled, .hover-trash, .pp)):hover, .steps button:not(:disabled):hover, .play-btn:not(:disabled):hover, .add-pause:hover,
   :is(.stepper, .rc-step, .add-row, .ex-time.open) button:not(:disabled, .ex-dur, [data-suggest]):hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .btn:where(:not(:disabled)):hover, .suggest button:hover, .swipe-dup:hover { background: color-mix(in srgb, var(--text) 6%, var(--card2)); }
   .btn.go:not(:disabled):hover { background: color-mix(in srgb, var(--text) 8%, var(--day)); }
   .btn.danger:not(:disabled):hover, .swipe-del:hover { background: color-mix(in srgb, var(--text) 8%, var(--danger)); }
+  .p-back:hover { background: color-mix(in srgb, var(--text) 15%, transparent); }
   .fab:hover, .btn.primary:not(:disabled):hover, .p-ctrl .pp:hover, .ov-back:hover { background: color-mix(in srgb, var(--bg) 10%, var(--text)); }
   /* la ligne survolée : un fond très léger, et ses icônes ; pendant un geste ou dans Modifier, rien */
   :is(.list, .ex-list, .s-list) > :not(.dragging, .open):hover > .swipe-face, button.s-row:hover { background: var(--hover); }

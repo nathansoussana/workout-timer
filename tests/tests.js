@@ -149,17 +149,17 @@ module.exports = {
       }
     }
   } },
-  'session: the glow has the color of the step, and goes out on pause': { async run(a) {
+  'session: the glow has the color of the step, and stays the same on pause': { async run(a) {
     await a.open({ edit: false });
     const glow = () => a.get(() => { const s = getComputedStyle(P.el, '::before'); return [s.getPropertyValue('--halo'), +s.opacity]; });
     const step = async (type) => { await a.get((x) => goSeg(P.segs.findIndex((s) => s.type === x), performance.now()), type); await a.wait(700); return glow(); };
     await a.get(() => startWorkout(workouts[0], { enter: false }));
-    const [work, seen] = await step('work'), [rest] = await step('rest');
+    const [work, seen] = await step('work'), [rest, lit] = await step('rest');
     ok(seen > .1, 'visible');
     ok(work !== rest, 'one color for each');
     await a.get(() => togglePause());
     await a.wait(500);
-    eq((await glow())[1], 0);
+    eq((await glow()).join(), [rest, lit].join());
   } },
   'home: the empty list sits between the title and the middle of the page': { async run(a) {
     await a.open({ workouts: [], edit: false });
@@ -2112,27 +2112,34 @@ module.exports = {
     for (const s of seen) ok(s.gap < 30 && s.off < 2 && !s.cut && !s.out, JSON.stringify(s));
     eq(new Set(seen.filter((s) => s.text.length < 12 && !s.next.includes('Fentes')).map((s) => s.ring)).size, 1, 'the ring stays in place');
   } },
-  'player: PAUSED is just under the ring (beside it, under the name, on a phone held sideways) and the way back is clear of everything, on every screen': { only: 'touch', async run(a) {
+  'player: paused blurs the name and the ring, and the way back is a sharp button in the middle, above the bar, on every screen': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout({ exercises: [ex('Fentes sautées alternées avec haltères'), ex('Planche latérale sur le côté gauche')] })] });
     await a.get(() => startWorkout(workouts[0]));
+    const blur = () => a.get(() => ['.p-head', '.ring-wrap', '.p-under', '.p-progress', '.p-ctrl'].map((s) => +(getComputedStyle(document.querySelector(s)).filter !== 'none')).join(''));
     for (const [width, height] of [[844, 390], [667, 375], [568, 320], [390, 844], [375, 667], [360, 640], [320, 568], [1280, 800], [1000, 600]]) {
       await a.page.setViewportSize({ width, height });
-      await a.get(() => { if (P.paused) togglePause(); goSeg(1, performance.now()); draw(performance.now()); });
-      await a.wait(100);
+      await a.get(() => { if (P.paused) togglePause(); P.mark = null; showMark(); goSeg(1, performance.now()); draw(performance.now()); });
+      await a.wait(300);
+      eq(await blur(), '00000', 'sharp while it runs');
+      const colors = () => a.get(() => [getComputedStyle(document.querySelector('#p-ring')).stroke, getComputedStyle(document.querySelector('.p-time')).color, getComputedStyle(P.el, '::before').opacity].join());
       const ring = () => a.get(() => { const r = document.querySelector('.ring-wrap').getBoundingClientRect(); return [r.x, r.y].map(Math.round).join(); });
-      await a.get(() => skip(1));
-      const before = await ring();
-      await a.get(() => { if (!P.paused) togglePause(); });
+      await a.get(() => { goSeg(2, performance.now()); draw(performance.now()); });
+      await a.wait(600);
+      const before = await ring(), running = await colors();
+      await a.get(() => { goSeg(1, performance.now()); draw(performance.now()); skip(1); togglePause(); });
       await a.wait(300);
       eq(await ring(), before, 'the ring stays in place');
+      eq(await blur(), '11000');
+      eq(await colors(), running, 'same colors while paused');
       const r = await a.get(() => {
-        const box = (s) => document.querySelector(s).getBoundingClientRect(), [g, st, b, m, bars, n] = ['.ring-wrap', '.p-state', '.p-back', '.p-main', '.p-bars', '.p-next'].map(box);
-        const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-        const side = innerWidth > innerHeight && innerHeight <= 500, line = document.createRange();
-        line.selectNodeContents(document.querySelector('.p-state'));
-        const text = line.getBoundingClientRect(), way = document.querySelector('.p-back b').getBoundingClientRect();
-        if (side) return { below: text.top >= n.bottom - 1 && text.top - n.bottom < 14, column: text.right < g.left, apart: way.top >= text.bottom - 2, back: b.bottom <= bars.top + 1 && b.left >= 0 && b.top >= n.bottom - 1 && !!hit?.closest('.p-back') };
-        return { under: st.top >= g.bottom, near: st.top - g.bottom < 14, whole: getComputedStyle(document.querySelector('.p-main')).overflow === 'visible' || st.bottom <= m.bottom + 1, clear: st.bottom <= bars.top, back: b.bottom <= bars.top + 1 && b.left >= 0 && b.right <= innerWidth && b.top >= n.bottom - 1 && !!hit?.closest('.p-back'), apart: document.querySelector('.p-back b').getBoundingClientRect().top >= st.bottom || b.right < st.left + st.width / 2 - 40 };
+        const box = (s) => document.querySelector(s).getBoundingClientRect(), [g, b, bars, n, h] = ['.ring-wrap', '.p-back', '.p-bars', '.p-next', '.p-head'].map(box);
+        const side = innerWidth > innerHeight && innerHeight <= 500, top = side ? n.bottom : g.bottom, mid = (r) => (r.left + r.right) / 2;
+        const hit = document.elementFromPoint(mid(b), b.y + b.height / 2);
+        return {
+          middle: Math.abs((b.top - top) - (bars.top - b.bottom)) < 3, clear: b.top >= top - 1 && b.bottom <= bars.top + 1, below: Math.abs(mid(b) - mid(side ? h : g)) < 2,
+          inside: b.left >= 0 && b.right <= (side ? g.left : innerWidth), whole: g.top >= 0 && g.bottom <= bars.top, tap: !!hit?.closest('.p-back'),
+          button: getComputedStyle(document.querySelector('.p-back')).backgroundColor !== 'rgba(0, 0, 0, 0)' && !!document.querySelector('.p-back .ico'),
+        };
       });
       eq(Object.entries(r).filter(([, v]) => !v).map(([k]) => k).join(), '', `${width} x ${height}`);
     }
@@ -4142,11 +4149,9 @@ module.exports = {
     eq(await at(), '2 rest 0');
     ok(await shown());
     eq(await a.text('.p-back'), 'Revenir à Squats0:15');
-    eq(await a.text('.p-state'), await a.get(() => t('paused')), 'the step is already visible behind');
     await a.tap('.p-back');
     eq(await at(), '1 work 25', 'after next');
     eq(await a.text('#p-time'), '15');
-    eq(await a.text('.p-state'), await a.get(() => t('paused')));
     await a.wait(300);
     eq(await shown(), false);
     await prev();

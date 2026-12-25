@@ -3352,13 +3352,6 @@ document.addEventListener('visibilitychange', () => {
    ========================================================= */
 let P = null;
 const R = 96, C = 2 * Math.PI * R;
-// « En pause » (sous le cercle) et « Revenir à… » (au-dessus de la barre) : sur un téléphone à l'horizontale, ils passent dans la colonne du texte
-const SIDEWAYS = matchMedia('(orientation: landscape) and (max-height: 500px)');
-function placeSide(el) {
-  const back = $('.p-back', el), state = $('.p-state', el);
-  if (SIDEWAYS.matches) $('.p-head', el).append(state, back); else { $('.ring-wrap', el).append(state); $('.p-main', el).after(back); }
-}
-SIDEWAYS.addEventListener('change', () => { if (P) placeSide(P.el); });
 
 function buildSegments(w) {
   return [{ type: 'prep', dur: PREP }, ...plan(w)];
@@ -3465,10 +3458,9 @@ function startWorkout(w, { enter = true } = {}) {
             stroke-dasharray="${C}" stroke-dashoffset="0"/>
         </svg>
         <div class="p-time" id="p-time"></div>
-        <span class="p-state" role="status">${t('paused')}</span>
       </div>
+      <div class="p-under"><button class="p-back" data-back-to inert></button></div>
     </div>
-    <button class="p-back" data-back-to inert></button>
     <div class="p-progress">
       <div class="p-bars" style="--gap: ${rounds.length > 10 ? 3 : 6}px">${rounds.map(() => `<div>${barSVG('p-bar', 0)}</div>`).join('')}</div>
       <div class="p-times" id="p-remaining"></div>
@@ -3489,7 +3481,6 @@ function startWorkout(w, { enter = true } = {}) {
         <button class="btn" data-restart>${t('restart')}</button>
       </div>
     </div>`;
-  placeSide(el);
   document.body.appendChild(el);
   document.body.style.overflow = 'hidden';
 
@@ -4144,7 +4135,7 @@ function showMark() {
   back.inert = !m;
   if (!m) return;
   const label = m.seg.type === 'work' ? t('backTo', { name: esc(m.seg.item.name) }) : t(m.seg.pause ? 'backToBreak' : 'backToRest');
-  back.innerHTML = `<b>${label}</b><i>${fmtClock(Math.max(1, Math.ceil(m.seg.dur - m.el - 1e-6)))}</i>`;
+  back.innerHTML = `${ICON.undo}<b>${label}</b><i>${fmtClock(Math.max(1, Math.ceil(m.seg.dur - m.el - 1e-6)))}</i>`;
 }
 // « Reprendre » sur l'écran de fin, quand c'est ⏭ sur la dernière étape qui a terminé la séance
 function unfinish() {
