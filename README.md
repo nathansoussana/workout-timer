@@ -11,9 +11,9 @@ A simple interval workout timer that runs in the browser and can be installed on
 - Everything works by touch, mouse, trackpad or keyboard
 - Full-screen timer with a progress ring, countdown beeps and vibration
 - Overview of the current session: past, current and upcoming exercises
-- History of finished sessions by week, month or year
+- Activity: finished sessions by week, month or year
 - Resume a session where you left off, even on another device
-- Optional account to sync workouts and history across devices; works offline and without an account
+- Optional account to sync workouts and activity across devices; works offline and without an account
 - English, French, German or Spanish; light, dark or system theme
 
 ## Install on a phone

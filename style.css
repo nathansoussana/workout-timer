@@ -143,7 +143,7 @@ svg { display: block; }
 .steps button:disabled { opacity: .3; }
 .steps button:not(:disabled):active { transform: scale(.9); }
 /* ce que l'on amène à l'écran (étape annulée, carte déplacée) ne se cache pas sous les barres */
-.w-row, .ex-row, .steppers, .stepper, .rounds-row, .rc-line, .add-row, .add-pause, .name-input, .s-item, button.s-row { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
+.w-row, .ex-row, .rounds-row, .rc-line, .add-row, .add-pause, .name-input, .s-item, button.s-row { scroll-margin: calc(env(safe-area-inset-top) + 84px) 0 calc(env(safe-area-inset-bottom) + 110px); }
 .bar .title-sm { font-size: 17px; font-weight: 600; flex: 1; text-align: center; color: var(--muted); }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%;
@@ -270,7 +270,7 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 .s-nav h2 { flex: 1; min-width: 0; overflow: hidden; font-size: 18px; font-weight: 600; text-align: center; } /* le titre qui glisse ne passe pas sur les flèches */
 .s-nav h2 span { display: inline-block; }
 .s-nav .icon-btn:disabled { opacity: .35; }
-.s-sum { /* période, totaux et calendrier : séparés par de l'espace, sans trait */ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 44px; }
+.s-sum { /* période, totaux et calendrier : séparés par de l'espace, sans trait */ display: grid; grid-template-columns: minmax(0, 1fr) minmax(50%, max-content); /* la moitié chacun, sauf un temps très long */ margin-bottom: 44px; }
 .s-sum b { display: block; white-space: nowrap; font-size: min(40px, 10.5vw); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .s-sum span { color: var(--muted); font-size: 15px; }
 .s-viz { margin-bottom: 20px; font-variant-numeric: tabular-nums; }
@@ -329,8 +329,7 @@ button.s-row { position: relative; }
 .name-input:focus { border-color: var(--field); }
 .name-input::placeholder { white-space: nowrap; color: var(--faint); font-size: min(1em, 7.4vw); }
 
-.steppers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 9vw, 58px); padding-bottom: 18px; border-bottom: 1px solid var(--line); }
-/* Tours : une ligne discrète sous Effort / Repos */
+/* Effort, Repos, Tours : une ligne chacun */
 .rounds-row { margin-bottom: 30px; }
 .rc-line { display: flex; align-items: center; gap: 10px; height: 58px; margin: 0 calc(-1 * var(--bleed)); padding: 0 1px 0 var(--bleed); position: relative; }
 .rc-line::after { content: ''; position: absolute; left: var(--bleed); right: var(--bleed); bottom: 0; height: 1px; background: var(--line); }
@@ -341,22 +340,10 @@ button.s-row { position: relative; }
 .rc-lbl { flex: 1; min-width: 0; font-size: 17px; }
 .rc-step { display: flex; align-items: center; flex: none; }
 /* même largeur sur les deux lignes : les − et + s'alignent en colonne */
-.rc-step span { width: 60px; text-align: center; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-step span { width: 60px; line-height: 44px; text-align: center; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-step button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
 .rc-step button:disabled { opacity: .35; }
 .rc-step button:active { transform: scale(0.9); }
-.stepper {
-  border-radius: 8px;
-}
-.stepper .lbl { font-size: 16px; font-weight: 600; color: var(--c); margin-bottom: 8px; }
-.stepper .row { display: flex; align-items: center; justify-content: space-between; margin: 0 -13px; }
-.stepper .val { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stepper button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
-.stepper button:active { transform: scale(0.9); }
-.stepper button:disabled { opacity: .35; }
-.stepper button:disabled:active { transform: none; }
-/* petits écrans : les deux réglages tiennent côte à côte */
-@media (max-width: 374px) { .stepper .val { font-size: 25px; } }
 
 .section-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
 .section-title h3 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
@@ -372,7 +359,9 @@ button.s-row { position: relative; }
 .ex-row.dragging:not(.dropped) .ex-item { box-shadow: var(--shadow); }
 .ex-item .num { transition: opacity .22s; width: 26px; color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
 .ex-item .ex-name { flex: 1; min-width: 0; font-size: 18px; font-weight: 500; padding: 10px 6px 10px 0; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-item input.ex-name { background: linear-gradient(var(--text) 0 0) bottom / 100% 2px no-repeat; border: 0; border-radius: 0; outline: 0; }
+.ex-item input.ex-name { background: none; border: 0; border-radius: 0; outline: 0; }
+/* un nom, une durée ou un nombre que l'on écrit : la ligne entière se souligne, comme le champ d'ajout */
+.ex-list > .ex-row:has(input)::after, .rc-line:has(input)::after { background: var(--field); }
 .ex-item .del { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); flex: none; }
 .ex-item .del:hover, .ex-item .del:active { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .ex-item .del .ico { width: 19px; height: 19px; }
@@ -384,19 +373,16 @@ button.s-row { position: relative; }
 .ex-time { margin-right: -10px; }
 .ex-time .ex-dur { min-width: 52px; height: 44px; padding: 0 10px; border-radius: 12px; text-align: right; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
 .ex-time.own .ex-dur { color: var(--day); font-weight: 600; }
-.ex-time.open .ex-dur { padding: 0; text-align: center; font-size: 18px; font-weight: 600; }
+.ex-time.open .ex-dur { min-width: 60px; padding: 0; text-align: center; font-size: 18px; font-weight: 600; }
 .ex-time.open:not(.own) .ex-dur { color: var(--text); }
 .pause-item .ex-time .ex-dur { color: var(--rest); }
 /* une durée que l'on écrit : le champ prend sa place (16 px au moins, sinon l'iPhone agrandit la page) */
 .is-writing { display: none !important; }
 .dur-input {
-  width: 46px; height: 32px; margin: 0 3px; flex: none; padding: 0; border: 0; border-radius: 0; outline: 0; background: linear-gradient(var(--c, var(--day)) 0 0) bottom / 100% 2px no-repeat;
+  width: 52px; height: 32px; margin: 0 4px; flex: none; padding: 0; border: 0; border-radius: 0; outline: 0; background: none;
   text-align: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.stepper .dur-input { flex: 1 1 0; min-width: 0; width: 0; max-width: 84px; height: 38px; margin: 0 2px; font-size: 26px; font-weight: 600; }
 .rc-step .dur-input { width: 52px; height: 32px; margin: 0 4px; font-size: 18px; }
-.stepper button { flex: none; }
-.rr-line, .pause-item { --c: var(--rest); }
 [data-write] { cursor: text; border-radius: 8px; }
 .ex-time.open .ex-dur { cursor: text; }
 .ex-time [data-estep] {
@@ -532,6 +518,7 @@ button.s-row { position: relative; }
 .bottom-bar .sum { flex: 1; }
 .bottom-bar .sum b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .bottom-bar .sum small { color: var(--muted); font-size: 14px; }
+@media (max-width: 374px) { .bottom-bar .inner { gap: 12px; } .bottom-bar .sum b { font-size: 18px; } } /* « 52 min 45 s » tient sur une ligne */
 #launch { min-width: min(172px, 48vw); }
 #launch .ico { width: 20px; height: 20px; }
 
@@ -651,9 +638,9 @@ button.s-row { position: relative; }
 .p-ctrl .pp { width: 80px; height: 80px; background: var(--text); color: var(--bg); }
 .p-ctrl .pp .ico { width: 30px; height: 30px; }
 
-/* en pause : le nom et le cercle se floutent ; les boutons et la barre restent nets */
-.p-head, .ring-wrap { transition: filter .2s; }
-.player.paused .p-head, .player.paused .ring-wrap { filter: blur(3px); will-change: filter; } /* will-change : flou calculé par la puce graphique */
+/* en pause, ce qui est suspendu se floute : le nom, le cercle et la barre ; le temps restant et ce que l'on peut toucher restent nets */
+.p-head, .ring-wrap, .p-bars { transition: filter .2s; }
+.player.paused .p-head, .player.paused .ring-wrap, .player.paused .p-bars { filter: blur(3px); will-change: filter; } /* will-change : flou calculé par la puce graphique */
 /* après ⏮ ou ⏭ : de quoi revenir où l'on était, au milieu entre le cercle et la barre. Sa place est gardée, rien ne bouge.
    Un fond et une flèche : on voit que c'est un bouton. Le nom se coupe, jamais le temps */
 .p-main::before { content: ''; flex: 1 1 0; }
@@ -823,23 +810,21 @@ button.s-row { position: relative; }
 .w-progress .bar-fill { stroke: var(--work); }
 
 /* ---------- Aperçu de la séance (dans le chrono) ---------- */
-.overview { outline: 0; display: flex; flex-direction: column; height: min(76vh, 640px); padding: 0; overflow: hidden; --pad: var(--page); }
+.overview { outline: 0; display: flex; flex-direction: column; height: min(76vh, 640px); padding: 0; overflow: hidden; --pad: var(--page); --top: 20px; --num: 46px; }
 @media (min-width: 600px) { .overview { --pad: 32px; } }
-.ov-head { position: relative; flex: none; display: flex; align-items: center; gap: 18px; padding: 20px 76px 12px var(--pad); }
+.ov-head { position: relative; flex: none; display: flex; align-items: center; gap: 18px; padding: var(--top) 76px 12px var(--pad); }
+.overview .sheet-close { top: calc(var(--top) + var(--num) * .55 - 22px); } /* au milieu du chiffre et du nom */
 .ov-head::after { content: ''; position: absolute; left: var(--pad); right: var(--pad); bottom: 0; height: 1px; background: var(--line); }
 .ov-time {
-  flex: none; min-width: 2.1ch; color: var(--c); font-size: 46px; line-height: 1.1; font-weight: 700;
+  flex: none; min-width: 2.1ch; color: var(--c); font-size: var(--num); line-height: 1.1; font-weight: 700;
   letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
 }
 .player.warn .ov-time { color: var(--warn); }
 .ov-now { min-width: 0; }
 .ov-now strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-now strong { font-size: 22px; font-weight: 600; }
-.ov-paused { font-size: 14px; line-height: 1.4; color: var(--muted); }
-.ov-paused { display: none; }
-.player.paused .ov-paused { display: block; }
 /* très petits écrans : « Ronda 2/3 · Ejercicio 4/7 » tient en entier */
-@media (max-width: 345px) { .ov-head { gap: 12px; padding-right: 58px; } .overview .sheet-close { right: 10px; } .ov-time { font-size: 36px; } }
+@media (max-width: 345px) { .ov-head { gap: 12px; padding-right: 58px; } .overview .sheet-close { right: 10px; } .overview { --num: 36px; } }
 .ov-list {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; outline: 0; list-style: none; position: relative; z-index: 0;
   padding: 10px var(--pad) calc(env(safe-area-inset-bottom) + 20px);
@@ -886,7 +871,8 @@ button.s-row { position: relative; }
   /* bien plus haut que les autres : plus de temps, pour ne pas paraître plus rapide ; en se fermant, il va aussi vite qu'eux : on veut vite revenir à la séance */
   .overview.enter { animation-duration: .42s; }
   .sheet-backdrop:has(.overview.enter) { animation-duration: .4s; }
-  .ov-head { touch-action: none; padding-top: 26px; }
+  .overview { --top: 26px; }
+  .ov-head { touch-action: none; }
   .ov-head::before, .sheet:not(.overview)::before {
     content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--field); opacity: .5;
   }
@@ -935,18 +921,17 @@ button.s-row { position: relative; }
 
 /* ---------- Au clavier ----------
    Le cadre entoure toute la carte, pas seulement son texte ; un bouton dans la carte garde le sien. */
-.swipe-face:has(> :is(.info, .ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; }
-.stepper:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: 10px; }
+.swipe-face:has(> :is(.info, div.ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; }
 .s-row:focus-visible, .add-pause:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
 /* un nom suggéré est un exercice : son cadre est vert, comme l'effort */
 .suggest button:focus-visible { outline: 2px solid var(--day); outline-offset: -2px; }
 #launch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .rc-line:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius); }
 /* autour d'un cadre, ni la ligne du dessous ni celle du dessus : il reste net */
-:is(.list, .ex-list, .s-list) > :is(:has(:is(.info, .ex-name, .pick, .s-row, .pause-item .ex-dur):focus-visible), :has(+ * :is(.info, .ex-name, .pick, .s-row, .pause-item .ex-dur):focus-visible), .s-row:focus-visible, :has(+ .s-row:focus-visible))::after,
+:is(.list, .ex-list, .s-list) > :is(:has(:is(.info, div.ex-name, .pick, .s-row, .pause-item .ex-dur):focus-visible), :has(+ * :is(.info, div.ex-name, .pick, .s-row, .pause-item .ex-dur):focus-visible), .s-row:focus-visible, :has(+ .s-row:focus-visible))::after,
 .s-list:has(> :first-child .s-row:focus-visible, > .s-row:first-child:focus-visible)::before,
-.rc-line:is(:has([data-write]:focus-visible), :has(+ .rr-wrap [data-write]:focus-visible))::after { opacity: 0; }
-.steppers:has(+ * > .rc-line [data-write]:focus-visible), .add-row:has(+ .add-pause:focus-visible) { border-bottom-color: transparent; }
+.rc-line:is(:has([data-write]:focus-visible), :has(+ :is(.rc-line, .rr-wrap) [data-write]:focus-visible))::after { opacity: 0; }
+.add-row:has(+ .add-pause:focus-visible) { border-bottom-color: transparent; }
 .swipe-face > :is(.info, div.ex-name, .pick):focus-visible, .pause-item .ex-dur:focus-visible, [data-write]:focus-visible { outline: none; }
 
 /* ---------- Survol à la souris ----------
@@ -954,19 +939,22 @@ button.s-row { position: relative; }
    Jamais au doigt, où le survol resterait collé après un toucher. */
 @media (hover: hover) and (pointer: fine) {
   .icon-btn, .btn, .fab, .play-btn, .swipe-btn, .add-pause, .add-row button, .link-btn, .forgot-link, .seg-ctl button, .grip,
-  .ex-item .del, .ex-time .ex-dur, .stepper button, .rc-step button { transition: background-color .15s, color .15s, transform .12s; }
+  .ex-item .del, .ex-time .ex-dur, .rc-step button { transition: background-color .15s, color .15s, transform .12s; }
   .steps button { transition: opacity .2s, background-color .15s; }
   .hover-trash, .w-card .hover-trash, .ex-item .hover-trash, .s-item .hover-trash { transition: opacity .15s, background-color .15s, color .15s; }
 
   .icon-btn:where(:not(:disabled, .hover-trash, .pp)):hover, .steps button:not(:disabled):hover, .play-btn:not(:disabled):hover, .add-pause:hover,
-  :is(.stepper, .rc-step, .add-row, .ex-time.open) button:not(:disabled, .ex-dur, [data-suggest]):hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  :is(.rc-step, .add-row, .ex-time.open) button:not(:disabled, .ex-dur, [data-suggest]):hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  /* une durée ou un nombre que l'on peut écrire : le même fond léger que la ligne survolée, sans les − et + */
+  .rc-step [data-write] { border-radius: 12px; transition: background-color .15s; }
+  :is(.rc-step [data-write], .ex-time.open .ex-dur):hover { background: var(--hover); }
   .btn:where(:not(:disabled)):hover, .suggest button:hover, .swipe-dup:hover { background: color-mix(in srgb, var(--text) 6%, var(--card2)); }
   .btn.go:not(:disabled):hover { background: color-mix(in srgb, var(--text) 8%, var(--day)); }
   .btn.danger:not(:disabled):hover, .swipe-del:hover { background: color-mix(in srgb, var(--text) 8%, var(--danger)); }
   .p-back:hover { background: color-mix(in srgb, var(--text) 15%, transparent); }
   .fab:hover, .btn.primary:not(:disabled):hover, .p-ctrl .pp:hover, .ov-back:hover { background: color-mix(in srgb, var(--bg) 10%, var(--text)); }
-  /* la ligne survolée : un fond très léger, et ses icônes ; pendant un geste ou dans Modifier, rien */
-  :is(.list, .ex-list, .s-list) > :not(.dragging, .open):hover > .swipe-face, button.s-row:hover { background: var(--hover); }
+  /* la ligne survolée : un fond très léger, et ses icônes ; pendant un geste ou dans Modifier, rien ; une fois − et + affichés, la durée seule */
+  :is(.list, .ex-list, .s-list) > :not(.dragging, .open, :has(.ex-time.open, input)):hover > .swipe-face, button.s-row:hover { background: var(--hover); }
   .s-days .on:hover b, button:hover > .s-bar i { background: color-mix(in srgb, var(--text) 10%, var(--day)); }
 
   .grip:hover, .seg-ctl button:hover, .link-btn:not(:disabled, .danger-link):hover, .ex-time:not(.own) .ex-dur:hover { color: var(--text); }

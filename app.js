@@ -8,8 +8,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const PREP = 10;            // secondes de préparation avant le 1er exercice
 const STEP = 5;             // pas des réglages effort / repos
-// limites des réglages : effort de 5 s à 5 min, repos de 0 (exercices enchaînés) à 5 min
-const LIMITS = { work: [5, 300], rest: [0, 300] };
+// limites des réglages : effort de 5 s à 10 min, repos de 0 (exercices enchaînés) à 5 min
+const LIMITS = { work: [5, 600], rest: [0, 300] };
 const KEY = 'chrono.workouts.v1';
 
 /* ---------- Animations ----------
@@ -86,6 +86,7 @@ const ICON = {
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 3.5h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'),
   undo: svg('<path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3"/>'),
+  restart: svg('<path d="M5 5v5h5M5.6 10A7.5 7.5 0 1 1 4.6 14"/>'),
   redo: svg('<path d="M15.5 5L20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h3"/>'),
   more: svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>'),
   select: svg('<path d="M3.5 7l1.8 1.8L9 5M3.5 17l1.8 1.8L9 15M13 7h7.5M13 17h7.5"/>'),
@@ -93,15 +94,18 @@ const ICON = {
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
 };
 
-// le nombre et son unité ne se séparent jamais en fin de ligne : espace insécable
+// Durées. Le nombre et son unité ne se séparent jamais en fin de ligne : espace insécable
+// à partir d'une heure, sans les secondes : « 1 h 18 min »
+function fmtHours(m) { return `${Math.floor(m / 60)}\u00a0h` + (m % 60 ? `\u00a0${m % 60}\u00a0min` : ''); }
 function fmtDur(s) {
   s = Math.round(s);
   if (s < 60) return s + '\u00a0s';
+  if (s >= 3600) return fmtHours(Math.round(s / 60));
   const m = Math.floor(s / 60), r = s % 60;
   return m + '\u00a0min' + (r ? ' ' + r + '\u00a0s' : '');
 }
-// réglages de l'éditeur : « 40 s » sous la minute, puis « 1:15 » (plus court que « 1 min 15 s », tient sur une ligne)
-const fmtSet = (s) => (s < 60 ? s + '\u00a0s' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+// réglages de l'éditeur : « 40 s », « 2 min », sinon « 1:15 » (plus court que « 1 min 15 s », tient sur une ligne)
+const fmtSet = (s) => (s < 60 ? s + '\u00a0s' : s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : s / 60 + '\u00a0min');
 const exCount = (n) => t('exercises', { n });
 /* La liste « exercises » d'un entraînement contient des exercices { id, name }
    et des pauses { id, type: 'pause', dur } placées librement par l'utilisateur. */
@@ -356,8 +360,6 @@ function route() {
   else if (location.hash === '#/sessions') keepStepFocus(() => renderSessions());
   else renderHome();
   window.scrollTo(0, before === here ? y : here === 'home' ? homeY : returning ? editY : 0);
-  if (here === 'home' && backTo) { focusCard(backTo); cardOf(backTo)?.scrollIntoView({ block: 'nearest' }); }
-  backTo = null;
   // un nouvel entraînement : on écrit aussitôt son nom. Pas au doigt, où le clavier cacherait la moitié de la page
   if (here === '#/edit/new' && before !== here && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
   if (heading?.page === pageNow()) heading.timer = setTimeout(arrived, calmMotion() ? 0 : ARRIVE_WAIT); // venu ici pour annuler ou rétablir
@@ -514,6 +516,9 @@ function focusedCard() {
   const el = document.activeElement;
   return (!selecting || selecting.quick) && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row, .s-item') : null;
 }
+// En fermant un panneau ou un menu, le focus revient là où l'on était au clavier. Ouvert à la souris ou au doigt, rien n'est entouré :
+// après Échap, le navigateur montrerait sinon un cadre que l'on n'a pas demandé
+const keyedOn = () => { const el = document.activeElement; return el !== document.body && el?.matches(':focus-visible') ? el : null; };
 function focusCard(id) { $(CARD_FOCUS, cardOf(id) || document.createElement('i'))?.focus({ preventScroll: true }); }
 // une liste redessinée laisse sur la même carte
 function keepCard(draw) {
@@ -746,12 +751,9 @@ function renderEdit(id) {
       <div class="cols"><div class="col col-l">
       <div class="name-box"><textarea class="name-input" id="w-name" rows="1" placeholder="${t('workoutName')}" maxlength="60" autocomplete="off" enterkeyhint="done"></textarea></div>
 
-      <div class="steppers">
-        ${stepperHTML('work', t('work'), 'var(--work)', w.work)}
-        ${stepperHTML('rest', t('rest'), 'var(--rest)', w.rest)}
-      </div>
-
       <div class="rounds-row">
+        ${stepperHTML('work', t('work'), w.work)}
+        ${stepperHTML('rest', t('rest'), w.rest)}
         <div class="rc-line">
           <span class="rc-lbl">${t('rounds')}</span>
           <div class="rc-step">
@@ -1098,6 +1100,13 @@ function moveStep(id, from, to) {
 }
 // ce que l'on fait depuis l'accueil, sur une carte ou sur plusieurs ; on y reste
 const homeActions = {
+  // au menu de la carte : démarrer, comme son bouton ▶ ; déjà en cours, reprendre ou recommencer aussitôt, sans le panneau. Rien si elle n'a aucun exercice
+  play(id) {
+    const w = workouts.find((x) => x.id === id), now = () => workouts.find((x) => x.id === id) || w; // une synchronisation a pu le remplacer, menu ouvert
+    if (!w || !exercisesOf(w).length) return null;
+    if (!started(w)) return [{ icon: 'play', label: t('start'), run: () => { if (focusedCard()) launchedFrom = id; launch(now()); } }];
+    return [{ icon: 'play', label: t('resume'), run: () => startWorkout(now()) }, { icon: 'restart', label: t('restart'), run: () => { clearProgress(w); startWorkout(now()); } }];
+  },
   remove(ids) {
     const list = workouts.filter((w) => ids.has(w.id));
     if (!list.length) return;
@@ -1175,13 +1184,13 @@ function restoreWorkouts(gone) {
   if (!P && onHome()) renderHome({ animate: true });
 }
 
-function stepperHTML(key, label, color, val) {
+function stepperHTML(key, label, val) {
   return `
-    <div class="stepper" style="--c:${color}">
-      <div class="lbl">${label}</div>
-      <div class="row">
+    <div class="rc-line">
+      <span class="rc-lbl">${label}</span>
+      <div class="rc-step">
         <button data-step="${key}" data-dir="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
-        <span class="val" id="val-${key}" data-write="${key}" role="button" tabindex="0">${fmtSet(val)}</span>
+        <span id="val-${key}" data-write="${key}" role="button" tabindex="0">${fmtSet(val)}</span>
         <button data-step="${key}" data-dir="1" aria-label="${t('increase')}">${ICON.stepPlus}</button>
       </div>
     </div>`;
@@ -1264,7 +1273,7 @@ function showChange(a, b) {
   const old = new Map(a.exercises.map((x) => [x.id, JSON.stringify(x)]));
   const changed = b.exercises.filter((x) => old.get(x.id) !== JSON.stringify(x)).map((x) => x.id);
   const set = a.name !== b.name ? '#w-name'
-    : a.work !== b.work ? '.stepper:has(#val-work)' : a.rest !== b.rest ? '.stepper:has(#val-rest)'
+    : a.work !== b.work ? '.rc-line:has(#val-work)' : a.rest !== b.rest ? '.rc-line:has(#val-rest)'
     : a.rounds !== b.rounds || a.roundRest !== b.roundRest ? '.rounds-row' : '';
   showChanged(set ? [$(set)] : changed.length ? changed : movedIds(a.exercises, b.exercises));
 }
@@ -1315,8 +1324,8 @@ function writeDuration(el, first = '') {
   const now = ex ? workOf(w, ex) : count ? roundsOf(w) : key === 'rr' ? roundRestOf(w) : w[key];
   const { lo, hi } = ex ? durRange(ex) : count ? { lo: 1, hi: ROUNDS_MAX } : key === 'rr' ? { lo: ROUND_REST.min, hi: ROUND_REST.max } : { lo: LIMITS[key][0], hi: LIMITS[key][1] };
   const inp = document.createElement('input');
-  Object.assign(inp, { className: 'dur-input', value: first || (count ? String(now) : fmtSet(now).replace(/\D+$/, '')), inputMode: count ? 'numeric' : 'decimal', maxLength: 9, autocomplete: 'off', enterKeyHint: 'done' });
-  inp.setAttribute('aria-label', el.getAttribute('aria-label') || el.closest('.stepper, .rc-line').querySelector('.lbl, .rc-lbl').textContent);
+  Object.assign(inp, { className: 'dur-input', value: first || (count ? String(now) : now < 60 || now % 60 ? fmtSet(now).replace(/\D+$/, '') : now / 60 + ':00'), inputMode: count ? 'numeric' : 'decimal', maxLength: 9, autocomplete: 'off', enterKeyHint: 'done' });
+  inp.setAttribute('aria-label', el.getAttribute('aria-label') || el.closest('.rc-line').querySelector('.rc-lbl').textContent);
   el.classList.add('is-writing');
   el.after(inp);
   inp.focus();
@@ -1361,9 +1370,8 @@ document.addEventListener('keydown', (e) => {
   else if (closeSwiped()) return;
   else if (document.activeElement?.matches(FRAMED) && document.activeElement.matches(':focus-visible')) document.activeElement.blur(); // d'abord le cadre
   else if (location.hash === '#/sessions') leaveSessions();
-  else if (!onHome()) { backTo = $('#ex-list') && draft ? draft.id : null; goTo('#/'); }
+  else if (!onHome()) goTo('#/');
 });
-let backTo = null; // revenu à l'accueil avec Échap : la carte de l'entraînement que l'on quitte est entourée
 // Entrée ou Espace sur une carte ou un nom d'exercice : comme un toucher. ← → : la période d'avant ou d'après, dans l'historique.
 document.addEventListener('keydown', (e) => {
   const upTo = e.shiftKey && !!selecting && e.target.matches?.('.pick'); // cocher jusqu'à cette carte
@@ -1393,11 +1401,11 @@ document.addEventListener('keydown', (e) => {
 });
 // une séance de l'historique ne se choisit qu'au clavier : seulement cliquée, Suppr ne la supprime pas
 document.addEventListener('mousedown', (e) => { if (e.target.closest?.('div.s-row') && !e.target.closest('button')) { e.preventDefault(); if (document.activeElement?.matches('.s-row')) document.activeElement.blur(); } });
-// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'historique, et en revenir ;
+// Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'accueil ; A : l'activité, et en revenir ;
 // Suppr ou retour arrière : supprimer ce qui est coché, ou la carte où l'on est ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier).
 // Dans un entraînement, ↑ ↓ passent d'abord par son nom et ses réglages (effort, repos, tours, pause entre les tours),
 // et après les exercices par le champ d'ajout, puis « Ajouter une pause » et « Démarrer » (en deux colonnes, il suit les réglages)
-const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause, #launch:enabled', ALONE = '#w-name, .add-pause, #launch, button.s-row'; // ALONE : prend lui-même le focus
+const SETTING = '.rc-line', ADDING = '#add-form, .add-pause, #launch:enabled', ALONE = '#w-name, .add-pause, #launch, button.s-row'; // ALONE : prend lui-même le focus
 let durColumn = false; // on descend de durée en durée, plutôt que de carte en carte
 function stops() {
   const editing = !selecting && !!$('#ex-list');
@@ -1467,18 +1475,54 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'n' && onHome() && !selecting) {
     e.preventDefault(); // le « n » ne s'écrit pas dans le nom
     goTo('#/edit/new');
-  } else if (k === 'h') { // l'historique, et en revenir
+  } else if (k === 'h') {
+    e.preventDefault();
+    goHome();
+  } else if (k === 'a') { // l'activité, et en revenir
     e.preventDefault();
     closeSwiped();
     if (location.hash === '#/sessions') leaveSessions(); else goTo('#/sessions');
   }
 });
+// Virgule : le menu, et le refermer, de toutes ses pages sans saisie. Rien dans le chrono, ni pendant Modifier
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ',' || e.repeat || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || e.target.matches?.('input, textarea')) return;
+  if (acct) {
+    if (acct.busy || acct.confirmDelete || $('input', acct.el)) return;
+    e.preventDefault();
+    closeAccount();
+  } else if (!layers() && $('[data-account]', app)) {
+    e.preventDefault();
+    closeSwiped();
+    if (selecting) endSelect();
+    openMenu();
+  }
+});
+// Échap gardée enfoncée : l'accueil, d'où que l'on soit, chrono et aperçu compris (la séance reste à reprendre).
+// Le premier instant fait déjà ce que fait un appui court : fermer, sinon revenir. H aussi, dans le chrono, où un appui court ne fait rien
+const HOLD_MS = 600;
+let holding = 0;
+const letGo = () => { clearTimeout(holding); holding = 0; };
+window.addEventListener('keydown', (e) => {
+  const h = !!P && e.key.toLowerCase() === 'h';
+  if (e.key !== 'Escape' && !h) { letGo(); return; }
+  if (e.repeat || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  letGo();
+  holding = setTimeout(() => { holding = 0; if (!gestureActive && !acct?.busy) goHome(); }, HOLD_MS);
+}, true);
+window.addEventListener('keyup', (e) => { if (e.key === 'Escape' || e.key.toLowerCase() === 'h') letGo(); }, true);
+window.addEventListener('blur', letGo);
+function goHome() {
+  closeSwiped();
+  for (let k = 0; k < 9 && layers(); k++) closeTopLayer();
+  if (!onHome()) goTo('#/');
+}
 // + et −, ou → et ← : comme les boutons à l'écran, sur le réglage où l'on est (effort, repos, tours), ou la carte (exercice, pause),
 // dont − et + s'affichent alors. Depuis l'un de ces boutons aussi, quel qu'il soit : ← diminue même depuis le +
 document.addEventListener('keydown', (e) => {
   const by = { '+': 1, '=': 1, ArrowRight: 1, '-': -1, '−': -1, ArrowLeft: -1 }[e.key]; // « = » : la même touche que « + », sans Maj, sur certains claviers
   if (!by || (e.shiftKey && e.key.startsWith('Arrow')) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || P || gestureActive || layers() || e.target.matches?.('input, textarea')) return;
-  const was = document.activeElement, box = was?.closest?.('.ex-time, .stepper, .rc-line') || $('.ex-time', focusedCard() || document.createElement('i'));
+  const was = document.activeElement, box = was?.closest?.('.ex-time, .rc-line') || $('.ex-time', focusedCard() || document.createElement('i'));
   if (!box) return;
   e.preventDefault();
   if (box.matches('.ex-time:not(.open)')) { closeSwiped(); openDur = box.closest('.ex-row').dataset.id; updateDurations(); }
@@ -1488,7 +1532,7 @@ document.addEventListener('keydown', (e) => {
 });
 // Safari ne place pas le focus sur un bouton cliqué : on l'y met, pour continuer avec les flèches
 document.addEventListener('click', (e) => {
-  const btn = e.target.closest?.('.ex-dur, .ex-time button, .stepper button, .rc-line button');
+  const btn = e.target.closest?.('.ex-dur, .ex-time button, .rc-line button');
   if (btn?.isConnected && !btn.disabled && !writing && document.activeElement === document.body) btn.focus({ preventScroll: true });
 });
 // un chiffre sur une durée : on commence à l'écrire
@@ -2143,7 +2187,7 @@ function openPop(items, at, { id = null, held = false } = {}) {
     e.preventDefault();
     buttons[to].focus();
   });
-  pop = { el, id, held, from: document.activeElement };
+  pop = { el, id, held, from: keyedOn() };
   markPop();
   // la page est mise en attente juste après, pour ne pas retarder le menu (le fond arrête déjà les touchers)
   if (!held) { buttons[0].focus({ preventScroll: true }); settlePop(); }
@@ -2169,7 +2213,7 @@ function closePop({ now = false } = {}) { // now : la carte repart avec le doigt
   if (id) cardOf(id)?.classList.remove('is-lifted');
   if (now) el.remove(); else fadeAway(el, el.matches('.lifted') ? 260 : 140);
   syncLayers();
-  if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
+  if (from?.isConnected) from.focus({ preventScroll: true }); else if (el.contains(document.activeElement)) document.activeElement.blur();
   catchUp();
 }
 // écran tourné ou fenêtre élargie : la carte n'est plus là où le menu s'est ouvert (la hauteur seule change quand le clavier du téléphone se ferme)
@@ -2206,9 +2250,10 @@ function holdMenu(row, menu, x, y, wait) {
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
 }
-// actions : { remove(ids), copy(ids), move(from, to) }, les deux dernières facultatives
-const cardMenu = (id, { copy, remove }) => [
-  ...(copy ? [{ icon: 'copy', label: t('duplicate'), run: () => copy(new Set([id])) }] : []),
+// actions : { remove(ids), copy(ids), move(from, to), play(id) }, les trois dernières facultatives
+const cardMenu = (id, { copy, remove, play: start }) => [
+  ...(start?.(id) || []),
+  ...(copy ? [{ icon: 'copy', label: t('duplicate'), run: () => copy(new Set([id])), split: true }] : []),
   { icon: 'trash', label: t('delete'), run: () => remove(new Set([id])), danger: true },
 ];
 
@@ -2246,6 +2291,7 @@ window.addEventListener('keydown', (e) => {
 }, true);
 function startSelect(list, actions) {
   if (selecting || !list?.isConnected) return;
+  const framed = keyedOn()?.closest('.w-row, .ex-row'); // la carte où l'on était au clavier
   closeSwiped();
   const behind = [...app.children, ...pageParts()].filter((el) => !el.inert && !el.matches('.screen, .list, .ex-list'));
   behind.forEach((el) => { el.inert = true; });
@@ -2276,7 +2322,11 @@ function startSelect(list, actions) {
   settle();
   for (const el of selecting.ui) play(el, [{ opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }, {}], 220, 'cubic-bezier(.2,.8,.2,1)');
   updateSelect();
-  $('.pick', list).focus({ preventScroll: true });
+  const first = $('.pick', list);
+  Object.assign(selecting, { start: first, came: framed?.dataset.id });
+  first.focus({ preventScroll: true });
+  const now = selecting;
+  list.addEventListener('focusin', () => { now.start = null; }, { once: true }); // on est allé sur une autre carte
   // des exercices cachés plus bas : la liste monte sous la barre
   if (list.getBoundingClientRect().bottom > innerHeight - 100) $('.section-title')?.scrollIntoView({ block: 'start', behavior: calmMotion() ? 'auto' : 'smooth' });
   syncLayers();
@@ -2305,7 +2355,8 @@ function updateSelect() {
 }
 function endSelect() {
   if (!selecting) return;
-  const { list, behind, ui, quick } = selecting, focused = app.contains(document.activeElement);
+  const { list, behind, ui, quick, start, came } = selecting, focused = app.contains(document.activeElement);
+  const at = keyedOn(), framed = at && at !== start ? at.closest('.w-row, .ex-row')?.dataset.id : came; // la carte où l'on est allé au clavier, sinon celle d'où l'on vient
   selecting = null;
   if (quick) {
     for (const row of list.children) row.classList.remove('picked');
@@ -2314,9 +2365,9 @@ function endSelect() {
   }
   const settle = slideTexts(list), all = [...list.querySelectorAll('.pick, .grip')], tools = all.filter(onScreen), plays = [...list.querySelectorAll('.play-btn')];
   // les ronds et les poignées s'effacent sur place, sans plus compter dans la carte
-  const at = tools.map((el) => [el.offsetLeft, el.offsetTop]);
+  const spots = tools.map((el) => [el.offsetLeft, el.offsetTop]);
   tools.forEach((el, i) => {
-    Object.assign(el.style, { position: 'absolute', margin: 0, left: at[i][0] + 'px', top: at[i][1] + 'px', pointerEvents: 'none', animation: 'none' });
+    Object.assign(el.style, { position: 'absolute', margin: 0, left: spots[i][0] + 'px', top: spots[i][1] + 'px', pointerEvents: 'none', animation: 'none' });
     play(el, [{}, { opacity: 0, transform: 'scale(.6)' }], 180, 'ease-out').onfinish = () => el.remove();
   });
   all.filter((el) => !tools.includes(el)).forEach((el) => el.remove());
@@ -2332,7 +2383,8 @@ function endSelect() {
     el.inert = true;
     play(el, [{}, { opacity: 0, transform: el.matches('.select-bar') ? 'translateY(24px)' : 'none' }], el.matches('.select-bar') ? 200 : 120, 'ease-out').onfinish = () => el.remove();
   }
-  if (focused) $('[data-more]')?.focus({ preventScroll: true });
+  // sur la carte où l'on était, sinon rien n'est entouré
+  if (framed && cardOf(framed)) focusCard(framed); else if (focused) document.activeElement.blur();
   syncLayers();
   catchUp();
 }
@@ -2633,10 +2685,11 @@ function dayLabel(ts) {
   if (ago === 0 || ago === 1) return capital(new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-ago, 'day'));
   return fmtDate(ts, { weekday: 'long', day: 'numeric', month: 'long' });
 }
-// « 22 min », puis « 1 h 05 »
-function fmtTotal(secs) {
+// temps passé, à la minute : « 22 min », « 1 h 5 min » ; short : « 1 h 05 », dans les graphiques, où une colonne est très étroite
+function fmtTotal(secs, short = false) {
   const m = secs ? Math.max(1, Math.round(secs / 60)) : 0;
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  if (m < 60) return `${m}\u00a0min`;
+  return short ? `${Math.floor(m / 60)}\u00a0h\u00a0${String(m % 60).padStart(2, '0')}` : fmtHours(m);
 }
 const sumSecs = (list) => list.reduce((n, s) => n + s.secs, 0);
 
@@ -2650,7 +2703,7 @@ function sessionsViz(unit, list, from, to) {
     const max = Math.max(...months.map((m) => m.secs)), top = months.findIndex((m) => m.secs === max);
     if (!max) return '';
     return `<div class="s-viz s-year">${months.map(({ d, n, secs }, i) => {
-      const inner = `<span class="s-bar">${n ? `<i style="height:${Math.max(3, secs / max * 100)}%">${i === top ? `<em>${fmtTotal(secs)}</em>` : ''}</i>` : ''}</span><small>${letter(d, { month: 'narrow' })}</small>`;
+      const inner = `<span class="s-bar">${n ? `<i style="height:${Math.max(3, secs / max * 100)}%">${i === top ? `<em>${fmtTotal(secs, true)}</em>` : ''}</i>` : ''}</span><small>${letter(d, { month: 'narrow' })}</small>`;
       return n ? `<button data-month="${+d}" title="${fmtTotal(secs)}" aria-label="${fmtDate(d, { month: 'long' })}, ${t('sessions', { n })}, ${fmtTotal(secs)}">${inner}</button>`
         : `<span aria-hidden="true">${inner}</span>`;
     }).join('')}</div>`;
@@ -2663,7 +2716,7 @@ function sessionsViz(unit, list, from, to) {
   return `<div class="s-viz s-days s-${unit}">${heads.map((h) => `<small aria-hidden="true">${h}</small>`).join('')}${blanks}${days.map((d) => {
     const l = list.filter((s) => new Date(s.at).toDateString() === d.toDateString());
     const cls = d.toDateString() === today ? 'today' : d > Date.now() ? 'later' : '';
-    const inner = `<b>${d.getDate()}</b>${unit === 'week' ? `<em>${l.length ? fmtTotal(sumSecs(l)) : ''}</em>` : ''}`;
+    const inner = `<b>${d.getDate()}</b>${unit === 'week' ? `<em>${l.length ? fmtTotal(sumSecs(l), true) : ''}</em>` : ''}`;
     return l.length ? `<button class="on ${cls}" data-day="${d.toDateString()}" aria-label="${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${t('sessions', { n: l.length })}, ${fmtTotal(sumSecs(l))}">${inner}</button>`
       : `<span class="${cls}">${inner}</span>`;
   }).join('')}</div>`;
@@ -3426,9 +3479,9 @@ function buildSegments(w) {
    où l'on en était, puis « Reprendre » ou « Recommencer ». Toucher à côté le ferme sans rien lancer.
    Play sur un entraînement alors qu'un autre est interrompu : un avertissement, car sa progression serait perdue. */
 let resumeSheet = null;
+const started = (w) => { const pr = getProgress(w); return !!pr && pr.idx > 0 && pr.idx < buildSegments(w).length; };
 function launch(w) {
   if (P || !w || !exercisesOf(w).length) return;
-  const started = (x) => { const pr = getProgress(x); return !!pr && pr.idx > 0 && pr.idx < buildSegments(x).length; };
   if (started(w)) { askResume(w); return; }
   const other = workouts.find((x) => x.id !== w.id && started(x));
   if (other) askReplace(w, other); else startWorkout(w);
@@ -3456,6 +3509,7 @@ function askReplace(w, other) {
 }
 function openResumeSheet(w, body) {
   closeResumeSheet();
+  const byKey = !!keyedOn() || launchedFrom === w.id;
   const el = document.createElement('div');
   el.className = 'sheet-backdrop';
   el.innerHTML = `
@@ -3469,7 +3523,7 @@ function openResumeSheet(w, body) {
   });
   document.body.appendChild(el);
   resumeSheet = el;
-  resumeSheet.opener = w.id;
+  resumeSheet.opener = byKey ? w.id : null;
   bindSheetDrag(el, () => $('.sheet', el), closeResumeSheet);
   syncLayers();
   // Entrée active le premier bouton ; restée enfoncée depuis le bouton Play, elle ne valide rien
@@ -3482,7 +3536,7 @@ function closeResumeSheet() {
   fadeAway(resumeSheet, SHEET_OUT_MS);
   resumeSheet = null;
   syncLayers();
-  focusLaunch(opener);
+  if (opener) focusLaunch(opener); else document.activeElement?.blur?.();
 }
 // le bouton qui lance cet entraînement, sur l'accueil ou dans l'éditeur, retrouve le focus
 let launchedFrom = null; // la carte entourée d'où l'on a démarré au clavier : on y revient, plutôt que sur son bouton ▶
@@ -3558,6 +3612,7 @@ function startWorkout(w, { enter = true } = {}) {
     paused: false, pausedAt: 0,
     startTs: now, pausedTotal: 0,
     lastSec: null, raf: 0, done: false,
+    down: null, calmUntil: now + DOUBLE_MS, // toucher l'écran : voir onPlayerClick
     mark: null, ended: null, // de quoi rattraper un appui involontaire (skip, unfinish)
     ui: {
       name: $('#p-name', el),
@@ -3569,6 +3624,7 @@ function startWorkout(w, { enter = true } = {}) {
   document.activeElement?.blur?.(); // le bouton « Démarrer » ne doit plus réagir à Entrée
   syncLayers();
   el.addEventListener('click', onPlayerClick);
+  el.addEventListener('pointerdown', (e) => { if (P && e.isPrimary) P.down = { x: e.clientX, y: e.clientY }; }, { passive: true });
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
@@ -3635,6 +3691,7 @@ function restartWorkout() {
   startWorkout(w, { enter: false });
 }
 
+const DOUBLE_MS = 400; // un double-clic
 function onPlayerClick(e) {
   const tgt = e.target;
   if (tgt.closest('[data-restart]')) { restartWorkout(); return; }
@@ -3649,8 +3706,10 @@ function onPlayerClick(e) {
   if (tgt.closest('[data-back-to]')) { if (P.mark) returnToMark(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
-  // pause : le bouton ou le cercle ; ailleurs, un toucher involontaire ne fait rien
-  if (tgt.closest('[data-pp], .ring-wrap')) togglePause();
+  if (tgt.closest('[data-pp]')) { togglePause(); return; }
+  // partout ailleurs aussi, sauf en glissant, ou si c'est le second appui d'un double-clic sur un bouton qui vient de disparaître
+  const { down } = P, moved = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > SWIPE_START;
+  if (!moved && performance.now() > P.calmUntil) togglePause();
 }
 
 function onPlayerKey(e) {
@@ -3768,7 +3827,7 @@ function openOverview({ dragged = false } = {}) {
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="ov-head">
         <div class="ov-time"></div>
-        <div class="ov-now"><strong></strong><span class="ov-paused">${t('paused')}</span></div>
+        <div class="ov-now"><strong></strong></div>
       </div>
       <ol class="ov-list ${many ? 'rounds' : ''}" tabindex="-1">${items}</ol>
       <button class="ov-back" data-ov-back>${ICON.up} ${t('currentStep')}</button>
@@ -3782,7 +3841,7 @@ function openOverview({ dragged = false } = {}) {
     anim: null,
     exploring: false, // l'utilisateur fait défiler : la liste ne bouge plus toute seule
     holding: false, lastUser: 0, lastSet: 0,
-    opener: document.activeElement, // retrouvera le focus à la fermeture
+    opener: keyedOn(), // retrouvera le focus à la fermeture
   };
   el.addEventListener('click', (e) => {
     e.stopPropagation(); // rien de ce qui est touché ici n'agit sur le chrono
@@ -3895,8 +3954,9 @@ function closeOverview() {
   if (!P?.overview) return;
   const { el, opener } = P.overview;
   P.overview = null;
+  P.calmUntil = performance.now() + DOUBLE_MS;
   syncLayers();
-  if (P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
+  if (opener && P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
   // le panneau redescend, sans bloquer le chrono
   fadeAway(el, SHEET_OUT_MS);
 }
@@ -4141,6 +4201,8 @@ function togglePause() {
     P.segStart += d;
     P.pausedTotal += d;
     P.paused = false;
+    P.mark = null; // on repart d'ici : plus besoin de revenir ailleurs
+    showMark();
     if (actx?.state !== 'running') unlockAudio(); // dans le geste : on repart d'un contexte neuf
   } else {
     P.paused = true;
@@ -4153,7 +4215,7 @@ function togglePause() {
 }
 
 // Après ⏮ ou ⏭, un bouton ramène à la seconde où l'on était, si l'appui était involontaire. Il reste quelques secondes,
-// et toute la pause si l'on est en pause. Plusieurs appuis de suite : il ramène à l'endroit d'avant le premier.
+// et toute la pause si l'on est en pause, jusqu'à la reprise. Plusieurs appuis de suite : il ramène à l'endroit d'avant le premier.
 const BACK_TIME = 8; // en s
 const playNow = (now) => (P.paused ? P.pausedAt : now);
 const playClock = (now) => (playNow(now) - P.pausedTotal) / 1000; // n'avance pas en pause
@@ -4190,6 +4252,7 @@ function dropMarkHere(now) {
 function returnToMark() {
   const { seg, el } = P.mark, now = performance.now();
   P.mark = null;
+  P.calmUntil = now + DOUBLE_MS;
   goSeg(P.segs.indexOf(seg), now);
   P.segStart = playNow(now) - el * 1000;
   showMark();
@@ -4270,11 +4333,9 @@ function closePlayer({ keepProgress = true, restarting = false } = {}) {
   releaseWakeLock();
   if (!restarting) navigator.keyboard?.unlock?.();
   if (!restarting && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  const { id } = P.w;
   P = null;
   syncLayers();
   route();
-  if (!restarting) focusLaunch(id);
 }
 
 /* =========================================================
@@ -4533,7 +4594,7 @@ function syncLabel() {
 let acct = null; // { page: 'menu' | 'account' | 'theme' | 'lang', el, mode: 'signin' | 'signup', email, error, busy }
 
 function openMenu() {
-  acct = { el: document.createElement('div'), page: 'menu', mode: 'signin', email: '', error: '', info: '', busy: false };
+  acct = { el: document.createElement('div'), page: 'menu', mode: 'signin', email: '', error: '', info: '', busy: false, from: keyedOn() };
   acct.el.className = 'sheet-backdrop';
   acct.el.addEventListener('click', onAccountClick);
   acct.el.addEventListener('submit', onAccountSubmit);
@@ -4544,10 +4605,12 @@ function openMenu() {
 }
 function closeAccount() {
   if (!acct) return;
+  const { from } = acct;
   fadeAway(acct.el, SHEET_OUT_MS);
   acct = null;
   syncLayers();
-  $('[data-account]')?.focus({ preventScroll: true });
+  // là où l'on était au clavier ; la page redessinée entre-temps (langue, compte) : sur le bouton du menu
+  if (from) (from.isConnected ? from : $('[data-account]'))?.focus({ preventScroll: true }); else document.activeElement?.blur?.();
 }
 
 // La liste du menu. Un point signale sur « Compte » la même chose que sur l'icône : rouge si la synchronisation échoue, orange si déconnecté.
