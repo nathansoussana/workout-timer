@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#161b26"/>
-  <circle cx="256" cy="256" r="145" fill="none" stroke="#22c55e" stroke-width="51" stroke-linecap="round" stroke-dasharray="597 314" transform="rotate(-90 256 256)"/>
-  <circle cx="256" cy="256" r="145" fill="none" stroke="#3b82f6" stroke-width="51" stroke-linecap="round" stroke-dasharray="128 783" stroke-dashoffset="-683" transform="rotate(-90 256 256)"/>
-  <circle cx="256" cy="256" r="30" fill="#f3f4f6"/>
+  <g fill="none" stroke-width="44" stroke-linecap="round" transform="rotate(-75.9 256 256)">
+    <circle cx="256" cy="256" r="150" stroke="#22c55e" stroke-dasharray="635.6 306.9"/>
+    <circle cx="256" cy="256" r="150" stroke="#5b96ff" stroke-dasharray="158.9 783.6" stroke-dashoffset="-709.6"/>
+  </g>
 </svg>
