@@ -149,28 +149,17 @@ module.exports = {
       }
     }
   } },
-  'layout: on a wide screen, the two columns start at the same height': { only: 'mouse', async run(a) {
-    await a.page.setViewportSize({ width: 1280, height: 800 });
-    await a.open();
-    const top = (sel) => a.get((s) => document.querySelector(s).getBoundingClientRect().top, sel);
-    ok(Math.abs(await top('.steppers') - await top('#ex-list')) < 1.5, 'a workout');
-    await a.get(() => { addSession(workouts[0], 600, Date.now()); goTo('#/sessions'); });
-    await a.wait(300);
-    ok(Math.abs(await top('.s-sum') - await top('.s-list')) < 1.5, 'the history');
-  } },
-  'session: confetti falls once at the end, and leaves nothing behind': { async run(a) {
+  'session: the glow has the color of the step, and goes out on pause': { async run(a) {
     await a.open({ edit: false });
-    const end = () => a.get(() => { startWorkout(workouts[0], { enter: false }); goSeg(P.segs.length - 1, performance.now()); finish(performance.now()); });
-    const papers = () => a.count('.confetti i');
-    await end();
-    ok(await papers() > 20);
-    eq(await a.get(() => getComputedStyle(document.querySelector('.confetti')).pointerEvents), 'none', 'the buttons stay reachable');
-    await a.wait(5200);
-    eq(await papers(), 0);
-    await a.get(() => closePlayer({ keepProgress: false }));
-    await a.page.emulateMedia({ reducedMotion: 'reduce' });
-    await end();
-    eq(await papers(), 0, 'none when animations are reduced');
+    const glow = () => a.get(() => { const s = getComputedStyle(P.el, '::before'); return [s.getPropertyValue('--halo'), +s.opacity]; });
+    const step = async (type) => { await a.get((x) => goSeg(P.segs.findIndex((s) => s.type === x), performance.now()), type); await a.wait(700); return glow(); };
+    await a.get(() => startWorkout(workouts[0], { enter: false }));
+    const [work, seen] = await step('work'), [rest] = await step('rest');
+    ok(seen > .1, 'visible');
+    ok(work !== rest, 'one color for each');
+    await a.get(() => togglePause());
+    await a.wait(500);
+    eq((await glow())[1], 0);
   } },
   'home: the empty list sits between the title and the middle of the page': { async run(a) {
     await a.open({ workouts: [], edit: false });
@@ -2021,11 +2010,11 @@ module.exports = {
     eq(await lines('.w-row'), '001');
     await a.key('Escape');
     eq(await lines('.w-row'), '111');
-    eq(await a.get(() => getComputedStyle(document.querySelector('.w-row:last-child'), '::after').display), 'none', 'nothing under the last card');
     await a.get(() => goTo('#/edit/a'));
     await a.wait(300);
     await toCards(a);
-    eq(await lines('.rr-line'), '0', 'the rounds');
+    eq(await lines('.rc-line:not(.rr-line)'), '0', 'the rounds');
+    eq(await a.get(() => getComputedStyle(document.querySelector('.steppers')).borderBottomColor), 'rgba(0, 0, 0, 0)');
     await a.key('ArrowDown');
     eq((await lines('.ex-row')).slice(0, 2), '01');
   } },
@@ -3106,7 +3095,7 @@ module.exports = {
     await a.open({ edit: false });
     const look = () => a.get(() => [getComputedStyle(document.body).backgroundColor === 'rgb(14, 16, 20)' ? 'dark' : 'light',
       getComputedStyle(document.documentElement).colorScheme, [...document.querySelectorAll('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches).content].join(' '));
-    const DARK = 'dark dark #0e1014', LIGHT = 'light light #f3f4f7';
+    const DARK = 'dark dark #0e1014', LIGHT = 'light light #ffffff';
     const choose = async (id) => { await a.tap('[data-page=theme]'); await a.tap(`[data-theme-pick=${id}]`);
       eq(await a.get(() => document.querySelector('[data-theme-pick][aria-pressed=true]').dataset.themePick), id);
       await a.tap('.sheet [data-back]'); };
