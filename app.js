@@ -345,19 +345,21 @@ function route() {
   if (here !== before) {
     const saved = !!draft && workouts.includes(draft); // un nouvel entraînement a pu prendre son adresse, un entraînement vide disparaître
     cameFrom = here !== '#/sessions' || !before?.startsWith('#/edit/') ? null : saved ? '#/edit/' + draft.id : before === '#/edit/new' ? before : null;
+    if (before && !heading && !counted) recordVisit(before === '#/edit/new' && saved ? '#/edit/' + draft.id : before, here, y, !animate);
   }
+  counted = false;
+  const go = heading;
+  heading = null;
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
   else if (location.hash === '#/sessions') keepStepFocus(() => renderSessions());
   else renderHome();
-  window.scrollTo(0, before === here ? y : here === 'home' ? homeY : returning ? editY : 0);
+  window.scrollTo(0, before === here ? y : go?.y !== undefined ? go.y : here === 'home' ? homeY : returning ? editY : 0);
   if (here === 'home' && backTo) { focusCard(backTo); cardOf(backTo)?.scrollIntoView({ block: 'nearest' }); }
   backTo = null;
   // un nouvel entraînement : on écrit aussitôt son nom. Pas au doigt, où le clavier cacherait la moitié de la page
-  if (here === '#/edit/new' && before !== here && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
-  const go = heading;
-  heading = null;
-  if (go?.page === pageNow()) travel(go.dir); // venu ici pour annuler ou rétablir
+  if (here === '#/edit/new' && before !== here && !go && matchMedia('(hover: hover) and (pointer: fine)').matches) $('#w-name').focus({ preventScroll: true });
+  if (go?.dir && go.page === pageNow()) travel(go.dir); // venu ici pour annuler ou rétablir
   if (animate && before && before !== here) slidePage(how?.dir ?? (here === 'home' ? -1 : 1), how?.ms);
 }
 // D'un entraînement à sa copie, et retour : les deux se ressemblent, la page glisse donc un peu plus longuement
@@ -365,6 +367,7 @@ let slide = null; // { dir, ms }
 function goCopy(w, dir = 1) {
   if (location.hash === '#/edit/' + w.id) return;
   goTo('#/edit/' + w.id);
+  counted = true;
   slide = { dir, ms: 360 };
 }
 // la page arrive de la droite quand on avance, l'accueil de la gauche quand on y revient ; ce qui est fixé en bas apparaît sur place
@@ -393,13 +396,15 @@ function navClick(tgt) {
 }
 
 /* ---------- Annuler, rétablir ----------
-   Tout ce que l'on a fait dans l'app, dans l'ordre : chaque étape sait se défaire et se refaire, sur sa page (step.page), où l'on revient
+   Comme le retour et le suivant d'un navigateur, modifications comprises : les pages ouvertes ({ from, to }) et tout ce que l'on a fait
+   dans l'app, dans l'ordre, une chose à la fois. Chaque étape sait se défaire et se refaire, sur sa page (step.page), où l'on revient
    pour voir ce qui change. page : null si l'étape change elle-même de page. fits : faux si un autre appareil a changé cela depuis. */
 let steps = { past: [], next: [] };
-let heading = null; // en route vers la page d'une étape : { dir, page }
+let heading = null; // en route vers une page : { page, y (où l'on en était), dir (l'étape à défaire ou refaire en arrivant) }
+let counted = false; // ce changement de page fait déjà partie d'une étape
 const pageNow = () => (onHome() ? 'home' : location.hash);
 const emptied = new Map(); // entraînements partis parce que vides : annuler ou rétablir peut les remplir de nouveau
-const STEPS_MAX = 100;
+const STEPS_MAX = 200;
 let stepGroup = null; // plusieurs étapes qui n'en font qu'une
 function addStep(step) {
   if (stepGroup) { stepGroup.push(step); return; }
@@ -420,26 +425,73 @@ function asOneStep(act) {
   });
 }
 function dropSteps(page) { steps = { past: steps.past.filter((x) => x.page !== page), next: steps.next.filter((x) => x.page !== page) }; updateSteps(); }
+// un entraînement supprimé pour de bon, ou sur un autre appareil : sa page n'existe plus
+function isLost(page) {
+  const id = page.startsWith('#/edit/') && page.slice(7);
+  return !!id && id !== 'new' && !emptied.has(id) && !workouts.some((w) => w.id === id);
+}
+// remet un entraînement parti parce que vide, avant de revenir sur sa page
+function revive(page) {
+  const w = page.startsWith('#/edit/') && emptied.get(page.slice(7));
+  if (w && !workouts.some((x) => x.id === w.id)) restoreWorkouts([[w, workouts.filter((x) => x.position < w.position).length]]);
+}
+// Une page de plus. Elle fait oublier les pages suivantes, comme dans un navigateur, mais jamais les modifications annulées.
+// byBrowser : le retour ou le suivant du navigateur ; s'il fait le même chemin que nos flèches, elles le suivent
+function recordVisit(from, to, y, byBrowser) {
+  const { past, next } = steps, last = past.at(-1), ahead = next.at(-1);
+  if (isLost(to) || (isLost(from) && !last?.arrives)) return;
+  if (byBrowser && last?.to === from && last.from === to) { last.yTo = y; next.push(past.pop()); return; }
+  if (byBrowser && ahead?.from === from && ahead.to === to) { ahead.y = y; past.push(next.pop()); return; }
+  past.splice(last?.arrives ? -1 : past.length, 0, { page: null, from, to, y }); // supprimé depuis sa page : on la quitte, puis il disparaît de l'accueil
+  if (last) delete last.arrives;
+  if (past.length > STEPS_MAX) past.shift();
+  steps.next = next.filter((x) => !x.to);
+}
 function travel(dir) {
   const [from, to] = dir < 0 ? [steps.past, steps.next] : [steps.next, steps.past];
   if (!from.length || heading || pressing || gestureActive || selecting) return;
   closeSwiped();
-  const step = from.at(-1), id = step.page?.startsWith('#/edit/') && step.page.slice(7);
-  if (id) {
-    const w = workouts.find((x) => x.id === id) || emptied.get(id);
-    // supprimé ou changé sur un autre appareil : ses étapes ne valent plus rien, on passe à la suivante
-    if (!w || (step.fits && !step.fits(dir, w))) { dropSteps(step.page); travel(dir); return; }
-    if (!workouts.includes(w)) restoreWorkouts([[w, workouts.filter((x) => x.position < w.position).length]]);
+  const step = from.at(-1), page = step.to ? (dir < 0 ? step.from : step.to) : step.page;
+  const moves = !!page && page !== pageNow();
+  // un exercice tapé mais pas encore ajouté : il l'est avant de changer de page, c'est donc la dernière chose faite
+  if (moves && addTyped()) { renderExList(); travel(dir); return; }
+  if (page && isLost(page)) {
+    if (step.to) { from.pop(); updateSteps(); } else dropSteps(page);
+    travel(dir);
+    return;
   }
-  if (step.page && step.page !== pageNow()) {
-    heading = { dir, page: step.page };
-    goTo(step.page === 'home' ? '#/' : step.page);
+  if (step.to) {
+    from.pop();
+    to.push(step);
+    if (!moves) { updateSteps(); travel(dir); return; } // déjà sur cette page
+    revive(page);
+    const y = window.scrollY;
+    heading = { page, y: (dir < 0 ? step.y : step.yTo) || 0 };
+    if (dir < 0) step.yTo = y; else step.y = y;
+    updateSteps();
+    openPage(page, dir);
+    return;
+  }
+  if (page?.startsWith('#/edit/')) {
+    // changé sur un autre appareil : ses étapes ne valent plus rien, on passe à la suivante
+    const w = workouts.find((x) => x.id === page.slice(7)) || emptied.get(page.slice(7));
+    if (step.fits && !step.fits(dir, w)) { dropSteps(page); travel(dir); return; }
+    revive(page);
+  }
+  if (moves) {
+    if (dir > 0) to.push({ page: null, from: pageNow(), to: page, y: window.scrollY });
+    heading = { dir, page };
+    openPage(page, dir);
     return; // la suite une fois la page affichée, voir route
   }
   from.pop();
   to.push(step);
   if (dir < 0) step.undo(); else step.redo();
   updateSteps();
+}
+function openPage(page, dir) {
+  goTo(page === 'home' ? '#/' : page);
+  slide = { dir };
 }
 function updateSteps() {
   for (const [sel, list] of [['[data-undo]', steps.past], ['[data-redo]', steps.next]]) for (const b of app.querySelectorAll(sel)) {
@@ -494,7 +546,9 @@ document.addEventListener('keydown', (e) => {
   if ((k !== 'z' && !redo) || !(e.ctrlKey || e.metaKey) || e.altKey || P || layers() || pop || gestureActive) return;
   if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && !e.target.value)) return;
   e.preventDefault();
+  const left = $('#ex-list') && draft ? draft.id : null;
   stayOnCard(() => travel(redo ? 1 : -1));
+  if (heading?.page === 'home' && !heading.dir) backTo = left; // comme avec Échap, la carte de l'entraînement que l'on quitte est entourée
 });
 
 // En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
@@ -1026,7 +1080,7 @@ function copyWorkout(w, after = w, same = false) { // after : l'entraînement so
 }
 // Depuis l'éditeur : on revient à l'accueil, où la flèche « annuler » remet l'entraînement
 function deleteWorkout(w) {
-  addStep({ ...removeStep([w]), page: 'home' });
+  addStep({ ...removeStep([w]), page: 'home', arrives: true });
   goTo('#/');
 }
 // Depuis l'éditeur, la copie s'ouvre ; l'annuler ramène à l'original
@@ -1145,6 +1199,8 @@ function persist() {
     draft.position = topPosition();
     workouts.unshift(draft);
     history.replaceState(history.state, '', '#/edit/' + draft.id);
+    const visit = steps.past.at(-1);
+    if (visit?.to === '#/edit/new') visit.to = '#/edit/' + draft.id;
     here = location.hash;
     homeY = 0; // il est en haut de l'accueil
     // l'entraînement existe désormais : menu ⋯ visible
