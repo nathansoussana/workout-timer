@@ -934,20 +934,38 @@ module.exports = {
     await a.tap('#launch');
     eq(await a.get(() => P.w.exercises.map((x) => x.name).join()), 'Corde');
   } },
-  'escape: in full screen, the first one only leaves full screen, the next one closes the workout': { only: 'mouse', async run(a) {
-    await a.open({ edit: false });
-    // en plein écran, Échap appartient au navigateur ; certains l'envoient aussi à la page
-    const full = (on) => a.get((on) => { Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: on ? document.documentElement : null }); }, on);
+  'escape: in full screen, it closes the workout too, even when the browser keeps the key': { only: 'mouse', async run(a) {
+    await a.open();
+    const full = (on) => a.get((on) => { Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: on ? document.documentElement : null }); document.dispatchEvent(new Event('fullscreenchange')); }, on);
+    const page = await a.get(() => location.hash);
     for (const done of [false, true]) {
-      await a.get((done) => { startWorkout(workouts[0]); if (done) finish(performance.now()); }, done);
-      await full(true);
+      const start = async () => { await a.get((done) => { escapeKept = false; startWorkout(workouts[0]); escapeKept = false; if (done) finish(performance.now()); }, done); await a.wait(100); await a.get(() => { escapeKept = false; }); await full(true); };
+      // la touche arrive à l'app
+      await start();
       await a.key('Escape');
-      eq(await a.inPlayer(), true);
+      eq(await a.inPlayer(), false, 'the key');
       await full(false);
+      await a.wait(350);
+      // le navigateur la garde, ou l'envoie juste après : une seule étape
+      await start();
+      await full(false);
+      eq(await a.inPlayer(), false, 'kept by the browser');
       await a.key('Escape');
-      eq(await a.inPlayer(), false);
-      await a.wait(300);
+      eq(await a.get(() => location.hash), page, 'only one step');
+      await a.wait(350);
     }
+    // l'aperçu d'abord ; et F ne quitte que le plein écran
+    await a.get(() => { startWorkout(workouts[0]); openOverview(); });
+    await a.wait(100);
+    await a.get(() => { escapeKept = false; });
+    await full(true);
+    await full(false);
+    eq(await a.get(() => [!!P, !!P?.overview].join()), 'true,false', 'only the overview');
+    await full(true);
+    await a.get(() => { document.exitFullscreen = async () => {}; });
+    await a.key('f');
+    await full(false);
+    eq(await a.inPlayer(), true, 'F');
   } },
   'escape: closes the last screen': { only: 'mouse', async run(a) {
     await a.open({ edit: false });
@@ -4777,7 +4795,7 @@ module.exports = {
     eq(await a.count('.player.done'), 1);
     eq((await a.get(() => loadHistory())).length, 1);
   } },
-  'full screen: Escape closes the overview first, then leaves the full screen, then the timer': { only: 'mouse', async run(a) {
+  'full screen: Escape closes the overview first, then the timer and the full screen together': { only: 'mouse', async run(a) {
     await a.open();
     await a.get(() => {
       window.calls = [];
@@ -4794,9 +4812,7 @@ module.exports = {
     await a.key('Escape');
     eq(await now(), '101', 'only the overview');
     await a.key('Escape');
-    eq(await now(), '100', 'then the full screen');
-    await a.key('Escape');
-    eq(await now(), '000', 'then the timer');
+    eq(await now(), '000', 'then the timer and the full screen');
     eq(await a.get(() => calls.join()), 'lock Escape,unlock');
     // F : en sortir et y revenir, sans toucher à la séance ; pas ailleurs que dans le chrono
     await a.key('f');

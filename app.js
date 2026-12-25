@@ -3630,7 +3630,7 @@ function startWorkout(w, { enter = true } = {}) {
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
   // en plein écran, le navigateur garde Échap pour en sortir ; là où il le permet (Chrome, Edge), l'app la reçoit : elle ferme d'abord l'aperçu
-  navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+  navigator.keyboard?.lock?.(['Escape']).then(() => { escapeKept = true; }, () => {});
   document.documentElement.requestFullscreen?.().catch(() => {});
 
   if (resume) {
@@ -3743,14 +3743,24 @@ function onPlayerKey(e) {
   else if (e.key === 'Escape') leaveStep(e);
 }
 function toggleFullscreen() {
+  if (document.fullscreenElement) byF = true;
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
-// Échap : d'abord le plein écran, puis le chrono ; restée enfoncée, elle ne fait que le premier
-function leaveStep(e) {
-  if (e.repeat) return;
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); else closePlayer();
-}
+// Échap : le chrono et le plein écran, ensemble
+function leaveStep(e) { if (!e.repeat) closePlayer(); }
+// Safari et Firefox gardent Échap pour sortir du plein écran, sans la donner à l'app : en sortir autrement que par F vaut Échap.
+// Sur un ordinateur seulement : un téléphone peut le quitter de lui-même (appel, notification), et la séance doit continuer
+let escapeKept = false, byF = false, leftFull = -1e9;
+document.addEventListener('fullscreenchange', () => {
+  const f = byF;
+  byF = false;
+  if (document.fullscreenElement || !P || f || escapeKept || !document.hasFocus() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  leftFull = performance.now();
+  if (P.overview) closeOverview(); else closePlayer();
+});
+// si le navigateur envoie quand même la touche juste après, elle a déjà servi
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && performance.now() - leftFull < 300) e.stopImmediatePropagation(); }, true);
 
 function goSeg(i, ts) {
   // le temps passé en préparation (au début ou à la reprise) ne compte pas dans la durée de la séance
