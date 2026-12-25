@@ -540,7 +540,7 @@ module.exports = {
     await a.tap('#add-input');
     eq(await a.count('.suggest button'), 1, 'back in the field, they are back');
   } },
-  'suggestions: with the keyboard, Tab goes to them, Enter picks, Escape ends the typing': { only: 'mouse', async run(a) {
+  'suggestions: with the keyboard, Tab goes to them, Enter picks, Escape goes back to the field': { only: 'mouse', async run(a) {
     await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Pont')] })] });
     await a.tap('#add-input');
     await a.type('po');
@@ -555,9 +555,43 @@ module.exports = {
     await a.key('Tab');
     await a.key('Escape');
     await a.wait(150);
-    eq(await a.count('.suggest button'), 0);
+    eq(await a.focus(), 'add-input');
+    eq(await a.count('.suggest button'), 2, 'the names stay');
+    await a.type('m');
+    eq(await a.page.inputValue('#add-input'), 'pom', 'typing goes on');
+    await a.key('Escape');
+    await a.wait(150);
+    eq(await a.count('.suggest button'), 0, 'a second one ends the typing');
     ok(await a.get(() => location.hash.startsWith('#/edit/')), 'still in the editor');
-    eq(await a.page.inputValue('#add-input'), 'po');
+    eq(await a.page.inputValue('#add-input'), 'pom');
+  } },
+  'suggestions: ↑ or ↓ goes to them, the same arrow goes on, the other one comes back': { only: 'mouse', async run(a) {
+    await a.open({ workouts: [workout(), workout({ id: 'b', exercises: [ex('Pompes'), ex('Pont')] })] });
+    const on = () => a.get(() => { const el = document.activeElement; return el.dataset.suggest || el.id || (el.matches('.add-pause') ? 'pause' : el.closest('.ex-row') ? 'card' : el.tagName); });
+    await a.tap('#add-input');
+    await a.type('po');
+    for (const [there, back, further] of [['ArrowDown', 'ArrowUp', 'pause'], ['ArrowUp', 'ArrowDown', 'card']]) {
+      await a.key(there);
+      eq(await on(), 'Pompes', there);
+      ok(await a.get(() => document.activeElement.matches(':focus-visible')), 'framed');
+      await a.key('ArrowRight');
+      eq(await on(), 'Pont');
+      await a.key(back);
+      eq(await on(), 'add-input', back);
+      eq(await a.page.inputValue('#add-input'), 'po');
+      await a.key(there);
+      await a.key(there);
+      eq(await on(), further, `${there} again`);
+      await a.key(back);
+      eq(await on(), 'add-input', 'back in the field');
+    }
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    eq(await a.get(() => workouts[0].exercises.at(-1).name), 'Pompes');
+    eq(await on(), 'add-input');
+    eq(await a.page.inputValue('#add-input'), '');
+    await a.key('ArrowDown');
+    eq(await on(), 'pause', 'without names, straight on');
   } },
   'suggestions: all the names, on a line that scrolls': { async run(a) {
     const names = Array.from({ length: 12 }, (_, i) => 'Pompes ' + 'abcdefghijkl'[i]);

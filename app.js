@@ -842,10 +842,23 @@ function renderEdit(id) {
     (e.target[to] || (e.key === 'ArrowLeft' ? $('#add-input') : e.target)).focus({ preventScroll: true });
     document.activeElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  $('#suggest').addEventListener('keydown', (e) => { // Échap : comme dans le champ, termine la saisie
-    if (e.key !== 'Escape' || e.repeat) return;
-    e.stopPropagation();
-    e.target.blur();
+  // ↑ ou ↓ : du champ au premier nom suggéré ; la même flèche continue plus loin, l'autre revient au champ
+  let entered = 'ArrowUp'; // avec Tab : comme à l'écran, le champ est en dessous
+  const plainArrow = (e) => (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey);
+  $('#add-input').addEventListener('focus', () => { entered = 'ArrowUp'; });
+  $('#add-input').addEventListener('keydown', (e) => {
+    const first = $('[data-suggest]');
+    if (!first || !plainArrow(e)) return;
+    e.preventDefault();
+    entered = e.key;
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  $('#suggest').addEventListener('keydown', (e) => { // Échap : revenir au champ, ce qui est tapé y reste
+    if (e.key === 'Escape') e.stopPropagation();
+    if (e.key === 'Escape' ? e.repeat : !plainArrow(e) || e.key === entered) return;
+    e.preventDefault();
+    $('#add-input').focus({ preventScroll: true });
   });
   // pendant la saisie : le champ reste visible au-dessus du clavier et de la barre du bas
   $('#add-input').addEventListener('focus', () => setTimeout(() => keepAddVisible(true), 50));
