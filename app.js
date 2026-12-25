@@ -346,6 +346,7 @@ function route() {
     const saved = !!draft && workouts.includes(draft); // un nouvel entraînement a pu prendre son adresse, un entraînement vide disparaître
     cameFrom = here !== '#/sessions' || !before?.startsWith('#/edit/') ? null : saved ? '#/edit/' + draft.id : before === '#/edit/new' ? before : null;
   }
+  trip = null;
   steps = arriveAt(pageNow()); // les flèches ne concernent que cette page
   const m = location.hash.match(/^#\/edit\/(.+)$/);
   if (m) keepStepFocus(() => renderEdit(decodeURIComponent(m[1])));
@@ -422,9 +423,47 @@ function asOneStep(act) {
   try { act(); } finally { stepGroup = null; }
   if (all.length) addStep(all.length === 1 ? all[0] : {
     fits: (dir, w) => { const x = all.at(dir < 0 ? -1 : 0); return !x.fits || x.fits(dir, w); },
-    undo() { [...all].reverse().forEach((x) => x.undo()); },
-    redo() { all.forEach((x) => x.redo()); },
+    undo() { showTogether(() => [...all].reverse().forEach((x) => x.undo())); },
+    redo() { showTogether(() => all.forEach((x) => x.redo())); },
   });
+}
+/* Annuler ou rétablir amène l'écran là où cela change, puis le montre : ce qui revient, a bougé ou a changé s'éclaire un instant ;
+   ce qui s'en va ne part qu'une fois sous les yeux. */
+let trip = null; // en chemin : ce qu'il reste à montrer en arrivant
+let together = null; // plusieurs étapes en une : tout ce qu'elles changent, montré ensemble à la fin
+function showTogether(act) {
+  const all = together = [];
+  try { act(); } finally { together = null; }
+  showChanged([...new Set(all)]);
+}
+// what : des cartes (leur id) ou des éléments
+function showChanged(what, then) {
+  if (together && !then) { together.push(...what); return; }
+  trip?.();
+  const els = what.map((x) => (typeof x === 'string' ? cardOf(x) : x)).filter((el) => el?.isConnected);
+  if (!els.length) return;
+  const arrive = trip = () => { trip = null; if (then) then(els.filter((el) => el.isConnected)); else els.forEach(lightUp); };
+  // sa place une fois posé, sans le mouvement en cours
+  let top = 0;
+  for (let el = els[0]; el; el = el.offsetParent) top += el.offsetTop;
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(els[0]), from = parseFloat(scrollMarginTop) || 84, to = innerHeight - (parseFloat(scrollMarginBottom) || 110);
+  const high = els[0].offsetHeight, y = window.scrollY, most = document.documentElement.scrollHeight - innerHeight;
+  const goal = Math.round(Math.max(0, Math.min(most, top + high / 2 - (from + to) / 2)));
+  if ((top - y >= from - 1 && top + high - y <= to + 1) || Math.abs(goal - y) < 2) { arrive(); return; }
+  window.scrollTo({ top: goal, behavior: calmMotion() ? 'instant' : 'smooth' });
+  const start = performance.now();
+  let last = -1, still = 0;
+  (function wait() {
+    if (trip !== arrive) return;
+    still = window.scrollY === last ? still + 1 : 0;
+    last = window.scrollY;
+    if (Math.abs(last - goal) < 2 || still > 8 || performance.now() - start > 1500) arrive(); // still : le doigt ou la molette a arrêté le défilement
+    else requestAnimationFrame(wait);
+  })();
+}
+function lightUp(el) {
+  const tint = { backgroundColor: 'color-mix(in srgb, var(--rest) 32%, var(--card))' };
+  ($('.swipe-face', el) || el).animate([tint, { ...tint, offset: .35 }, {}], { duration: 1100, easing: 'ease-out' });
 }
 function travel(dir) {
   const [from, to] = dir < 0 ? [steps.past, steps.next] : [steps.next, steps.past];
@@ -464,7 +503,7 @@ function keepCard(draw) {
 const pastedUnder = new Map(); // copie → la carte où l'on était en la collant
 // Supprimer, annuler ou rétablir au clavier : on reste toujours sur une carte. Celle qui revient ; ou, si la nôtre est partie,
 // celle où l'on était avant de la coller, sinon la suivante, sinon la précédente
-function stayOnCard(act) {
+function stayOnCard(act, scroll = true) { // scroll : faux si act amène déjà l'écran au bon endroit
   const row = focusedCard();
   if (!row) { act(); return; }
   const page = location.hash, { id } = row.dataset, ids = () => (onHome() ? workouts : page === '#/sessions' ? within(mySessions(), period(shown.unit, shown.at)) : draft?.exercises || []).map((x) => x.id);
@@ -475,7 +514,7 @@ function stayOnCard(act) {
   const to = back || (now.includes(id) ? null : [pastedUnder.get(id), ...was.slice(i + 1), ...was.slice(0, Math.max(0, i)).reverse()].find((x) => now.includes(x)));
   if (!to) return;
   focusCard(to);
-  cardOf(to)?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
+  if (scroll) cardOf(to)?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
 }
 // une page redessinée garde le focus sur la même flèche
 function keepStepFocus(draw) {
@@ -490,7 +529,7 @@ document.addEventListener('keydown', (e) => {
   if ((k !== 'z' && !redo) || !(e.ctrlKey || e.metaKey) || e.altKey || P || layers() || pop || gestureActive) return;
   if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && !e.target.value)) return;
   e.preventDefault();
-  stayOnCard(() => travel(redo ? 1 : -1));
+  stayOnCard(() => travel(redo ? 1 : -1), false);
 });
 
 // En quittant l'éditeur, un entraînement vidé de tout contenu (ni nom ni exercice) n'a rien à faire sur l'accueil
@@ -947,15 +986,23 @@ function dropWorkouts(list) {
 function leaveHome(list) {
   leaveRows(list.map((w) => $(`.w-row[data-id="${w.id}"]`)).filter(Boolean), () => { if (!P && onHome()) renderHome({ animate: true }); });
 }
+// annulées ou rétablies : on va d'abord les voir
+function leaveInSight(list) {
+  if (P || !onHome()) return;
+  const ids = list.map((w) => w.id);
+  for (const id of ids) if (cardOf(id)) cardOf(id).inert = true;
+  showChanged(ids, () => leaveHome(list));
+}
+const showWorkouts = (list) => { if (!P && onHome()) showChanged(list.map((w) => w.id)); };
 const byIds = (list) => { const ids = new Set(list.map((w) => w.id)); return workouts.filter((w) => ids.has(w.id)); };
 // supprime ces entraînements, et rend l'étape qui les remet
 function removeStep(list) {
   let gone = dropWorkouts(list);
-  return { undo() { restoreWorkouts(gone); }, redo() { const l = byIds(list); gone = dropWorkouts(l); leaveHome(l); } };
+  return { undo() { restoreWorkouts(gone); showWorkouts(list); }, redo() { const l = byIds(list); gone = dropWorkouts(l); leaveInSight(l); } };
 }
 function copyStep(copies) {
   let gone = [];
-  return { undo() { const l = byIds(copies); gone = dropWorkouts(l); leaveHome(l); }, redo() { restoreWorkouts(gone); } };
+  return { undo() { const l = byIds(copies); gone = dropWorkouts(l); leaveInSight(l); }, redo() { restoreWorkouts(gone); showWorkouts(copies); } };
 }
 function moveStep(id, from, to) {
   const put = (position) => {
@@ -966,7 +1013,7 @@ function moveStep(id, from, to) {
     saveWorkouts();
     scheduleSync();
     renderHome({ animate: true });
-    cardOf(id)?.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
+    showChanged([id]);
   };
   return { undo: () => put(from), redo: () => put(to) };
 }
@@ -1120,22 +1167,33 @@ function applyEdit(from, to) {
   $('#w-name').value = draft.name;
   for (const k of ['work', 'rest']) $(`#val-${k}`).textContent = fmtSet(draft[k]);
   persist();
+  // des cartes s'en vont : on va d'abord les voir partir
+  const w = draft, kept = new Set(b.exercises.map((x) => x.id)), lost = [...$('#ex-list').children].filter((li) => !kept.has(li.dataset.id));
+  if (lost.length) {
+    for (const li of lost) li.inert = true;
+    showChanged(lost, (rows) => leaveRows(rows, () => { if (draft === w && $('#ex-list')) renderExList(); }));
+    return;
+  }
   renderExList();
   showChange(a, b);
 }
-// amène à l'écran ce qui vient de changer, et le souligne d'un bref fondu
+// les cartes qui ont changé de place : celles hors de la plus longue suite restée dans l'ordre
+function movedIds(a, b) {
+  const at = new Map(b.map((x, i) => [x.id, i])), ids = a.map((x) => x.id).filter((id) => at.has(id)), best = [];
+  ids.forEach((id, i) => {
+    best[i] = [id];
+    for (let k = 0; k < i; k++) if (at.get(ids[k]) < at.get(id) && best[k].length >= best[i].length) best[i] = [...best[k], id];
+  });
+  const calm = new Set(best.reduce((x, y) => (y.length > x.length ? y : x), []));
+  return ids.filter((id) => !calm.has(id));
+}
 function showChange(a, b) {
-  const old = new Map(a.exercises.map((x) => [x.id, JSON.stringify(x)])), kept = new Set(b.exercises.map((x) => x.id));
-  const changed = b.exercises.find((x) => old.get(x.id) !== JSON.stringify(x));
-  const lost = a.exercises.findIndex((x) => !kept.has(x.id)), moved = b.exercises.findIndex((x, i) => x.id !== a.exercises[i]?.id);
-  const rows = $('#ex-list').children;
-  const el = a.name !== b.name ? $('#w-name')
-    : a.work !== b.work || a.rest !== b.rest ? $('.steppers')
-    : a.rounds !== b.rounds || a.roundRest !== b.roundRest ? $('.rounds-row')
-    : changed ? $(`.ex-row[data-id="${changed.id}"]`)
-    : rows[Math.min(lost >= 0 ? lost : moved, rows.length - 1)] || $('.section-title');
-  el.scrollIntoView({ block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth' });
-  if (el.matches('.ex-row') ? changed && old.has(changed.id) : true) play($('.swipe-face', el) || el, [{ opacity: .45 }, { opacity: 1 }], 320, 'ease-out');
+  const old = new Map(a.exercises.map((x) => [x.id, JSON.stringify(x)]));
+  const changed = b.exercises.filter((x) => old.get(x.id) !== JSON.stringify(x)).map((x) => x.id);
+  const set = a.name !== b.name ? '#w-name'
+    : a.work !== b.work ? '.stepper:has(#val-work)' : a.rest !== b.rest ? '.stepper:has(#val-rest)'
+    : a.rounds !== b.rounds || a.roundRest !== b.roundRest ? '.rounds-row' : '';
+  showChanged(set ? [$(set)] : changed.length ? changed : movedIds(a.exercises, b.exercises));
 }
 
 function persist() {
@@ -3089,19 +3147,28 @@ function deleteSession(row) {
   let gone = row.inert ? null : dropSession(id);
   if (!gone) return;
   const redraw = () => { if (!P && location.hash === '#/sessions') renderSessions({ keep: true }); };
+  const day = new Date(gone.at), place = () => cardOf(id) || $(`[data-month="${+new Date(day.getFullYear(), day.getMonth(), 1)}"]`, app); // en vue de l'année, son mois
+  // on regarde une autre période : on y revient
+  const turnTo = () => {
+    const [from, to] = period(shown.unit, shown.at);
+    if (gone.at >= from && gone.at < to) return false;
+    shown = { unit: shown.unit, at: gone.at };
+    return true;
+  };
   addStep({
     undo() {
       saveHistoryDeletes(loadHistoryDeletes().filter((x) => x !== id)); // pas encore envoyée : on l'oublie
       if (!loadHistory().some((s) => s.id === id)) saveHistory([...loadHistory(), { ...gone, synced: false }]); // déjà envoyée : la séance repart dans le compte
-      const [from, to] = period(shown.unit, shown.at);
-      if (gone.at < from || gone.at >= to) shown = { unit: shown.unit, at: gone.at }; // on regarde une autre période : on y revient
+      turnTo();
       redraw();
+      showChanged([place()]);
       scheduleSync();
     },
     redo() {
+      if (turnTo()) redraw();
       const card = cardOf(id);
       gone = dropSession(id) || gone;
-      if (card) leaveRow(card, redraw); else redraw();
+      if (card) { card.inert = true; showChanged([card], (rows) => leaveRows(rows, redraw)); } else { redraw(); showChanged([place()]); }
     },
   });
   leaveRow(row, redraw);

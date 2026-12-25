@@ -2368,6 +2368,72 @@ module.exports = {
     // au clavier aussi, rien ne change de page
     if (a.mode === 'mouse') { await go('#/edit/c'); await a.key('Control+z'); await a.wait(300); eq(await at(), '#/edit/c,0,0'); }
   } },
+  'undo: the screen goes where it changes and lights it up; what leaves is seen leaving': { async run(a) {
+    const many = Array.from({ length: 24 }, (_, i) => workout({ id: 'w' + i, name: 'W' + i, position: i }));
+    many[0].exercises = Array.from({ length: 24 }, (_, i) => ex('E' + i));
+    await a.open({ workouts: many, edit: false });
+    // tout en haut ou tout en bas, puis la flèche : rend ce qui s'est éclairé, et ce qui est parti sous les yeux
+    const go = async (key, end) => {
+      await a.get((y) => window.scrollTo({ top: y, behavior: 'instant' }), end ? 1e6 : 0);
+      await a.get((k) => {
+        window.seen = [];
+        const animate = Element.prototype.animate, on = (el) => { const r = el.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 60 ? '' : ' hidden'; };
+        window.restoreAnimate = () => { Element.prototype.animate = animate; };
+        Element.prototype.animate = function (f, o) {
+          const row = this.closest('[data-id]')?.dataset.id || this.id || this.className.split(' ')[0];
+          if (f[0]?.backgroundColor) window.seen.push('lit ' + row + on(this));
+          else if (f[1]?.transform === 'translateX(-24px)') window.seen.push('left ' + row + on(this));
+          return animate.call(this, f, o);
+        };
+        if (k.includes('+')) return;
+        document.querySelector(`[data-${k}]`).click();
+      }, key);
+      if (key.includes('+')) await a.key(key);
+      await a.wait(1300);
+      return a.get(() => { window.restoreAnimate(); return window.seen.join(); });
+    };
+    await a.get(() => homeActions.remove(new Set(['w2'])));
+    await a.wait(400);
+    eq(await go('undo', true), 'lit w2');
+    eq(await go('redo', true), 'left w2');
+    eq(await a.count('[data-id=w2]'), 0);
+    if (a.mode === 'mouse') { eq(await go('Control+z', true), 'lit w2'); eq(await go('Control+y', true), 'left w2'); }
+    await a.get(() => homeActions.copy(new Set(['w20', 'w21'])));
+    await a.wait(400);
+    const copies = await a.get(() => workouts.filter((w) => w.name.includes('(1)')).map((w) => w.id));
+    eq(await go('undo'), copies.map((x) => 'left ' + x).join());
+    eq(await go('redo'), copies.map((x) => 'lit ' + x).join());
+    await a.get(() => asOneStep(() => { homeActions.move(1, 0); homeActions.move(3, 2); }));
+    eq((await go('undo', true)).split(',').length, 2, 'moved together, shown together');
+    // dans un entraînement
+    await a.get(() => goTo('#/edit/w0'));
+    await a.wait(400);
+    await a.get(() => { setExDur(draft.exercises[20], 77); persist(); exActions.move(2, 20); exActions.remove(new Set([draft.exercises[1].id])); });
+    await a.wait(400);
+    await a.tap(PLUS);
+    eq(await go('undo', true), 'lit stepper');
+    eq(await go('undo', true), 'lit id-E1');
+    eq(await go('undo', true), 'lit id-E2');
+    eq(await go('undo'), 'lit id-E20');
+    eq(await go('redo'), 'lit id-E20');
+    eq(await go('redo'), 'lit id-E2');
+    eq(await go('redo', true), 'left id-E1');
+    eq(await a.page.locator('.ex-row').count(), 23);
+    // plusieurs fois de suite, sans attendre : rien n'est perdu
+    await a.get(() => { for (const k of ['undo', 'undo', 'undo', 'redo', 'redo', 'redo']) document.querySelector(`[data-${k}]`).click(); });
+    await a.wait(1300);
+    eq(await a.get(() => [...document.querySelectorAll('.ex-row')].map((x) => x.dataset.id).join() === draft.exercises.map((x) => x.id).join() && !document.querySelector('.ex-row[inert]')), true);
+    // une séance, même depuis une autre période
+    await a.get(() => { for (let i = 0; i < 14; i++) addSession(workouts[0], 600, Date.now() - i * 1000); goTo('#/sessions'); });
+    await a.wait(400);
+    const id = await a.get(() => { const x = document.querySelectorAll('.s-item')[12]; deleteSession(x); return x.dataset.id; });
+    await a.wait(400);
+    eq(await go('undo'), 'lit ' + id);
+    await a.get(() => { shown = { unit: 'month', at: shown.at - 40 * 864e5 }; renderSessions({ keep: true }); });
+    await a.wait(600);
+    eq(await go('redo'), 'left ' + id);
+    eq(await a.count('.s-item'), 13);
+  } },
   'undo: a new workout has its own changes from the first one': { async run(a) {
     await a.open({ workouts: two, edit: false });
     await a.get(() => goTo('#/edit/new'));
