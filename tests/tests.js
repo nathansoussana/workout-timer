@@ -4208,8 +4208,11 @@ module.exports = {
     const long = 'Renforcement musculaire du haut du corps et gainage complet';
     await a.open({ workouts: [workout({ name: long })] });
     const box = () => a.get(() => { const f = document.querySelector('#w-name'); return { h: f.offsetHeight, cut: f.scrollHeight > f.offsetHeight || f.scrollWidth > f.clientWidth }; });
-    const tall = await box();
+    const size = () => a.get(() => parseFloat(getComputedStyle(document.querySelector('#w-name')).fontSize));
+    const tall = await box(), small = await size();
     ok(!tall.cut, 'cut');
+    await a.page.fill('#w-name', 'A'.repeat(30));
+    ok(await size() > small, 'smaller only when long');
     await a.page.fill('#w-name', 'Court');
     const short = await box();
     ok(!short.cut && short.h < tall.h, 'back to one line');
