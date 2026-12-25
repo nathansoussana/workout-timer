@@ -376,13 +376,13 @@ function slidePage(dir, ms = 220) {
 window.addEventListener('hashchange', route);
 
 /* =========================================================
-   Barre du haut, commune à toutes les pages sauf le chrono : à gauche où l'on est, à droite annuler, rétablir, profil et ⋯
+   Barre du haut, commune à toutes les pages sauf le chrono : à gauche où l'on est, à droite le profil, puis l'édition : annuler, rétablir et ⋯
    ========================================================= */
-// écran étroit : le titre ne tient pas dans la barre à sa taille ; il passe dessous et défile avec la page (un seul des deux est affiché)
+// le titre est sous la barre et défile avec la page, comme le nom d'un entraînement
 const titleHTML = (key) => `<h1 class="page-title">${t(key)}</h1>`;
 const navHTML = (left, more = '') => `<header class="bar nav"><div class="nav-l">${left}</div>
-        <div class="steps"><button data-undo aria-label="${t('undo')}" ${steps.past.length ? '' : 'disabled'}>${ICON.undo}</button><button data-redo aria-label="${t('redo')}" ${steps.next.length ? '' : 'disabled'}>${ICON.redo}</button></div>
-        <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>${more}</header>`;
+        <button class="icon-btn acct-btn ${user ? 'on' : ''} ${sessionLost() ? 'lost' : ''} ${syncState === 'error' ? 'err' : ''}" data-account aria-label="${t('menu')}">${ICON.user}</button>
+        <div class="steps"><button data-undo aria-label="${t('undo')}" ${steps.past.length ? '' : 'disabled'}>${ICON.undo}</button><button data-redo aria-label="${t('redo')}" ${steps.next.length ? '' : 'disabled'}>${ICON.redo}</button></div>${more}</header>`;
 const backHTML = () => `<button class="icon-btn" data-back aria-label="${t('back')}">${ICON.back}</button>`;
 function navClick(tgt) {
   if (tgt.closest('[data-undo]')) travel(-1);
@@ -451,7 +451,7 @@ function updateSteps() {
 }
 // La carte où l'on est au clavier (↑ ↓), entourée
 const CARD_FOCUS = '.info, div.ex-name, .ex-dur, div.s-row';
-const FRAMED = `${CARD_FOCUS}, [data-write], .add-pause, .s-row`; // entouré avec ↑ ↓ : Échap enlève d'abord ce cadre
+const FRAMED = `${CARD_FOCUS}, [data-write], .add-pause, #launch, .s-row`; // entouré avec ↑ ↓ : Échap enlève d'abord ce cadre
 function focusedCard() {
   const el = document.activeElement;
   return (!selecting || selecting.quick) && el?.matches?.(CARD_FOCUS) ? el.closest('.w-row, .ex-row, .s-item') : null;
@@ -548,7 +548,7 @@ function drawHome({ animate = false } = {}) {
 
   app.innerHTML = `
     <div class="screen">
-      ${navHTML(`<h1>${t('workouts')}</h1>`, workouts.length ? moreHTML() : '')}${titleHTML('workouts')}
+      ${navHTML('', workouts.length ? moreHTML() : '')}${titleHTML('workouts')}
       ${workouts.length ? `<div class="list">${cards}</div>` : `
         <div class="empty">
           <div class="big">⏱️</div>
@@ -1263,8 +1263,8 @@ document.addEventListener('mousedown', (e) => { if (e.target.closest?.('div.s-ro
 // Une seule touche, hors d'une saisie. N : nouvel entraînement (accueil) ; E : Modifier, et en sortir ; H : l'historique, et en revenir ;
 // Suppr ou retour arrière : supprimer ce qui est coché, ou la carte où l'on est ; ↑ ↓ : d'une carte à l'autre, avec Maj : cocher en chemin (Modifier).
 // Dans un entraînement, ↑ ↓ passent d'abord par son nom et ses réglages (effort, repos, tours, pause entre les tours),
-// et après les exercices par le champ d'ajout et le bouton « Ajouter une pause »
-const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause', ALONE = '#w-name, .add-pause, button.s-row'; // ALONE : prend lui-même le focus
+// et après les exercices par le champ d'ajout, puis « Ajouter une pause » et « Démarrer »
+const SETTING = '.stepper, .rc-line', ADDING = '#add-form, .add-pause, #launch:enabled', ALONE = '#w-name, .add-pause, #launch, button.s-row'; // ALONE : prend lui-même le focus
 let durColumn = false; // on descend de durée en durée, plutôt que de carte en carte
 function stops() {
   const editing = !selecting && !!$('#ex-list');
@@ -1279,9 +1279,11 @@ document.addEventListener('keydown', (e) => {
   let extend = e.shiftKey && !!selecting && k.startsWith('arrow');
   // hors de Modifier, Maj + ↑ ↓ sur une carte : elle est sélectionnée avec sa voisine, puis la suite l'est en chemin
   if (e.shiftKey && !extend) {
-    const row = (k === 'arrowup' || k === 'arrowdown') && !e.target.matches?.('input, textarea') && selectFrom();
+    const at = document.activeElement?.closest?.('.w-row, .ex-row');
+    const row = (k === 'arrowdown' || (k === 'arrowup' && at)) && !e.target.matches?.('input, textarea') && selectFrom();
     if (!row) return;
     pickRow(row.dataset.id);
+    if (!at) { e.preventDefault(); row.scrollIntoView({ block: 'nearest' }); return; } // aucune encadrée : la première visible, seule
     extend = true;
   }
   if (k === 'arrowup' || k === 'arrowdown') {
@@ -2084,12 +2086,15 @@ function editPage() {
   else if (draft?.exercises.length) startSelect($('#ex-list'), exActions);
 }
 // Au clavier (Maj + ↑ ↓, Ctrl + A), on sélectionne depuis la carte où l'on est sans ouvrir Modifier : la page reste comme elle est,
-// les cartes choisies ressortent. Rend cette carte, s'il y en a une
+// les cartes choisies ressortent. Sans carte encadrée, on part de la première visible. Rend cette carte, s'il y en a une
 function selectFrom() {
-  const row = !layers() && document.activeElement?.closest?.('.w-row, .ex-row');
+  if (layers()) return null;
+  const at = document.activeElement?.closest?.('.w-row, .ex-row'), all = [...($('.list, #ex-list', app)?.children || [])];
+  const row = at || all.find((li) => li.getBoundingClientRect().top > 60) || all.at(-1);
   if (!row || row.inert) return null;
   if (openDur) closeDuration();
   closeSwiped();
+  if (!at) ($('.info, .ex-name', row) || $('.ex-dur', row)).focus({ preventScroll: true });
   selecting = { list: row.parentElement, ids: new Set(), from: null, quick: true, actions: onHome() ? homeActions : exActions, behind: [], ui: [] };
   return row;
 }
@@ -2206,9 +2211,10 @@ function pickAll(on) {
   selecting.from = null;
   updateSelect();
 }
-// Ctrl + A, ou Cmd + A sur Mac : tout cocher, aussi depuis la carte où l'on est (↑ ↓). Ailleurs, et dans un champ, le raccourci garde son rôle habituel
+// Ctrl + A, ou Cmd + A sur Mac : tout cocher, aussi hors de Modifier, à l'accueil et dans un entraînement. Dans l'historique, et dans un champ, le raccourci garde son rôle habituel
 document.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || P || e.target.matches?.('input, textarea')) return;
+  if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || P) return;
+  if (e.target.matches?.('input, textarea') && !(e.target.id === 'add-input' && !e.target.value)) return; // le champ d'ajout vide n'a rien à sélectionner
   if (!selecting && (gestureActive || !selectFrom())) return;
   e.preventDefault();
   if (!gestureActive) pickAll(true);
@@ -2677,7 +2683,7 @@ function sessionsPage({ unit, at }) {
   }
   const html = `
     <div class="screen sessions">
-      ${navHTML(`${backHTML()}<h1>${t('history')}</h1>`)}${titleHTML('history')}
+      ${navHTML(backHTML())}${titleHTML('history')}
       ${!all.length ? `<div class="empty">${ICON.history}<p>${t('noSessions')}</p></div>` : `
       <div class="seg-ctl" role="group">${UNITS.map((u) => `<button data-unit="${u}" aria-pressed="${u === unit}">${t(u)}</button>`).join('')}</div>
       <div class="s-nav">

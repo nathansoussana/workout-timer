@@ -134,9 +134,7 @@ svg { display: block; }
   background: linear-gradient(to bottom, var(--bg) 85%, transparent);
 }
 .nav-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
-.nav h1, .page-title { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
-.page-title { display: none; margin-bottom: 16px; }
-@media (max-width: 449px) { .nav h1 { display: none; } .page-title { display: block; } }
+.page-title { margin-bottom: 16px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
 .steps { display: flex; flex: none; border-radius: 22px; background: var(--card); }
 .steps button { width: 40px; height: 44px; display: grid; place-items: center; border-radius: 22px; transition: opacity .2s; }
 .steps button:disabled { opacity: .3; }
@@ -903,7 +901,8 @@ html.grabbing, html.grabbing * { cursor: grabbing !important; }
 /* ---------- Au clavier ----------
    Le cadre entoure toute la carte, pas seulement son texte ; un bouton dans la carte garde le sien. */
 .swipe-face:has(> :is(.info, .ex-name, .pick):focus-visible), .pause-item:has(.ex-dur:focus-visible), .stepper:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: 1px; }
-.s-row:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+.s-row:focus-visible, .add-pause:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+#launch:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .rc-line:has([data-write]:focus-visible) { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius); }
 .swipe-face > :is(.info, div.ex-name, .pick):focus-visible, .pause-item .ex-dur:focus-visible, [data-write]:focus-visible { outline: none; }
 

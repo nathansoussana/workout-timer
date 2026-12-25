@@ -817,7 +817,7 @@ module.exports = {
     await a.key('e');
     await a.wait(300);
     await a.key('Shift+ArrowDown');
-    eq(await a.count('.picked'), 0);
+    eq([await a.count('.picked'), await a.count('.selecting')].join(), '1,0', 'the page stays as it is');
   } },
   'keyboard: the card reached with the arrows can be copied and pasted': { only: 'mouse', async run(a) {
     await a.open({ workouts: three, edit: false });
@@ -948,10 +948,48 @@ module.exports = {
     const picked = () => a.get(() => [...document.querySelectorAll('.picked')].map((r) => r.querySelector('h2, .ex-name').textContent).join(''));
     const press = async (k, want) => { await a.key(k); eq(await picked(), want, k); };
     const names = async () => (await exNames(a)).replaceAll(',', '');
-    // sans carte entourée : rien
+    // sans carte entourée : la première, ou toutes ; la page reste comme elle est
+    const none = () => a.get(() => { endSelect(); document.activeElement.blur(); });
+    await a.key('Shift+ArrowUp');
+    eq(await a.count('.picked'), 0);
+    await a.key('Shift+ArrowDown');
+    eq([await a.count('.picked'), await a.count('.selecting'), await on()].join(), '1,0,W');
+    await a.key('Shift+ArrowDown');
+    eq(await a.count('.picked'), 2);
+    await none();
+    await a.key('Control+a');
+    eq([await a.count('.picked'), await a.count('.selecting')].join(), '4,0');
+    await none();
+    await a.get(() => goTo('#/edit/w'));
+    await a.wait(300);
+    await none();
+    await press('Meta+a', 'ABCDE');
+    await none();
+    await press('Shift+ArrowDown', 'A');
+    await press('Shift+ArrowDown', 'AB');
+    // depuis un réglage, et depuis le champ d'ajout vide ; avec du texte, c'est lui
+    await none();
+    await a.get(() => document.querySelector('#val-work').focus());
+    await press('Shift+ArrowDown', 'A');
+    await none();
+    await a.tap('#add-input');
+    await press('Control+a', 'ABCDE');
+    await none();
+    await a.tap('#add-input');
+    await a.type('xy');
+    await press('ControlOrMeta+a', '');
+    await a.page.fill('#add-input', '');
+    await none();
+    // déplacées aussitôt
+    await a.key('Control+a');
+    await a.key('Alt+ArrowDown');
+    eq(await names(), 'ABCDE');
+    await none();
+    await a.get(() => goTo('#/sessions'));
+    await a.wait(300);
     await a.key('Shift+ArrowDown');
     await a.key('Control+a');
-    eq(await a.get(() => !!selecting), false);
+    eq(await a.get(() => !!selecting), false, 'not in the history');
     await a.get(() => goTo('#/edit/w'));
     await a.wait(300);
     await toCards(a);
@@ -1475,7 +1513,11 @@ module.exports = {
     await a.type('Ab');
     await a.key('ArrowDown');
     await a.key('ArrowDown');
-    eq(await on(), 'add-pause', 'the end');
+    eq(await on(), 'launch', 'under the break button');
+    await a.key('ArrowDown');
+    eq(await on(), 'launch', 'the end');
+    await a.key('ArrowUp');
+    eq(await on(), 'add-pause');
     await a.key('ArrowUp');
     eq(await on(), 'add-input');
     await a.key('ArrowUp');
@@ -1488,6 +1530,26 @@ module.exports = {
     await a.tap('.add-pause');
     eq(await a.count(OPEN), 1);
     ok(await on() !== 'add-input');
+    // Démarrer : Échap enlève d'abord le cadre, Entrée lance la séance
+    await a.get(() => document.activeElement.blur());
+    await a.tap('#add-input');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('Escape');
+    eq([await a.get(() => onHome()), await on() === 'launch'].join(), 'false,false');
+    await a.tap('#add-input');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    await a.key('Enter');
+    eq(await a.inPlayer(), true);
+    // un entraînement vide : rien à démarrer, on s'arrête à la pause
+    await a.open({ workouts: [], edit: false });
+    await a.get(() => goTo('#/edit/new'));
+    await a.wait(350);
+    await a.tap('#add-input');
+    await a.key('ArrowDown');
+    await a.key('ArrowDown');
+    eq(await on(), 'add-pause');
   } },
   'keyboard: the whole app without the mouse, from a new workout to the end of the session': { only: 'mouse', async run(a) {
     await a.open({ workouts: [workout()], edit: false });
@@ -1519,6 +1581,10 @@ module.exports = {
     await a.key('Escape');
     await a.wait(400);
     eq(await a.inPlayer(), false);
+    eq(await on(), 'launch', 'back on the button that started it');
+    await a.key('ArrowUp');
+    eq(await on(), 'add-pause');
+    await a.key('Escape');
     await a.key('ArrowDown');
     eq(await on(), 'w-name');
     await a.key('ArrowDown');
@@ -2354,20 +2420,33 @@ module.exports = {
     await a.key('Control+z');
     eq((await a.draft()).work, 45);
   } },
-  'nav: the title keeps its size; on a narrow screen it goes under the bar': { only: 'touch', async run(a) {
+  'nav: the title is under the bar on every page and screen, always the same size': { only: 'touch', async run(a) {
     await a.open({ edit: false });
-    for (const lang of await a.get(() => Object.keys(STRINGS))) {
-      await a.get((l) => { document.documentElement.lang = l; for (const h of document.querySelectorAll('h1')) h.textContent = STRINGS[l].workouts; }, lang);
-      for (const width of [320, 390, 449, 450, 700]) {
+    for (const hash of ['#/', '#/sessions']) {
+      await a.get((h) => goTo(h), hash);
+      await a.wait(300);
+      for (const lang of await a.get(() => Object.keys(STRINGS))) for (const width of [320, 390, 700, 1200]) {
         await a.page.setViewportSize({ width, height: 700 });
-        const r = await a.get(() => {
-          const all = [...document.querySelectorAll('h1')].filter((x) => x.offsetWidth), h = all[0], text = document.createRange();
+        const r = await a.get(([l, key]) => {
+          const all = document.querySelectorAll('h1'), h = all[0], text = document.createRange();
+          h.textContent = STRINGS[l][key];
           text.selectNodeContents(h);
-          const box = text.getBoundingClientRect(), inBar = !!h.closest('.nav');
-          return { n: all.length, inBar, size: getComputedStyle(h).fontSize, fits: box.right <= (inBar ? document.querySelector('.steps').getBoundingClientRect().left : innerWidth - 16) };
-        });
-        eq(JSON.stringify(r), JSON.stringify({ n: 1, inBar: width >= 450, size: '30px', fits: true }), lang + ' ' + width);
+          const box = text.getBoundingClientRect();
+          return [all.length, getComputedStyle(h).fontSize, box.right <= innerWidth - 16, h.getBoundingClientRect().top >= document.querySelector('.nav .steps').getBoundingClientRect().bottom].join();
+        }, [lang, hash === '#/' ? 'workouts' : 'history']);
+        eq(r, '1,30px,true,true', lang + ' ' + width);
       }
+    }
+  } },
+  'nav: profile, arrows, then the menu, at the same place on the home page and in a workout': { async run(a) {
+    await a.open({ workouts: two, edit: false });
+    const at = () => a.get(() => ['[data-account]', '[data-undo]', '[data-redo]', '[data-more]'].map((x) => Math.round(document.querySelector(x).getBoundingClientRect().x)));
+    const home = await at();
+    ok(home.every((x, i) => !i || x > home[i - 1]), 'in this order');
+    for (const hash of ['#/edit/a', '#/edit/new']) {
+      await a.get((h) => goTo(h), hash);
+      await a.wait(350);
+      eq((await at()).join(), home.join(), hash);
     }
   } },
   'nav: the same bar on every page, it stays in sight when scrolling': { async run(a) {
@@ -2539,10 +2618,11 @@ module.exports = {
     await a.key('Shift+Space');
     eq(await on(), '1,3,4,5');
   } },
-  'select: Ctrl + A or Cmd + A checks everything, only in this mode': { only: 'mouse', async run(a) {
+  'select: Ctrl + A or Cmd + A checks everything': { only: 'mouse', async run(a) {
     await a.open();
     await a.key('Control+a');
-    eq(await a.count('.select-head, .picked'), 0);
+    eq(await a.count('.select-head'), 0);
+    eq(await a.count('.picked'), 3);
     await dots(a, 'Modifier les exercices');
     for (const k of ['Control+a', 'Meta+a']) {
       await a.key(k);
