@@ -3444,7 +3444,7 @@ const vibrate = (p) => navigator.vibrate?.(p);
 const cue = {
   tick: () => { tone(880, 0.12); vibrate(40); },
   toWork: () => { tone(1320, 0.55); vibrate(250); },
-  toRest: () => { tone(660, 0.25); tone(660, 0.3, 0.3); vibrate([120, 60, 120]); },
+  toRest: () => { tone(1320, 0.55); vibrate([120, 60, 120]); }, // même bip que l'exercice ; seule la vibration diffère
   finish: () => { tone(880, 0.18); tone(1100, 0.18, 0.2); tone(1320, 0.6, 0.4); vibrate([150, 80, 150, 80, 300]); },
 };
 
