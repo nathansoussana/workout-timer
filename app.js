@@ -122,7 +122,7 @@ function parseDur(text) {
 }
 // − et + vont à la valeur ronde d'avant ou d'après : de 37, par pas de 5, à 35 ou 40
 const stepTo = (v, dir, by, lo, hi) => Math.min(hi, Math.max(lo, (dir > 0 ? Math.floor(v / by) + 1 : Math.ceil(v / by) - 1) * by));
-const PAUSE_DEFAULT = 60, PAUSE_STEP = 15, PAUSE_MIN = 15, PAUSE_MAX = 600;
+const PAUSE_DEFAULT = 60, PAUSE_MIN = 5, PAUSE_MAX = 600;
 const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
 // Tours : le circuit est enchaîné w.rounds fois
 // durée d'effort d'un exercice : la sienne si elle a été réglée (dur), sinon celle de l'entraînement
@@ -130,8 +130,8 @@ const workOf = (w, x) => x.dur ?? w.work;
 
 const ROUNDS_MAX = 20;
 const roundsOf = (w) => Math.max(1, w.rounds || 1);
-// pause entre deux tours : de 0 (les tours s'enchaînent) à 5 min, par pas de 15 s
-const ROUND_REST = { def: 60, min: 0, max: 300, step: 15 };
+// pause entre deux tours : de 0 (les tours s'enchaînent) à 5 min
+const ROUND_REST = { def: 60, min: 0, max: 300, step: STEP };
 const roundRestOf = (w) => w.roundRest ?? ROUND_REST.def;
 // Avant ce réglage, la pause placée en fin de liste servait de pause entre les tours (et sans elle, le repos
 // habituel). Une seule fois par entraînement (roundRest encore vide), on reporte cela dans le réglage, pour
@@ -1301,7 +1301,7 @@ function persist() {
   updateSummary();
 }
 
-const durRange = (x) => (isPause(x) ? { lo: PAUSE_MIN, hi: PAUSE_MAX, step: PAUSE_STEP } : { lo: LIMITS.work[0], hi: LIMITS.work[1], step: STEP });
+const durRange = (x) => (isPause(x) ? { lo: PAUSE_MIN, hi: PAUSE_MAX, step: STEP } : { lo: LIMITS.work[0], hi: LIMITS.work[1], step: STEP });
 const durHTML = (x) => `
         <div class="ex-time ${x.id === openDur ? 'open' : ''}">
           <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>

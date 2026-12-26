@@ -425,7 +425,7 @@ module.exports = {
     await write('#val-rr', '1:20');
     eq((await a.draft()).roundRest, 80);
     await a.tap('[data-rr="1"]');
-    eq((await a.draft()).roundRest, 90);
+    eq((await a.draft()).roundRest, 85);
     await a.tap(dur(2));
     await write(dur(2), '10');
     eq((await a.draft()).exercises[1].dur, 10);
@@ -576,12 +576,12 @@ module.exports = {
     await a.tap('[data-add-pause]');
     eq(await a.count(row(4) + ' ' + OPEN), 1);
     await a.tap(less(4));
-    eq((await a.draft()).exercises[3].dur, 45);
+    eq((await a.draft()).exercises[3].dur, 55, 'the same step as everywhere');
     await a.tap('.section-title');
     eq(await a.count(OPEN), 0);
     await a.tap(dur(2));
     await a.tap(more(2));
-    eq((await a.draft()).exercises[1].dur, 75);
+    eq((await a.draft()).exercises[1].dur, 65);
   } },
 
   /* ---------- Appui long ---------- */
@@ -1716,10 +1716,10 @@ module.exports = {
     const p = (await a.draft()).exercises[1].dur;
     await a.key('Enter');
     await a.key('+');
-    eq((await a.draft()).exercises[1].dur, p + 15, 'the step of a break');
+    eq((await a.draft()).exercises[1].dur, p + 5, 'the same step as everywhere');
     for (let i = 0; i < 40; i++) await a.key('-');
     const low = (await a.draft()).exercises[1].dur;
-    ok(low > 0 && low < p);
+    eq(low, 5);
     await a.key('-');
     eq((await a.draft()).exercises[1].dur, low);
     // sur un bouton d'effort ou de tours aussi ; dans un champ, on écrit
@@ -2048,15 +2048,15 @@ module.exports = {
     await a.key('ArrowDown');
     eq([await at(), await opened()].join(), '2 ex-dur,000');
     await a.key('ArrowRight');
-    eq([await opened(), await durs(), await framed()].join(), `010,35,${pause + 15},-,ex-item`);
+    eq([await opened(), await durs(), await framed()].join(), `010,35,${pause + 5},-,ex-item`);
     await a.key('ArrowDown');
     eq([await at(), await opened()].join(), '3 ex-name,000');
     await a.key('-');
-    eq([await opened(), await durs()].join(), `001,35,${pause + 15},35`);
+    eq([await opened(), await durs()].join(), `001,35,${pause + 5},35`);
     // − et + affichés, un chiffre l'écrit
     await a.type('50');
     await a.key('Enter');
-    eq(await durs(), `35,${pause + 15},50`);
+    eq(await durs(), `35,${pause + 5},50`);
     // de durée en durée : elles se referment aussi, même depuis leurs boutons, ou avec Tab
     eq(await at(), '3 ex-dur');
     await a.key('ArrowUp');
