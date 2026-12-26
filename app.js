@@ -5208,9 +5208,6 @@ route();
 syncLayers(); // page rechargée pendant une séance : son entrée est retirée
 initAuth();
 
-// diagnostic provisoire des appuis perdus : intervals-app.com/?touches
-if (new URLSearchParams(location.search).has('touches')) document.body.append(Object.assign(document.createElement('script'), { src: 'touches.js' }));
-
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Quand une nouvelle version est publiée, le nouveau service worker prend la main :
   // on recharge alors la page une fois pour afficher la nouvelle version (jamais pendant une séance).
