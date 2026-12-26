@@ -565,6 +565,14 @@ button.s-row { position: relative; }
 
 .p-top { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 18px); left: calc(var(--page) - 11px); right: calc(var(--page) - 11px); display: flex; justify-content: space-between; }
 
+/* rien à faire défiler depuis un bouton : un doigt qui glisse un peu reste un appui (bindTaps) */
+.player button, .ring-wrap { touch-action: none; }
+/* au doigt, les boutons des coins et la croix de l'aperçu s'atteignent plus facilement */
+@media (pointer: coarse) {
+  .p-top .icon-btn { position: relative; }
+  :is(.p-top .icon-btn, .overview .sheet-close)::after { content: ''; position: absolute; inset: -10px; }
+}
+
 .p-main {
   flex: 1; width: 100%; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column; align-items: center;

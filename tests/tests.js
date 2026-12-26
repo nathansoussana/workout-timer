@@ -1865,6 +1865,56 @@ module.exports = {
     eq(await overlap(), false);
     eq(await a.get(() => P.paused), false);
   } },
+  'player: on a phone, every button answers even if the finger slips a little or the button is still moving': { only: 'touch', async run(a) {
+    await a.open({ workouts: [workout({ rounds: 2 })], edit: false });
+    await a.get(() => { startWorkout(workouts[0]); goSeg(1, performance.now()); });
+    await a.wait(300);
+    const press = async (sel, dx = 0, dy = 0) => {
+      const r = await a.page.locator(sel).first().boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await a.down(x, y);
+      for (let i = 1; i <= 4; i++) await a.move(x + dx * i / 4, y + dy * i / 4);
+      await a.up();
+    };
+    const state = () => a.get(() => [P.idx, P.paused, !!P.overview].join());
+    for (const [dx, dy] of [[0, 0], [0, -20], [0, 20], [20, 0], [-14, 14]]) {
+      const slip = [dx, dy].join();
+      await a.get(() => { goSeg(1, performance.now()); });
+      await press('[data-next]', dx, dy);
+      eq(await state(), '2,false,false', 'next ' + slip); // une seule fois
+      await press('[data-prev]', dx, dy);
+      eq(await state(), '1,false,false', 'previous ' + slip);
+      await press('[data-pp]', dx, dy);
+      eq(await state(), '1,true,false', 'pause ' + slip);
+      await press('.ring-wrap', dx, dy);
+      eq(await state(), '1,false,false', 'ring ' + slip);
+      await press('[data-overview]', dx, dy);
+      eq(await state(), '1,false,true', 'overview ' + slip);
+      await a.wait(450);
+      await press('.sheet-close', dx, dy);
+      eq(await state(), '1,false,false', 'close ' + slip);
+      await a.wait(450); // le cercle ne répond pas juste après
+    }
+    // la croix, pendant que le panneau monte encore
+    for (const ms of [120, 200]) {
+      await a.get((at) => { openOverview(); for (const x of P.overview.el.getAnimations({ subtree: true })) { x.pause(); x.currentTime = at; } }, ms);
+      const r = await a.page.locator('.sheet-close').boundingBox();
+      await a.down(r.x + r.width / 2, r.y + r.height / 2);
+      const moved = await a.get((y) => { for (const x of P.overview.el.getAnimations({ subtree: true })) x.finish(); return y - document.querySelector('.sheet-close').getBoundingClientRect().y; }, r.y);
+      ok(moved > 5, 'it moved: ' + moved);
+      await a.up();
+      eq(await state(), '1,false,false', 'still rising ' + ms);
+      await a.wait(450);
+    }
+    // plus loin, ce n'est plus un appui : rien, ou l'aperçu en glissant vers le haut
+    await press('[data-pp]', 60, 0);
+    eq(await state(), '1,false,false', 'dragged away');
+    await press('[data-pp]', 0, -240);
+    eq(await state(), '1,false,true', 'swiped up');
+    await a.wait(450);
+    await press('.sheet-close');
+    await press('.p-top [data-close]', 12, 12);
+    eq(await a.inPlayer(), false);
+  } },
   'side: on a tablet, a swipe up opens it and a swipe down closes it, not on the list': { only: 'touch', async run(a) {
     await a.page.setViewportSize({ width: 1180, height: 820 });
     await a.open({ workouts: [workout({ rounds: 4 })], edit: false });

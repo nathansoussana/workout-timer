@@ -3628,6 +3628,7 @@ function startWorkout(w, { enter = true } = {}) {
   syncLayers();
   el.addEventListener('click', onPlayerClick);
   el.addEventListener('pointerdown', (e) => { if (P && e.isPrimary) P.down = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  bindTaps(el);
   bindSwipeUp(el);
   document.addEventListener('keydown', onPlayerKey);
   requestWakeLock();
@@ -3695,6 +3696,33 @@ function restartWorkout() {
   startWorkout(w, { enter: false });
 }
 
+// Un appui du doigt sur un bouton du chrono (ou le cercle) agit dès qu'on le lève, même si le doigt a un peu glissé ou si le bouton
+// bougeait encore (l'aperçu qui monte) : le navigateur, lui, annule alors le clic, et en plein effort on n'appuie pas avec précision
+const TAP_SLOP = 24; // en px ; au-delà, c'est un geste
+const TAPPED = 'button, .ring-wrap';
+function bindTaps(el) {
+  let tap = null, at = -1e9; // { on, x, y } ; at : le dernier appui traité ici
+  el.addEventListener('touchstart', (e) => {
+    const p = e.touches[0], on = e.touches.length === 1 && e.target.closest(TAPPED);
+    tap = on ? { on, x: p.clientX, y: p.clientY } : null;
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    if (tap && Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > TAP_SLOP) tap = null;
+  }, { passive: true });
+  el.addEventListener('touchcancel', () => { tap = null; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    const done = tap;
+    tap = null;
+    if (!done || !done.on.isConnected || done.on.closest('[inert]')) return;
+    if (e.cancelable) e.preventDefault(); // le navigateur ne clique pas une seconde fois
+    at = performance.now();
+    done.on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: done.x, clientY: done.y }));
+  });
+  // s'il cliquait quand même, l'appui a déjà servi
+  el.addEventListener('click', (e) => { if (e.isTrusted && performance.now() - at < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 const DOUBLE_MS = 400; // un double-clic
 function onPlayerClick(e) {
   const tgt = e.target;
@@ -3713,7 +3741,7 @@ function onPlayerClick(e) {
   if (tgt.closest('[data-pp]')) { togglePause(); return; }
   if (!tgt.closest('.ring-wrap')) return;
   // le cercle aussi, sauf en glissant, ou si c'est le second appui d'un double-clic sur un bouton qui vient de disparaître
-  const { down } = P, moved = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > SWIPE_START;
+  const { down } = P, moved = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_SLOP;
   if (!moved && performance.now() > P.calmUntil) togglePause();
 }
 
@@ -3960,7 +3988,7 @@ function bindSwipeUp(el) {
   el.addEventListener('touchstart', (e) => {
     if (pull) return; // un second doigt ne change rien
     const p = e.touches[0];
-    from = e.touches.length === 1 && P && !P.done && !(P.overview && (sheetOpen() || P.overview.el.contains(e.target))) && p.clientY < innerHeight - HOME_EDGE ? { x: p.clientX, y: p.clientY } : null;
+    from = e.touches.length === 1 && P && !P.done && !(P.overview && (sheetOpen() || P.overview.el.contains(e.target))) && p.clientY < innerHeight - HOME_EDGE ? { x: p.clientX, y: p.clientY, min: e.target.closest(TAPPED) ? TAP_SLOP : SWIPE_START } : null; // parti d'un bouton : d'abord un appui
   }, passive);
   el.addEventListener('touchmove', (e) => {
     const { clientX: x, clientY: y } = e.touches[0];
@@ -3973,8 +4001,8 @@ function bindSwipeUp(el) {
     }
     if (!from) return;
     const up = (from.y - y) * (P.overview ? -1 : 1), side = Math.abs(x - from.x); // ouverte à droite : vers le bas, pour la fermer
-    if (side > SWIPE_START && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
-    if (up < SWIPE_START || up < side * 1.5) return;
+    if (side > from.min && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
+    if (up <= from.min || up < side * 1.5) return;
     if (wideScreen()) { if (up >= 50) { from = null; chooseOverview(!P.overview); } return; }
     from = null;
     openOverview({ dragged: true });
