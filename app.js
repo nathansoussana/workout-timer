@@ -8,8 +8,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const PREP = 10;            // secondes de préparation avant le 1er exercice
 const STEP = 5;             // pas des réglages effort / repos
-// limites des réglages : effort de 5 s à 10 min, repos de 0 (exercices enchaînés) à 5 min
-const LIMITS = { work: [5, 600], rest: [0, 300] };
+// limites des réglages : effort de 5 s à 10 min, repos de 0 (exercices enchaînés) à 10 min
+const LIMITS = { work: [5, 600], rest: [0, 600] };
 const KEY = 'chrono.workouts.v1';
 
 /* ---------- Animations ----------
@@ -130,8 +130,8 @@ const workOf = (w, x) => x.dur ?? w.work;
 
 const ROUNDS_MAX = 20;
 const roundsOf = (w) => Math.max(1, w.rounds || 1);
-// pause entre deux tours : de 0 (les tours s'enchaînent) à 5 min
-const ROUND_REST = { def: 60, min: 0, max: 300, step: STEP };
+// pause entre deux tours : de 0 (les tours s'enchaînent) à 10 min
+const ROUND_REST = { def: 60, min: 0, max: 600, step: STEP };
 const roundRestOf = (w) => w.roundRest ?? ROUND_REST.def;
 // Avant ce réglage, la pause placée en fin de liste servait de pause entre les tours (et sans elle, le repos
 // habituel). Une seule fois par entraînement (roundRest encore vide), on reporte cela dans le réglage, pour

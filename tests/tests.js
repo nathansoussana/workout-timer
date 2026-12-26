@@ -426,6 +426,11 @@ module.exports = {
     eq((await a.draft()).roundRest, 80);
     await a.tap('[data-rr="1"]');
     eq((await a.draft()).roundRest, 85);
+    // au plus 10 min, partout
+    for (const [sel, key] of [['#val-work', 'work'], ['#val-rest', 'rest'], ['#val-rr', 'roundRest']]) {
+      await write(sel, '20:00');
+      eq((await a.draft())[key], 600, key);
+    }
     await a.tap(dur(2));
     await write(dur(2), '10');
     eq((await a.draft()).exercises[1].dur, 10);
@@ -445,7 +450,7 @@ module.exports = {
     for (const [width, long] of [[320], [375], [900], [320, true], [900, true]]) {
       await a.page.setViewportSize({ width, height: 700 });
       if (long) { // le plus large : « 10 min »
-        await a.get(() => { draft.work = 600; draft.rest = 300; draft.roundRest = 300; persist(); renderExList(false); for (const k of ['work', 'rest']) document.querySelector('#val-' + k).textContent = fmtSet(draft[k]); });
+        await a.get(() => { draft.work = 600; draft.rest = 600; draft.roundRest = 600; persist(); renderExList(false); for (const k of ['work', 'rest']) document.querySelector('#val-' + k).textContent = fmtSet(draft[k]); });
         eq(await a.text(dur(1)), '10\u00a0min');
         eq(await a.get(() => [...document.querySelectorAll('.rc-step span, .ex-time.open .ex-dur')].filter((x) => x.scrollWidth > x.clientWidth).length), 0, 'it fits');
         await a.get((s) => writeDuration(document.querySelector(s)), '#val-work');
