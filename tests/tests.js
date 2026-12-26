@@ -1776,6 +1776,106 @@ module.exports = {
     eq(await a.count('.overview'), 0);
     eq(await a.inPlayer(), true);
   } },
+  'side: on a large screen the overview opens next to the timer, stays there, and the next session starts in the same view': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await a.open({ workouts: [workout({ rounds: 3 })], edit: false });
+    const now = () => a.get(() => [!!P, !!P?.overview, layers(), document.querySelector('[data-overview]')?.getAttribute('aria-expanded')].join());
+    const box = (s) => a.page.locator(s).first().boundingBox();
+    const start = async () => { await a.get(() => startWorkout(workouts[0])); await a.wait(50); };
+    await start();
+    eq(await now(), 'true,false,1,false', 'closed the first time');
+    const [alone, button] = [await box('.ring-wrap'), await box('[data-overview]')];
+    await a.tap('[data-overview]');
+    await a.wait(300);
+    eq(await now(), 'true,true,1,true', 'part of the page, not a layer');
+    eq(await a.count('.sheet-backdrop'), 0);
+    const [ring, bar, list] = [await box('.ring-wrap'), await box('.p-progress'), await box('.ov-side')];
+    ok(ring.x < alone.x - 200 && Math.abs(ring.y - alone.y) < .5 && Math.abs(ring.width - alone.width) < .5, 'the timer only moves to the left: ' + JSON.stringify([alone, ring]));
+    ok(bar.x >= 16 && bar.x + bar.width < list.x && list.x + list.width <= 1280, 'side by side');
+    eq(JSON.stringify(await box('[data-overview]')), JSON.stringify(button), 'the button stays in place');
+    // la séance avance, Espace et ← → agissent, l'aperçu suit
+    await a.key('ArrowRight');
+    await a.key(' ');
+    await a.wait(600);
+    eq(await a.get(() => [P.paused, !!P.overview, document.querySelector('.ov-row.now .ov-name').textContent].join()), 'true,true,Squats');
+    // Échap quitte le chrono ; la séance suivante commence avec l'aperçu, déjà en place
+    await a.key('Escape');
+    await a.wait(400);
+    eq(await a.inPlayer(), false);
+    await start();
+    eq(await now(), 'true,true,1,true', 'same view');
+    eq(Math.round((await box('.ring-wrap')).x), Math.round(ring.x), 'at once');
+    await a.page.reload();
+    await a.page.waitForFunction(() => !!sb);
+    await start();
+    eq(await now(), 'true,true,1,true', 'after a reload too');
+    // la fin ne change pas le choix, reprendre depuis l'écran de fin non plus
+    await a.get(() => { goSeg(P.segs.length - 1, performance.now()); skip(1); });
+    eq(await now(), 'true,false,1,false');
+    await a.get(() => unfinish());
+    eq(await now(), 'true,true,1,true');
+    // fermé : de même
+    await a.tap('[data-overview]');
+    await a.wait(400);
+    eq(await now(), 'true,false,1,false');
+    eq(await a.count('.ov-side'), 0);
+    eq((await box('.ring-wrap')).x, alone.x, 'back in the middle');
+    await a.key('Escape');
+    await a.wait(400);
+    await start();
+    eq(await now(), 'true,false,1,false');
+    // au clavier, et fermé pendant qu'il s'ouvre
+    for (const [k, want] of [['l', true], ['l', false], ['ArrowUp', true], ['ArrowUp', true], ['ArrowDown', false]]) { await a.key(k); eq(await a.get(() => !!P.overview), want, k); }
+    await a.wait(400);
+    eq(await a.count('.ov-side'), 0);
+    // fenêtre rétrécie : il se ferme, sans oublier le choix ; agrandie, il revient
+    await a.key('l');
+    await a.page.setViewportSize({ width: 900, height: 800 });
+    await a.wait(400);
+    eq(await now(), 'true,false,1,false');
+    await a.key('l');
+    await a.wait(400);
+    eq(await now(), 'true,true,2,true', 'the panel, as before');
+    await a.key('Escape');
+    await a.wait(400);
+    await a.page.setViewportSize({ width: 1280, height: 800 });
+    await a.wait(400);
+    eq(await now(), 'true,true,1,true');
+  } },
+  'side: nothing shows through the title of the round, and the wheel scrolls the list only': { only: 'mouse', async run(a) {
+    await a.page.setViewportSize({ width: 1280, height: 700 });
+    await a.open({ workouts: [workout({ rounds: 3, exercises: ['A', 'B', 'C', 'D', 'E', 'F'].map((x) => ex(x)) })], edit: false });
+    await a.get(() => { startWorkout(workouts[0]); chooseOverview(true); });
+    await a.wait(500);
+    // pour chaque ligne, ce qui en reste visible : jamais deux au même endroit
+    const overlap = () => a.get(() => {
+      const top = document.querySelector('.ov-list').getBoundingClientRect().top, seen = [...document.querySelectorAll('.ov-list > li')].map((li) => {
+        const r = li.getBoundingClientRect(), [a = 0, , b] = (li.style.clipPath.match(/[\d.]+/g) || []).map(Number), last = li.matches('.ov-round');
+        return [Math.max(top, r.top + (last ? 0 : a)), r.bottom - (last ? b || 0 : 0)];
+      }).filter(([x, y]) => y - x > .5).sort((x, y) => x[0] - y[0]);
+      return seen.some(([x], i) => i && x < seen[i - 1][1] - 1);
+    });
+    const { x, y, width } = await a.page.locator('.ov-side').boundingBox();
+    await a.page.mouse.move(x + width / 2, y + 200);
+    for (let i = 0; i < 14; i++) { await a.page.mouse.wheel(0, 37); await a.wait(60); eq(await overlap(), false, 'step ' + i); }
+    ok(await a.get(() => P.overview.exploring && document.querySelector('.ov-list').scrollTop > 300));
+    await a.tap('[data-ov-back]');
+    await a.wait(600);
+    eq(await a.get(() => P.overview.exploring), false);
+    eq(await overlap(), false);
+    eq(await a.get(() => P.paused), false);
+  } },
+  'side: on a tablet, a swipe up opens it and a swipe down closes it, not on the list': { only: 'touch', async run(a) {
+    await a.page.setViewportSize({ width: 1180, height: 820 });
+    await a.open({ workouts: [workout({ rounds: 4 })], edit: false });
+    await a.get(() => startWorkout(workouts[0]));
+    const swipe = async (x, y, dy) => { await a.down(x, y); for (let i = 1; i < 9; i++) await a.move(x, y + dy * i / 8); await a.up(); await a.wait(400); return a.get(() => !!P.overview); };
+    eq(await swipe(500, 500, -160), true);
+    const { x, width } = await a.page.locator('.ov-side').boundingBox();
+    eq(await swipe(x + width / 2, 300, 160), true, 'the list scrolls');
+    eq(await swipe(300, 300, 160), false);
+    eq(await a.get(() => P.paused), false);
+  } },
   'keyboard: left and right change a duration, from the value or either button': { only: 'mouse', async run(a) {
     await a.open();
     const first = async () => (await a.draft()).exercises[0].dur ?? 40;
@@ -2494,7 +2594,7 @@ module.exports = {
   'overview: the close button is level with the name on every screen, and paused adds nothing': { only: 'touch', async run(a) {
     await a.open();
     await a.tap('#launch');
-    for (const [width, height] of [[320, 568], [390, 844], [844, 390], [1280, 800]]) {
+    for (const [width, height] of [[320, 568], [390, 844], [844, 390], [999, 800]]) {
       await a.page.setViewportSize({ width, height });
       await a.key('l');
       await a.wait(600);

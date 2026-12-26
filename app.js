@@ -208,6 +208,7 @@ const planSig = (w) => JSON.stringify([w.work, w.rest, w.exercises.map((x) => (i
    « effacée » (cleared), pour l'effacer aussi sur les autres appareils.
    Une position pas encore envoyée est marquée pending. */
 const KEY_DEVICE = 'chrono.device.v1';
+const KEY_SIDE = 'chrono.side.v1'; // l'aperçu à droite du chrono (grand écran) : ouvert ou non, la dernière fois
 const DEVICE = localStorage.getItem(KEY_DEVICE) || (() => {
   const id = Math.random().toString(36).slice(2, 10);
   localStorage.setItem(KEY_DEVICE, id);
@@ -3559,11 +3560,12 @@ function startWorkout(w, { enter = true } = {}) {
   const resume = pr && pr.idx > 0 && pr.idx < segs.length;
   if (resume) segs.splice(pr.idx, 0, { type: 'prep', dur: PREP, resume: true });
   const el = document.createElement('div');
-  el.className = 'player phase-prep' + (enter ? ' enter' : '');
+  const side = SIDE.matches && sideWanted(); // la vue choisie la dernière fois, sans mouvement au départ
+  el.className = 'player phase-prep' + (enter ? ' enter' : '') + (side ? ' side' : '');
   el.innerHTML = `
     <div class="p-top">
       <button class="icon-btn" data-close aria-label="${t('stop')}">${ICON.close}</button>
-      <button class="icon-btn" data-overview aria-label="${t('overview')}">${ICON.list}</button>
+      <button class="icon-btn" data-overview aria-expanded="false" aria-label="${t('overview')}">${ICON.list}</button>
     </div>
     <div class="p-main">
       <div class="p-head">
@@ -3641,6 +3643,7 @@ function startWorkout(w, { enter = true } = {}) {
   } else {
     goSeg(0, now);
   }
+  if (side) openOverview({ still: true });
   // cet appareil prend la séance : les autres appareils où elle tourne se mettent en pause
   saveProgress({ claim: true });
   loop();
@@ -3703,7 +3706,7 @@ function onPlayerClick(e) {
     return;
   }
   if (P.done) return;
-  if (tgt.closest('[data-overview]')) { openOverview(); return; }
+  if (tgt.closest('[data-overview]')) { chooseOverview(!P.overview); return; }
   if (tgt.closest('[data-back-to]')) { if (P.mark) returnToMark(); return; }
   if (tgt.closest('[data-next]')) { skip(1); return; }
   if (tgt.closest('[data-prev]')) { skip(-1); return; }
@@ -3737,9 +3740,9 @@ function onPlayerKey(e) {
   else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // ↑ ouvre la liste, ↓ la ferme ; elles ne la font pas défiler
     e.preventDefault();
     if (e.repeat) return;
-    if (e.key === 'ArrowDown') closeOverview(); else if (!P.overview) $('[data-overview]', P.el).click();
-  } else if (e.key.toLowerCase() === 'l' && !e.repeat) { if (P.overview) closeOverview(); else $('[data-overview]', P.el).click(); } // L : la liste
-  else if (e.key === 'Escape' && P.overview) closeOverview();
+    if (e.key === 'ArrowDown') chooseOverview(false); else if (!P.overview) $('[data-overview]', P.el).click();
+  } else if (e.key.toLowerCase() === 'l' && !e.repeat) $('[data-overview]', P.el).click(); // L : la liste
+  else if (e.key === 'Escape' && sheetOpen()) closeOverview();
   else if (e.key === 'Escape') leaveStep(e);
 }
 function toggleFullscreen() {
@@ -3757,7 +3760,7 @@ document.addEventListener('fullscreenchange', () => {
   byF = false;
   if (document.fullscreenElement || !P || f || escapeKept || !document.hasFocus() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
   leftFull = performance.now();
-  if (P.overview) closeOverview(); else closePlayer();
+  if (sheetOpen()) closeOverview(); else closePlayer();
 });
 // si le navigateur envoie quand même la touche juste après, elle a déjà servi
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && performance.now() - leftFull < 300) e.stopImmediatePropagation(); }, true);
@@ -3821,7 +3824,25 @@ const OV_REST_H = 48;  // hauteur de la ligne « Repos » dépliée, comme les a
 const OV_GAP = 10;     // l'étape en cours est tout en haut de la liste, à cette distance du bord ; les étapes passées sont au-dessus, hors de l'écran
                        // s'il y a des tours, elle est juste sous le titre du tour, qui reste fixé en haut
 
-function openOverview({ dragged = false } = {}) {
+// Sur un grand écran, la liste n'est pas un panneau : elle s'ouvre à droite du chrono, qui se décale, et elle y reste.
+// Le choix est gardé sur cet appareil : la séance suivante commence dans la même vue. (Assez haut aussi : pas un téléphone à l'horizontale.)
+const SIDE = matchMedia('(min-width: 1000px) and (min-height: 501px)'); // comme dans style.css
+const sideWanted = () => { try { return localStorage.getItem(KEY_SIDE) === '1'; } catch { return false; } };
+const sheetOpen = () => !!P?.overview && !P.overview.side; // un panneau par-dessus le chrono : Échap et le retour le ferment d'abord
+// ouvrir ou fermer, à la demande de l'utilisateur
+function chooseOverview(open) {
+  if (SIDE.matches) try { localStorage.setItem(KEY_SIDE, open ? '1' : '0'); } catch { /* stockage indisponible */ }
+  if (open) openOverview(); else closeOverview();
+}
+// fenêtre agrandie ou rétrécie (plein écran…) : la liste change de forme, ou attend de retrouver sa place
+SIDE.addEventListener('change', () => {
+  if (!P || P.done) return;
+  const open = !!P.overview;
+  closeOverview();
+  if (SIDE.matches && (open || sideWanted())) openOverview();
+});
+
+function openOverview({ dragged = false, still = false } = {}) {
   if (!P || P.done || P.overview) return;
   const rows = P.segs.filter((s) => s.type === 'work' || s.pause);
   const many = roundsOf(P.w) > 1;
@@ -3833,9 +3854,18 @@ function openOverview({ dragged = false } = {}) {
       ? `<li class="ov-row"><span class="ov-num"><i>${s.rank}</i>${ICON.check}</span><span class="ov-name">${esc(s.item.name)}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`
       : `<li class="ov-row ov-pause"><span class="ov-num">${ICON.check}</span><span class="ov-name">${t('pauseItem')}</span><span class="ov-dur">${fmtSet(s.dur)}</span></li>`);
   }).join('');
+  const side = SIDE.matches;
   const el = document.createElement('div');
-  el.className = 'sheet-backdrop';
-  el.innerHTML = `
+  el.className = side ? `overview ov-side ${still ? '' : 'enter'}` : 'sheet-backdrop';
+  if (side) {
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', t('overview'));
+  }
+  // à droite, l'en-tête dit de quel entraînement il s'agit : l'étape et son temps sont déjà en grand à gauche
+  el.innerHTML = side ? `
+      <div class="ov-head"><div class="ov-now"><strong>${esc(P.w.name || t('workout'))}</strong><span>${exMeta(P.w)}</span></div></div>
+      <ol class="ov-list ${many ? 'rounds' : ''}" tabindex="-1">${items}</ol>
+      <button class="ov-back" data-ov-back>${ICON.up} ${t('currentStep')}</button>` : `
     <div class="sheet ${dragged ? '' : 'enter'} overview" role="dialog" aria-modal="true" tabindex="-1" aria-label="${t('overview')}">
       <button class="icon-btn sheet-close" data-close-sheet aria-label="${t('close')}">${ICON.close}</button>
       <div class="ov-head">
@@ -3847,7 +3877,7 @@ function openOverview({ dragged = false } = {}) {
     </div>`;
   const list = $('.ov-list', el);
   const o = {
-    el, list, back: $('.ov-back', el),
+    el, side, list, back: $('.ov-back', el),
     rows: [...list.querySelectorAll('.ov-row')].map((li, k) => ({ li, seg: rows[k] })),
     at: null,        // ligne de l'étape en cours
     extras: [],      // lignes « Repos » qui se déplient ou se replient : { li, h, from, to }
@@ -3858,7 +3888,7 @@ function openOverview({ dragged = false } = {}) {
   };
   el.addEventListener('click', (e) => {
     e.stopPropagation(); // rien de ce qui est touché ici n'agit sur le chrono
-    if (e.target === el || e.target.closest('[data-close-sheet]')) closeOverview();
+    if ((e.target === el && !side) || e.target.closest('[data-close-sheet]')) closeOverview();
     else if (e.target.closest('[data-ov-back]')) returnToStep();
   });
   const explore = () => {
@@ -3874,18 +3904,21 @@ function openOverview({ dragged = false } = {}) {
   for (const type of ['touchend', 'touchcancel']) {
     list.addEventListener(type, () => { o.holding = false; o.lastUser = performance.now(); }, { passive: true });
   }
-  bindSheetDrag($('.ov-head', el), () => $('.sheet', el), closeOverview, { mouse: true });
+  if (side) list.addEventListener('scroll', trimOverview, { passive: true });
+  else bindSheetDrag($('.ov-head', el), () => $('.sheet', el), closeOverview, { mouse: true });
   P.el.appendChild(el);
   P.overview = o;
+  P.el.classList.toggle('side', side);
+  $('[data-overview]', P.el).setAttribute('aria-expanded', 'true');
   syncLayers();
   o.pad = parseFloat(getComputedStyle(list).paddingBottom);
   o.title = $('.ov-round', list)?.offsetHeight || 0; // hauteur cachée par le titre du tour
-  $('.ov-time', el).textContent = P.ui.time.textContent;
+  if (!side) $('.ov-time', el).textContent = P.ui.time.textContent;
   updateOverview(true);
   // écran tourné ou fenêtre redimensionnée : tout se remet en place
   new ResizeObserver(() => { if (P?.overview === o) glideOverview(0); }).observe(list, { box: 'border-box' });
   // le panneau lui-même, pas la croix : ouvert au doigt, elle serait entourée comme au clavier
-  $('.sheet', el).focus({ preventScroll: true });
+  if (!side) $('.sheet', el).focus({ preventScroll: true });
 }
 
 /* Panneau tiré au doigt : il suit le mouvement, et le fond s'assombrit à mesure qu'il monte. */
@@ -3927,7 +3960,7 @@ function bindSwipeUp(el) {
   el.addEventListener('touchstart', (e) => {
     if (pull) return; // un second doigt ne change rien
     const p = e.touches[0];
-    from = e.touches.length === 1 && P && !P.done && !P.overview && p.clientY < innerHeight - HOME_EDGE ? { x: p.clientX, y: p.clientY } : null;
+    from = e.touches.length === 1 && P && !P.done && !(P.overview && (sheetOpen() || P.overview.el.contains(e.target))) && p.clientY < innerHeight - HOME_EDGE ? { x: p.clientX, y: p.clientY } : null;
   }, passive);
   el.addEventListener('touchmove', (e) => {
     const { clientX: x, clientY: y } = e.touches[0];
@@ -3939,10 +3972,10 @@ function bindSwipeUp(el) {
       return;
     }
     if (!from) return;
-    const up = from.y - y, side = Math.abs(x - from.x);
+    const up = (from.y - y) * (P.overview ? -1 : 1), side = Math.abs(x - from.x); // ouverte à droite : vers le bas, pour la fermer
     if (side > SWIPE_START && side > up) { from = null; return; } // plutôt horizontal : ce n'est pas ce geste
     if (up < SWIPE_START || up < side * 1.5) return;
-    if (wideScreen()) { if (up >= 50) { from = null; openOverview(); } return; }
+    if (wideScreen()) { if (up >= 50) { from = null; chooseOverview(!P.overview); } return; }
     from = null;
     openOverview({ dragged: true });
     const sheet = $('.sheet', P.overview.el);
@@ -3965,8 +3998,19 @@ function bindSwipeUp(el) {
 
 function closeOverview() {
   if (!P?.overview) return;
-  const { el, opener } = P.overview;
+  const { el, opener, side } = P.overview;
   P.overview = null;
+  P.el.classList.remove('side');
+  $('[data-overview]', P.el).setAttribute('aria-expanded', 'false');
+  if (side) {
+    // le chrono n'était pas couvert : le focus y reste. Fermée pendant qu'elle arrive, la liste repart de là où elle est
+    if (el.contains(document.activeElement)) document.activeElement.blur();
+    const { opacity, transform } = getComputedStyle(el);
+    el.classList.remove('enter');
+    Object.assign(el.style, { opacity, transform });
+    fadeAway(el, SHEET_OUT_MS);
+    return;
+  }
   P.calmUntil = performance.now() + DOUBLE_MS;
   syncLayers();
   if (opener && P.el.contains(opener)) opener.focus({ preventScroll: true }); else document.activeElement?.blur?.();
@@ -4032,7 +4076,7 @@ function bindSheetDrag(head, getSheet, close, { mouse = false } = {}) {
 function updateOverview(opening = false) {
   const o = P.overview;
   if (!o) return;
-  $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
+  if (!o.side) $('.ov-now strong', o.el).innerHTML = P.ui.name.innerHTML;
   for (const x of o.extras) { x.to = 0; x.li.classList.remove('now'); x.li.removeAttribute('aria-current'); }
   o.at = null;
   let next = null;
@@ -4107,6 +4151,26 @@ function stepOverview(now) {
     o.extras = o.extras.filter((x) => x.to || x.li.remove());
   }
   showBack();
+  trimOverview();
+}
+
+// À droite, la liste n'a pas de fond (le halo passe derrière) : ce qui défile sous le titre du tour est coupé à son bord,
+// et le titre du tour suivant chasse le précédent
+function trimOverview() {
+  const o = P?.overview;
+  if (!o?.side || !o.title) return;
+  const y0 = o.list.scrollTop, lines = [...o.list.children].map((li) => ({ li, title: li.matches('.ov-round'), y: li.offsetTop - y0, h: li.offsetHeight }));
+  let next = Infinity; // où commence le titre suivant
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const { li, title, y, h } = lines[k];
+    let cut = '';
+    if (title) {
+      const own = lines[k + 1].y - h; // sa vraie place : fixé en haut, offsetTop donne celle où il est retenu
+      if (next < o.title) cut = `inset(0 0 ${Math.min(h, o.title - next)}px)`;
+      next = own;
+    } else if (y < o.title) cut = `inset(${Math.min(h, o.title - y)}px 0 0)`;
+    if (li.style.clipPath !== cut) li.style.clipPath = cut;
+  }
 }
 
 // bouton « En cours » : seulement si l'étape en cours est sortie de l'écran ; sa flèche indique de quel côté elle est
@@ -4192,7 +4256,7 @@ function draw(now) {
     const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
     u.time.textContent = txt;
     u.time.dataset.len = txt.length;
-    if (P.overview) $('.ov-time', P.overview.el).textContent = txt;
+    if (sheetOpen()) $('.ov-time', P.overview.el).textContent = txt;
     const warn = sec <= 3;
     P.el.classList.toggle('warn', warn);
     if (warn && !first && !P.paused) {
@@ -4294,6 +4358,7 @@ function unfinish() {
   dropMarkHere(now);
   showMark();
   for (const x of P.el.querySelectorAll('.p-top, .p-ctrl')) x.inert = false;
+  if (SIDE.matches && sideWanted()) openOverview({ still: true });
   // le temps passé sur l'écran de fin ne compte pas
   if (!P.paused) { P.segStart = now - el * 1000; P.pausedTotal += now - at; }
   document.activeElement?.blur?.();
@@ -5064,7 +5129,7 @@ async function pushLang() {
    ========================================================= */
 const acctStep = () => acct.page === 'account' && !user && ['forgot', 'reset', 'verify'].includes(acct.mode);
 function layers() {
-  if (P) return P.overview ? 2 : 1;
+  if (P) return sheetOpen() ? 2 : 1;
   if (acct) return 1 + (acct.page !== 'menu') + (acctStep() || !!acct.confirmDelete);
   return resumeSheet || (selecting && !selecting.quick) || (pop && !pop.held) ? 1 : 0; // le doigt encore posé tient peut-être la carte pour la déplacer
 }
@@ -5087,7 +5152,7 @@ function syncLayers() {
 }
 function closeTopLayer() {
   if (pop) closePop();
-  else if (P?.overview) closeOverview();
+  else if (sheetOpen()) closeOverview();
   else if (P) closePlayer();
   else if (acct?.confirmDelete) { acct.confirmDelete = false; acct.error = ''; renderAccount(); }
   else if (acct && acct.page !== 'menu') goBack();

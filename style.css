@@ -874,6 +874,28 @@ button.s-row { position: relative; }
 .ov-back.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 .ov-back .ico { width: 18px; height: 18px; transition: transform .2s; }
 .ov-back.down .ico { transform: rotate(180deg); }
+/* Grand écran : l'aperçu à droite du chrono, sur le même fond. Le chrono garde sa mise en page et se décale d'un bloc, avec son halo.
+   Mêmes limites que SIDE dans app.js ; --pair : la largeur que les deux se partagent, au milieu d'un très grand écran */
+@media (min-width: 1000px) and (min-height: 501px) {
+  .player { --pair: min(100vw, 1500px); }
+  .p-main, .p-progress, .p-ctrl, .player::before { transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+  .player::before { transition: --halo .5s, opacity .3s, transform .32s cubic-bezier(.2,.8,.2,1); }
+  .p-progress { max-width: min(608px, 50vw); }
+  .side :is(.p-main, .p-progress, .p-ctrl), .player.side::before { transform: translateX(calc(var(--pair) * -.22)); }
+  .side :is(.p-name, .p-next) { max-width: calc(var(--pair) * .5); }
+  .ov-side {
+    position: absolute; z-index: 2; top: calc(env(safe-area-inset-top) + 84px); bottom: 0; height: auto;
+    left: calc(50vw + var(--pair) * .08); width: calc(var(--pair) * .35); --pad: 14px; --top: 0px;
+  }
+  .ov-side.enter { animation: side-in .32s cubic-bezier(.2,.8,.2,1); }
+  .ov-side.closing { pointer-events: none; animation: side-out .24s ease-in forwards; }
+  .ov-side .ov-head { padding-right: var(--pad); }
+  .ov-side .ov-now span { color: var(--muted); font-size: 16px; }
+  .ov-side .ov-round { background: none; }
+  .ov-side .ov-list { -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent); mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+}
+@keyframes side-in { from { opacity: 0; transform: translateX(40px); } }
+@keyframes side-out { to { opacity: 0; transform: translateX(40px); } }
 /* fermeture : le panneau redescend, depuis l'endroit où le doigt l'a laissé */
 .sheet-backdrop.closing { pointer-events: none; animation: backdrop-out var(--out, .24s) var(--out-curve, ease-in) forwards; }
 .closing .sheet { animation: sheet-down var(--out, .24s) var(--out-curve, ease-in) forwards; }
