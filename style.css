@@ -327,7 +327,7 @@ button.s-row { position: relative; }
 }
 .name-box.long > .name-input, .name-box.long::after { font-size: min(28px, 7.6vw); line-height: 1.15; }
 .name-input:focus { border-color: var(--field); }
-.name-input::placeholder { white-space: nowrap; color: var(--faint); font-size: min(1em, 7.4vw); }
+.name-input::placeholder { white-space: nowrap; color: var(--faint); font-size: min(1em, 6.9vw); }
 
 /* Effort, Repos, Tours : une ligne chacun */
 .rounds-row { margin-bottom: 30px; }
@@ -607,6 +607,10 @@ button.s-row { position: relative; }
   font-variant-numeric: tabular-nums; letter-spacing: -0.05em;
   padding-right: .05em; /* l'espacement serré s'applique aussi après le dernier chiffre et décalait le nombre à droite */
   padding-bottom: .054em; /* les chiffres sont un peu plus bas que le milieu de leur ligne */
+}
+/* là où c'est possible, le milieu exact des chiffres quelle que soit la police : la ligne est réduite à leur hauteur */
+@supports (text-box: trim-both cap alphabetic) {
+  .p-time { display: block; align-content: center; text-align: center; padding-bottom: 0; text-box: trim-both cap alphabetic; }
 }
 .player.warn .p-time { color: var(--warn); }
 .p-time[data-len="4"] { font-size: min(27vw, 14vh, 154px); }

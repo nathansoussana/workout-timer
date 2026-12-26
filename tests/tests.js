@@ -73,12 +73,12 @@ module.exports = {
   /* ---------- Deux colonnes, sur un grand écran ---------- */
   'wide: the settings and Start on the left, the exercises on the right, and the arrows follow': { only: 'mouse', async run(a) {
     await a.page.setViewportSize({ width: 1280, height: 800 });
-    await a.open();
+    await a.open({ workouts: [workout({ rounds: 2 })] }); // à un seul tour, la pause entre les tours est masquée
     const box = (sel) => a.page.locator(sel).first().boundingBox();
     const [left, list, launch] = [await box('.col-l'), await box('#ex-list'), await box('#launch')];
     ok(list.x > left.x + left.width, 'side by side');
     ok(launch.x + launch.width <= left.x + left.width + 1, 'Start under the settings');
-    const on = () => a.get(() => document.activeElement.id || document.activeElement.closest('.ex-row')?.dataset.id || '');
+    const on = () => a.get(() => document.activeElement.id || document.activeElement.closest('.ex-row')?.dataset.id || (document.activeElement.matches('.add-pause') ? 'add-pause' : ''));
     const ids = (await a.draft()).exercises.map((x) => x.id), seen = [];
     for (let i = 0; i < 8 + ids.length; i++) { await a.key('ArrowDown'); seen.push(await on()); }
     eq(seen.join(), ['w-name', 'val-work', 'val-rest', 'val-rounds', 'val-rr', 'launch', ...ids, 'add-input', 'add-pause'].join());
@@ -319,14 +319,16 @@ module.exports = {
   } },
   'new workout: the hint for its name fits on a phone, in every language': { only: 'mouse', async run(a) {
     await a.open({ edit: false });
+    await a.get(() => goTo('#/edit/new'));
+    await a.wait(400);
     for (const width of [320, 390]) {
       await a.page.setViewportSize({ width, height: 700 });
       for (const lang of await a.get(() => Object.keys(STRINGS))) {
         const [need, has] = await a.get((l) => {
-          const el = document.querySelector('.page-title'), s = document.createElement('span');
+          const el = document.querySelector('#w-name'), s = document.createElement('span'), css = getComputedStyle(el), hint = getComputedStyle(el, '::placeholder');
           s.textContent = STRINGS[l].workoutName;
-          s.style.cssText = 'position: absolute; white-space: nowrap; font-size: min(1em, 7.4vw)';
-          el.append(s);
+          s.style.cssText = `position: absolute; white-space: nowrap; font-family: ${css.fontFamily}; font-weight: ${css.fontWeight}; letter-spacing: ${css.letterSpacing}; font-size: ${hint.fontSize}`;
+          document.body.append(s);
           const w = s.offsetWidth;
           s.remove();
           return [w, el.offsetWidth];
@@ -2443,17 +2445,19 @@ module.exports = {
     await a.get(() => { startWorkout(workouts[0]); togglePause(); });
     await a.wait(400);
     // l'encre des chiffres, mesurée avec la même police
-    const off = await a.get(() => ['88', '8:88', '88:88'].map((text) => {
-      const el = document.querySelector('.p-time'), ring = document.querySelector('.ring-wrap').getBoundingClientRect();
-      el.textContent = text; el.dataset.len = text.length;
-      const css = getComputedStyle(el), c = document.createElement('canvas').getContext('2d'), r = document.createRange();
-      c.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-      const m = c.measureText(text), size = parseFloat(css.fontSize);
-      r.selectNodeContents(el);
-      const box = r.getBoundingClientRect(), base = box.top + (box.height + m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
-      return [(box.left + box.right + .05 * size) / 2 - (ring.left + ring.right) / 2, base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - (ring.top + ring.bottom) / 2].map((x) => +x.toFixed(1));
-    }));
-    for (const [x, y] of off) ok(Math.abs(x) <= 1.5 && Math.abs(y) <= 1.5, JSON.stringify(off));
+    for (const font of ['', 'Liberation Sans', 'monospace']) {
+      const off = await a.get((family) => ['88', '8:88', '88:88'].map((text) => {
+        const el = document.querySelector('.p-time'), ring = document.querySelector('.ring-wrap').getBoundingClientRect();
+        el.textContent = text; el.dataset.len = text.length; el.style.fontFamily = family;
+        const css = getComputedStyle(el), c = document.createElement('canvas').getContext('2d'), r = document.createRange();
+        c.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+        const m = c.measureText(text), size = parseFloat(css.fontSize);
+        r.selectNodeContents(el);
+        const box = r.getBoundingClientRect(), base = box.top + (box.height + m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
+        return [(box.left + box.right + .05 * size) / 2 - (ring.left + ring.right) / 2, base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - (ring.top + ring.bottom) / 2].map((x) => +x.toFixed(1));
+      }), font);
+      for (const [x, y] of off) ok(Math.abs(x) <= 1.5 && Math.abs(y) <= 1.5, font + JSON.stringify(off));
+    }
   } },
   'player: paused blurs the name, the ring and the bar, not the time left, and the way back is a sharp button in the middle, above the bar, on every screen': { only: 'touch', async run(a) {
     await a.open({ workouts: [workout({ exercises: [ex('Fentes sautées alternées avec haltères'), ex('Planche latérale sur le côté gauche')] })] });
@@ -3221,7 +3225,7 @@ module.exports = {
           const box = text.getBoundingClientRect();
           return [all.length, getComputedStyle(h).fontSize, box.right <= innerWidth - 16, h.getBoundingClientRect().top >= document.querySelector('.nav .steps').getBoundingClientRect().bottom].join();
         }, [lang, hash === '#/' ? 'workouts' : 'history']);
-        eq(r, '1,30px,true,true', lang + ' ' + width);
+        eq(r, `1,${Math.min(36, width / 10)}px,true,true`, lang + ' ' + width);
       }
     }
   } },
