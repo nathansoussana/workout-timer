@@ -3707,7 +3707,7 @@ function restartWorkout() {
 const TAP_SLOP = 24; // en px ; au-delà, c'est un geste
 const TAPPED = 'button, .ring-wrap';
 function bindTaps(el) {
-  let tap = null, at = -1e9; // { on, x, y } ; at : le dernier appui traité ici
+  let tap = null, at = -1e9; // { on, x, y } ; at : le dernier appui dont le navigateur peut encore envoyer le clic
   el.addEventListener('touchstart', (e) => {
     const p = e.touches[0], on = e.touches.length === 1 && e.target.closest(TAPPED);
     tap = on ? { on, x: p.clientX, y: p.clientY } : null;
@@ -3721,11 +3721,12 @@ function bindTaps(el) {
     const done = tap;
     tap = null;
     if (!done || !done.on.isConnected || done.on.closest('[inert]')) return;
-    if (e.cancelable) e.preventDefault(); // le navigateur ne clique pas une seconde fois
-    at = performance.now();
+    // le navigateur ne clique pas une seconde fois. Sinon seulement, on écarte son clic : Safari peut n'envoyer que lui
+    // pour un second appui rapide, sans les événements du doigt, et il doit alors compter
+    if (e.cancelable) e.preventDefault(); else at = performance.now();
     done.on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: done.x, clientY: done.y }));
   });
-  // s'il cliquait quand même, l'appui a déjà servi
+  // l'appui a déjà servi
   el.addEventListener('click', (e) => { if (e.isTrusted && performance.now() - at < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
@@ -5206,6 +5207,9 @@ window.addEventListener('popstate', () => {
 route();
 syncLayers(); // page rechargée pendant une séance : son entrée est retirée
 initAuth();
+
+// diagnostic provisoire des appuis perdus : intervals-app.com/?touches
+if (new URLSearchParams(location.search).has('touches')) document.body.append(Object.assign(document.createElement('script'), { src: 'touches.js' }));
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Quand une nouvelle version est publiée, le nouveau service worker prend la main :

@@ -1932,6 +1932,13 @@ module.exports = {
       eq(await state(), '1,false,false', 'still rising ' + ms);
       await a.wait(450);
     }
+    // un second appui rapide dont Safari n'envoie que le clic compte aussi
+    await press('[data-next]');
+    eq(await state(), '2,false,false');
+    const next = await a.page.locator('[data-next]').boundingBox();
+    await a.page.mouse.click(next.x + 30, next.y + 30);
+    eq(await state(), '3,false,false', 'click alone');
+    await a.get(() => { goSeg(1, performance.now()); });
     // plus loin, ce n'est plus un appui : rien, ou l'aperçu en glissant vers le haut
     await press('[data-pp]', 60, 0);
     eq(await state(), '1,false,false', 'dragged away');
