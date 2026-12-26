@@ -1491,9 +1491,9 @@ document.addEventListener('keydown', (e) => {
     if (location.hash === '#/sessions') leaveSessions(); else goTo('#/sessions');
   }
 });
-// Virgule : le menu, et le refermer, de toutes ses pages sans saisie. Rien dans le chrono, ni pendant Modifier
+// M : le menu, et le refermer, de toutes ses pages sans saisie. Rien dans le chrono, ni pendant Modifier
 document.addEventListener('keydown', (e) => {
-  if (e.key !== ',' || e.repeat || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || e.target.matches?.('input, textarea')) return;
+  if (e.key.toLowerCase() !== 'm' || e.repeat || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || P || gestureActive || e.target.matches?.('input, textarea')) return;
   if (acct) {
     if (acct.busy || acct.confirmDelete || $('input', acct.el)) return;
     e.preventDefault();

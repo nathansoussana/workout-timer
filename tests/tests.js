@@ -131,10 +131,10 @@ module.exports = {
     await a.wait(400);
     eq(await at(), home, 'workout');
   } },
-  'menu: the comma opens it and closes it, on every page, never while writing nor in the timer': { only: 'mouse', async run(a) {
+  'menu: M opens it and closes it, on every page, never while writing nor in the timer': { only: 'mouse', async run(a) {
     await a.open({ workouts: two, edit: false });
     const open = () => a.get(() => !!acct);
-    const press = async (want, msg) => { await a.key(','); await a.wait(400); eq(await open(), want, msg); };
+    const press = async (want, msg) => { await a.key('m'); await a.wait(400); eq(await open(), want, msg); };
     await press(true, 'home');
     eq(await a.count('.menu-list'), 1);
     await press(false, 'closed');
@@ -148,12 +148,12 @@ module.exports = {
     await a.key('Escape');
     await a.wait(400);
     eq(await on(), was, 'back on the card');
-    // aussi depuis une page du menu ; Ctrl + virgule reste au navigateur
+    // aussi depuis une page du menu ; Ctrl + M reste au navigateur
     await press(true);
     await a.tap('[data-page=theme]');
     await press(false, 'from a page of the menu');
-    await a.get(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true })));
-    eq(await open(), false, 'Ctrl + ,');
+    await a.get(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, bubbles: true })));
+    eq(await open(), false, 'Ctrl + M');
     await a.get(() => goTo('#/sessions'));
     await a.wait(400);
     await press(true, 'history');
@@ -166,7 +166,7 @@ module.exports = {
     await press(false);
     await a.tap('#add-input');
     await press(false, 'while writing');
-    eq(await a.page.inputValue('#add-input'), ',');
+    eq(await a.page.inputValue('#add-input'), 'm');
     await a.page.fill('#add-input', '');
     await a.get(() => { document.activeElement.blur(); editPage(); });
     await a.wait(400);
