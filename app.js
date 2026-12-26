@@ -7,9 +7,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const PREP = 10;            // secondes de préparation avant le 1er exercice
-const STEP = 5;             // pas des réglages effort / repos
-// limites des réglages : effort de 5 s à 10 min, repos de 0 (exercices enchaînés) à 10 min
-const LIMITS = { work: [5, 600], rest: [0, 600] };
+// limites des réglages : effort de 5 s à 60 min (vélo, course…), repos de 0 (exercices enchaînés) à 10 min
+const LIMITS = { work: [5, 3600], rest: [0, 600] };
 const KEY = 'chrono.workouts.v1';
 
 /* ---------- Animations ----------
@@ -117,11 +116,18 @@ function parseDur(text) {
   if (m) return +m[1];
   m = s.match(/^(\d+)\s*(?:m|mn|min|')$/);
   if (m) return m[1] * 60;
+  m = s.match(/^(\d)\s*h$/);
+  if (m) return m[1] * 3600;
   m = s.match(/^(\d*)\s*(?::|'|min|mn|m|[.,\s])\s*(\d{1,2})\s*(?:s|sec|")?$/);
   return m ? m[1] * 60 + +m[2] : null;
 }
-// − et + vont à la valeur ronde d'avant ou d'après : de 37, par pas de 5, à 35 ou 40
-const stepTo = (v, dir, by, lo, hi) => Math.min(hi, Math.max(lo, (dir > 0 ? Math.floor(v / by) + 1 : Math.ceil(v / by) - 1) * by));
+// − et + : par pas de 5 s jusqu'à 2 min, de 15 s jusqu'à 10 min, puis de 1 min ; en redescendant, les mêmes valeurs.
+// Ils vont à la valeur ronde d'avant ou d'après : de 37, à 35 ou 40
+function stepTo(v, dir, lo, hi) {
+  const near = v + dir * .5; // du côté où l'on va : à 2 min tout juste, + avance de 15 s et − recule de 5 s
+  const by = near < 120 ? 5 : near < 600 ? 15 : 60;
+  return Math.min(hi, Math.max(lo, (dir > 0 ? Math.floor(v / by) + 1 : Math.ceil(v / by) - 1) * by));
+}
 const PAUSE_DEFAULT = 60, PAUSE_MIN = 5, PAUSE_MAX = 600;
 const exercisesOf = (w) => w.exercises.filter((x) => !isPause(x));
 // Tours : le circuit est enchaîné w.rounds fois
@@ -131,7 +137,7 @@ const workOf = (w, x) => x.dur ?? w.work;
 const ROUNDS_MAX = 20;
 const roundsOf = (w) => Math.max(1, w.rounds || 1);
 // pause entre deux tours : de 0 (les tours s'enchaînent) à 10 min
-const ROUND_REST = { def: 60, min: 0, max: 600, step: STEP };
+const ROUND_REST = { def: 60, min: 0, max: 600 };
 const roundRestOf = (w) => w.roundRest ?? ROUND_REST.def;
 // Avant ce réglage, la pause placée en fin de liste servait de pause entre les tours (et sans elle, le repos
 // habituel). Une seule fois par entraînement (roundRest encore vide), on reporte cela dans le réglage, pour
@@ -923,8 +929,8 @@ function renderEdit(id) {
     const estep = tgt.closest('[data-estep]');
     if (estep) {
       const ex = draft.exercises.find((x) => x.id === estep.closest('.ex-row').dataset.id);
-      const { lo, hi, step: by } = durRange(ex);
-      setExDur(ex, stepTo(workOf(draft, ex), +estep.dataset.estep, by, lo, hi));
+      const { lo, hi } = durRange(ex);
+      setExDur(ex, stepTo(workOf(draft, ex), +estep.dataset.estep, lo, hi));
       persist();
       return;
     }
@@ -946,7 +952,7 @@ function renderEdit(id) {
     }
     const rr = tgt.closest('[data-rr]');
     if (rr) {
-      draft.roundRest = stepTo(roundRestOf(draft), +rr.dataset.rr, ROUND_REST.step, ROUND_REST.min, ROUND_REST.max);
+      draft.roundRest = stepTo(roundRestOf(draft), +rr.dataset.rr, ROUND_REST.min, ROUND_REST.max);
       persist();
       return;
     }
@@ -954,7 +960,7 @@ function renderEdit(id) {
     if (step) {
       const key = step.dataset.step, dir = +step.dataset.dir;
       const [lo, hi] = LIMITS[key];
-      draft[key] = stepTo(draft[key], dir, STEP, lo, hi);
+      draft[key] = stepTo(draft[key], dir, lo, hi);
       $(`#val-${key}`).textContent = fmtSet(draft[key]);
       persist();
       return;
@@ -1301,7 +1307,7 @@ function persist() {
   updateSummary();
 }
 
-const durRange = (x) => (isPause(x) ? { lo: PAUSE_MIN, hi: PAUSE_MAX, step: STEP } : { lo: LIMITS.work[0], hi: LIMITS.work[1], step: STEP });
+const durRange = (x) => (isPause(x) ? { lo: PAUSE_MIN, hi: PAUSE_MAX } : { lo: LIMITS.work[0], hi: LIMITS.work[1] });
 const durHTML = (x) => `
         <div class="ex-time ${x.id === openDur ? 'open' : ''}">
           <button data-estep="-1" aria-label="${t('decrease')}">${ICON.stepMinus}</button>
@@ -1339,7 +1345,7 @@ function writeDuration(el, first = '') {
       inp.remove();
       el.classList.remove('is-writing');
       if (s !== null && draft === w) {
-        const dur = Math.min(hi, Math.max(ex && isPause(ex) ? STEP : lo, s)); // une pause écrite peut être plus courte qu'avec −
+        const dur = Math.min(hi, Math.max(lo, s));
         if (dur !== now) {
           if (ex) { const x = w.exercises.find((y) => y.id === id); if (x) setExDur(x, dur); } else if (count) w.rounds = dur; else if (key === 'rr') w.roundRest = dur; else { w[key] = dur; el.textContent = fmtSet(dur); }
           persist();

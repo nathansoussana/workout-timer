@@ -399,7 +399,7 @@ module.exports = {
     for (const [text, key] of [['abc', 'Enter'], ['', 'Enter'], ['50', 'Escape']]) { await write(dur(1), text, key); eq(await first(), 35, text + key); }
     eq(await a.count(OPEN), 1);
     await write(dur(1), '9999');
-    eq(await first(), 600);
+    eq(await first(), 3600);
     // toucher + pendant qu'on écrit : ce qui est écrit compte, puis + agit
     await a.tap(dur(1));
     await a.page.fill(IN, '52');
@@ -426,11 +426,13 @@ module.exports = {
     eq((await a.draft()).roundRest, 80);
     await a.tap('[data-rr="1"]');
     eq((await a.draft()).roundRest, 85);
-    // au plus 10 min, partout
-    for (const [sel, key] of [['#val-work', 'work'], ['#val-rest', 'rest'], ['#val-rr', 'roundRest']]) {
+    // repos et pauses : au plus 10 min
+    for (const [sel, key] of [['#val-rest', 'rest'], ['#val-rr', 'roundRest']]) {
       await write(sel, '20:00');
       eq((await a.draft())[key], 600, key);
     }
+    // l'effort, jusqu'à 60 min
+    for (const [text, want] of [['20:00', 1200], ['1 h', 3600], ['90 min', 3600]]) { await write('#val-work', text); eq((await a.draft()).work, want, text); }
     await a.tap(dur(2));
     await write(dur(2), '10');
     eq((await a.draft()).exercises[1].dur, 10);
@@ -443,6 +445,26 @@ module.exports = {
     await a.tap('[data-undo]');
     eq((await a.draft()).exercises[1].dur, 15);
   } },
+  'duration: the steps grow with it, and come back through the same values': { async run(a) {
+    await a.open();
+    const set = (v) => a.get((x) => { draft.work = x; persist(); }, v), work = async () => (await a.draft()).work;
+    for (const [from, up, down] of [[5, 10, 5], [37, 40, 35], [115, 120, 110], [120, 135, 115], [130, 135, 120], [585, 600, 570], [600, 660, 585], [615, 660, 600], [660, 720, 600], [3540, 3600, 3480], [3600, 3600, 3540]]) {
+      await set(from);
+      await a.get(() => document.querySelector('[data-step="work"][data-dir="1"]').click());
+      eq(await work(), up, from + ' +');
+      await set(from);
+      await a.get(() => document.querySelector('[data-step="work"][data-dir="-1"]').click());
+      eq(await work(), down, from + ' -');
+    }
+    // maintenu, on arrive vite au bout ; le chrono affiche tout
+    await set(40);
+    await a.hold(PLUS, 9500);
+    eq(await work(), 3600);
+    eq(await a.text('#val-work'), '60\u00a0min');
+    await a.get(() => { startWorkout(draft); goSeg(1, performance.now()); });
+    await a.wait(200);
+    eq(await a.get(() => { const el = document.querySelector('.p-time'), r = document.createRange(); r.selectNodeContents(el); return [el.textContent, r.getBoundingClientRect().width < document.querySelector('.ring-wrap').clientWidth * .9].join(); }), '60:00,true');
+  } },
   'duration: writing it moves nothing around it, and the field stays between the buttons': { async run(a) {
     await a.open({ workouts: [workout({ rounds: 2 })] });
     await a.tap(dur(1));
@@ -450,13 +472,13 @@ module.exports = {
     for (const [width, long] of [[320], [375], [900], [320, true], [900, true]]) {
       await a.page.setViewportSize({ width, height: 700 });
       if (long) { // le plus large : « 10 min »
-        await a.get(() => { draft.work = 600; draft.rest = 600; draft.roundRest = 600; persist(); renderExList(false); for (const k of ['work', 'rest']) document.querySelector('#val-' + k).textContent = fmtSet(draft[k]); });
-        eq(await a.text(dur(1)), '10\u00a0min');
+        await a.get(() => { draft.work = 3570; draft.rest = 600; draft.roundRest = 600; persist(); renderExList(false); for (const k of ['work', 'rest']) document.querySelector('#val-' + k).textContent = fmtSet(draft[k]); });
+        eq(await a.text(dur(1)), '59:30');
         eq(await a.get(() => [...document.querySelectorAll('.rc-step span, .ex-time.open .ex-dur')].filter((x) => x.scrollWidth > x.clientWidth).length), 0, 'it fits');
         await a.get((s) => writeDuration(document.querySelector(s)), '#val-work');
-        eq(await a.page.inputValue('.dur-input'), '10:00', 'written in full, Enter keeps it');
+        eq(await a.page.inputValue('.dur-input'), '59:30', 'written in full, Enter keeps it');
         await a.key('Enter');
-        eq((await a.draft()).work, 600);
+        eq((await a.draft()).work, 3570);
       }
       for (const sel of ['#val-work', '#val-rest', '#val-rounds', '#val-rr', dur(1)]) {
         const boxes = () => a.get((s) => {
